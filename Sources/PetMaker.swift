@@ -1,0 +1,77 @@
+import AppKit
+
+/// The prompts that have ChatGPT make a pet, and where its app keeps the pet maker.
+enum PetMaker {
+    /// ChatGPT's own pet-making skill. It's added the first time someone chooses Create pet.
+    static let skill = URL.homeDirectory.appending(path: ".codex/skills/hatch-pet/SKILL.md")
+    static var isOn: Bool { FileManager.default.fileExists(atPath: skill.path) }
+    static let settings = URL(string: "codex://settings")!
+    static let download = URL(string: "https://chatgpt.com/download")!
+    static let website = URL(string: "https://chatgpt.com/")!
+
+    static let styles = ["Cartoon", "Pixel art", "Plush toy", "Painted"]
+
+    private static func look(_ style: String) -> String {
+        switch style {
+        case "Pixel art": "pixel art"
+        case "Plush toy": "a soft plush toy"
+        case "Painted": "a soft painted illustration"
+        default: "a flat 2D cartoon with clean dark outlines"
+        }
+    }
+
+    private static func about(_ name: String, _ details: String, _ style: String) -> String {
+        func tidy(_ s: String, _ most: Int) -> String {
+            String(s.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(most))
+        }
+        let n = tidy(name, 40), d = tidy(details, 600)
+        return ["Name: " + (n.isEmpty ? "pick a short, cute one" : n), d.isEmpty ? nil : "About my pet: " + d, "Style: " + look(style)]
+            .compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// For the ChatGPT app, whose skill knows the layout and saves the pet where Code Cat looks.
+    static func prompt(name: String, details: String, style: String) -> String {
+        """
+        Use $hatch-pet to make a desktop pet from the photo I attached.
+
+        \(about(name, details, style))
+
+        - Match the photo: same markings, colors, ears, eyes and body shape. If the two sides look different, don't mirror them.
+        - No clothes or accessories unless they're in the photo.
+        - Make the idle animation a slow blink, sitting and facing me, with both eyes fully closed in the third frame.
+        - When it's finished, save it to my pets folder on this Mac.
+        """
+    }
+
+    /// For ChatGPT anywhere else, which has to be told the whole layout.
+    static func websitePrompt(name: String, details: String, style: String) -> String {
+        """
+        Make a sprite sheet of the pet in the photo I attached, for an animated desktop pet.
+
+        \(about(name, details, style))
+
+        THE IMAGE: one PNG, exactly 1536 x 2288 pixels, with a transparent background. It's a grid of 8 columns and 11 rows. Every cell is 192 x 208 pixels and holds one frame.
+
+        ROWS, top to bottom, 8 frames each, left to right:
+        1. Sitting, facing me, blinking slowly. Eyes fully closed in frame 3.
+        2. Running to the right, side view.
+        3. Running to the left, side view.
+        4. Sitting and waving one front paw.
+        5. Jumping: crouch, leap, land.
+        6. Sad: ears and head droop.
+        7. Waiting: sitting up, looking at me hopefully.
+        8. Batting at something with a paw.
+        9. Curious: leaning in and sniffing.
+        10. Sitting still while the head looks around, clockwise: up, up and slightly right, up-right, right and slightly up, right, right and slightly down, down-right, down and slightly right.
+        11. The same, carrying on clockwise: down, down and slightly left, down-left, left and slightly down, left, left and slightly up, up-left, up and slightly left.
+
+        RULES:
+        - Match the photo: same markings, colors, ears, eyes and body shape in every frame.
+        - Same size and same ground line in every frame. In rows 10 and 11 only the head moves.
+        - Keep the whole pet inside its own cell, with empty space around it.
+        - No text, grid lines, shadows, scenery or extra objects.
+        """
+    }
+
+    static func link(_ prompt: String) -> URL { URL(string: DesktopApp.chatGPT.link!(prompt))! }
+}

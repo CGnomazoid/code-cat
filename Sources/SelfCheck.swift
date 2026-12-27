@@ -268,6 +268,14 @@ extension Pet {
             await shot("6-have-two")
             expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
             two.page = .make; await shot("7-make-no-app")
+            // The iPhone widget, for Astra and for someone's own pet. Run the code through Claude's widget checker too.
+            for (who, pet) in [("astra", sprites), ("pixels", m)] {
+                expect("\(who) gets a widget", two.offerPhone(pet) && two.page == .phone)
+                await shot("8-phone-\(who)")
+                guard let p = two.pocket else { continue }
+                try Data(p.code.utf8).write(to: URL(filePath: dir).appending(path: "widget-\(who).js"))
+                expect("\(who): the request fits in a link (\(p.prompt.count))", p.prompt.count < DesktopApp.maxPrompt && !p.code.contains("__"))
+            }
             // Live with it for a minute: every animation and direction has to draw.
             sprites = m
             testClock = now; secondsAway = { 0 }; calm = { false }; sit()

@@ -673,6 +673,7 @@ final class Pet: NSObject, NSWindowDelegate {
         pets.addItem(.separator())
         add("Make or Find Your Pet…", #selector(openWelcome), to: pets)
         add("Add Pet…", #selector(addPet), to: pets)
+        add("Put on Your iPhone…", #selector(openPhone), to: pets)
         add("Show Pets in Finder", #selector(showPets), to: pets)
         m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets
         m.addItem(.separator())
@@ -696,7 +697,12 @@ final class Pet: NSObject, NSWindowDelegate {
     func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
     @objc func openWelcome() {
         store.set(true, forKey: "welcomed")
-        welcome.show(current: sprites.name) { [weak self] in self?.usePet($0) }
+        welcome.show(current: sprites) { [weak self] in self?.usePet($0) }
+    }
+    @objc func openPhone() {
+        let m = WelcomeModel()
+        guard m.offerPhone(sprites) else { return }
+        welcome.show(m, current: sprites) { [weak self] in self?.usePet($0) }
     }
     /// The first time, unless they've already brought their own pet.
     func welcomeOnce() {

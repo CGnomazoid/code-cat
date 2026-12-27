@@ -9,82 +9,7 @@ struct WelcomeActions {
     var close: () -> Void
 }
 
-enum WelcomePage: Equatable { case start, have, make, website, ready }
-
-enum PetMaker {
-    /// ChatGPT's own pet-making skill. It's added the first time someone chooses Create pet.
-    static let skill = URL.homeDirectory.appending(path: ".codex/skills/hatch-pet/SKILL.md")
-    static var isOn: Bool { FileManager.default.fileExists(atPath: skill.path) }
-    static let settings = URL(string: "codex://settings")!
-    static let download = URL(string: "https://chatgpt.com/download")!
-    static let website = URL(string: "https://chatgpt.com/")!
-
-    static let styles = ["Cartoon", "Pixel art", "Plush toy", "Painted"]
-
-    private static func look(_ style: String) -> String {
-        switch style {
-        case "Pixel art": "pixel art"
-        case "Plush toy": "a soft plush toy"
-        case "Painted": "a soft painted illustration"
-        default: "a flat 2D cartoon with clean dark outlines"
-        }
-    }
-
-    private static func about(_ name: String, _ details: String, _ style: String) -> String {
-        func tidy(_ s: String, _ most: Int) -> String {
-            String(s.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(most))
-        }
-        let n = tidy(name, 40), d = tidy(details, 600)
-        return ["Name: " + (n.isEmpty ? "pick a short, cute one" : n), d.isEmpty ? nil : "About my pet: " + d, "Style: " + look(style)]
-            .compactMap { $0 }.joined(separator: "\n")
-    }
-
-    /// For the ChatGPT app, whose skill knows the layout and saves the pet where Code Cat looks.
-    static func prompt(name: String, details: String, style: String) -> String {
-        """
-        Use $hatch-pet to make a desktop pet from the photo I attached.
-
-        \(about(name, details, style))
-
-        - Match the photo: same markings, colors, ears, eyes and body shape. If the two sides look different, don't mirror them.
-        - No clothes or accessories unless they're in the photo.
-        - Make the idle animation a slow blink, sitting and facing me, with both eyes fully closed in the third frame.
-        - When it's finished, save it to my pets folder on this Mac.
-        """
-    }
-
-    /// For ChatGPT anywhere else, which has to be told the whole layout.
-    static func websitePrompt(name: String, details: String, style: String) -> String {
-        """
-        Make a sprite sheet of the pet in the photo I attached, for an animated desktop pet.
-
-        \(about(name, details, style))
-
-        THE IMAGE: one PNG, exactly 1536 x 2288 pixels, with a transparent background. It's a grid of 8 columns and 11 rows. Every cell is 192 x 208 pixels and holds one frame.
-
-        ROWS, top to bottom, 8 frames each, left to right:
-        1. Sitting, facing me, blinking slowly. Eyes fully closed in frame 3.
-        2. Running to the right, side view.
-        3. Running to the left, side view.
-        4. Sitting and waving one front paw.
-        5. Jumping: crouch, leap, land.
-        6. Sad: ears and head droop.
-        7. Waiting: sitting up, looking at me hopefully.
-        8. Batting at something with a paw.
-        9. Curious: leaning in and sniffing.
-        10. Sitting still while the head looks around, clockwise: up, up and slightly right, up-right, right and slightly up, right, right and slightly down, down-right, down and slightly right.
-        11. The same, carrying on clockwise: down, down and slightly left, down-left, left and slightly down, left, left and slightly up, up-left, up and slightly left.
-
-        RULES:
-        - Match the photo: same markings, colors, ears, eyes and body shape in every frame.
-        - Same size and same ground line in every frame. In rows 10 and 11 only the head moves.
-        - Keep the whole pet inside its own cell, with empty space around it.
-        - No text, grid lines, shadows, scenery or extra objects.
-        """
-    }
-
-    static func link(_ prompt: String) -> URL { URL(string: DesktopApp.chatGPT.link!(prompt))! }
-}
+enum WelcomePage: Equatable { case start, have, make, website, ready, phone }
 
 @MainActor
 final class WelcomeModel: ObservableObject {
@@ -96,6 +21,7 @@ final class WelcomeModel: ObservableObject {
     @Published var name = ""
     @Published var details = ""
     @Published var style = PetMaker.styles[0]
+    @Published var pocket: PocketPet?              // for the iPhone page
     let hasApp: Bool
     private let place: URL
     private var known: Set<String>
@@ -117,6 +43,13 @@ final class WelcomeModel: ObservableObject {
         if page != .start { show(new) }
     }
 
+    /// The last page, for people who also want their pet on their iPhone. Skipped if it can't be made.
+    func offerPhone(_ s: Sprites?) -> Bool {
+        pocket = s.flatMap(PocketPet.init)
+        if pocket != nil { page = .phone }
+        return pocket != nil
+    }
+
     func show(_ e: PetShelf.Entry) { fresh = e; problem = nil; page = .ready }
 
     func add(_ file: URL) {
@@ -135,7 +68,7 @@ struct WelcomeView: View {
     @ObservedObject var model: WelcomeModel
     let actions: WelcomeActions
     let astra: Sprites?
-    let current: String
+    let current: Sprites
 
     var body: some View {
         VStack(spacing: 0) {
@@ -146,10 +79,14 @@ struct WelcomeView: View {
                 case .make: make
                 case .website: website
                 case .ready: ready
+                case .phone: phone
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            if model.page != .start {
+            if model.page == .phone {
+                Divider()
+                HStack { Spacer(); Button("Finish") { actions.close() } }.padding(.horizontal, 20).padding(.vertical, 12)
+            } else if model.page != .start {
                 Divider()
                 HStack {
                     Button("Back") { model.problem = nil; model.page = model.page == .website ? .make : .start }
@@ -177,7 +114,7 @@ struct WelcomeView: View {
             VStack(spacing: 10) {
                 choice("wand.and.stars", "Make my pet", "Turn a photo into a pet with ChatGPT") { model.page = .make }
                 choice("checkmark.seal", "I already have a ChatGPT pet", "Find it on this Mac or add its file") { model.page = .have }
-                choice("cat", "Keep \(current) for now", "You can do this later: right-click, then Pet") { actions.close() }
+                choice("cat", "Keep \(current.name) for now", "You can do this later: right-click, then Pet") { if !model.offerPhone(current) { actions.close() } }
             }
             .padding(.top, 10)
         }
@@ -264,10 +201,52 @@ struct WelcomeView: View {
                 Text("Here's \(e.name)!").font(.title.bold())
                 Text("Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for Astra.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                Button("Use \(e.name)") { actions.usePet(e); actions.close() }
+                Button("Use \(e.name)") { actions.usePet(e); if !model.offerPhone(s) { actions.close() } }
                     .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction).padding(.top, 8)
             }
             .padding(24)
+        }
+    }
+
+    @ViewBuilder private var phone: some View {
+        if let p = model.pocket {
+            VStack(spacing: 14) {
+                ZStack(alignment: .bottom) {
+                    RoundedRectangle(cornerRadius: 34, style: .continuous).fill(Color(red: 0.75, green: 0.89, blue: 0.96))
+                    Circle().fill(Color(red: 1, green: 0.79, blue: 0.3)).frame(width: 30).offset(x: -46, y: -70)
+                    Image(decorative: p.picture, scale: 1).resizable().interpolation(p.isPixels ? .none : .high).scaledToFit()
+                        .frame(height: 104).padding(.bottom, 12).offset(x: 12)
+                }
+                .frame(width: 162, height: 162)
+                .overlay(alignment: .topLeading) {
+                    Text(p.name).font(.system(size: 17, weight: .semibold, design: .rounded)).foregroundStyle(Color(red: 0.08, green: 0.15, blue: 0.23))
+                        .lineLimit(1).frame(maxWidth: 122, alignment: .leading).padding(20)
+                }.clipShape(.rect(cornerRadius: 34, style: .continuous))
+                .padding(.top, 26)
+                .accessibilityElement().accessibilityLabel("A widget with \(p.name) in it")
+                Text("Take \(p.name) with you?").font(.title2.bold())
+                Text("Optional: Claude can put \(p.name) on your iPhone's Home Screen. Tap to pet, and the mood changes through the day.\(p.isPixels ? " The widget is pixel art, so your pet's picture doesn't have to go on the web." : "")")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 16) {
+                    step(1, "Ask Claude to make it") {
+                        Text("Claude opens with the request filled in. Press Return to send it.")
+                        HStack {
+                            Button("Open in Claude") {
+                                if DesktopApp.claude.isInstalled, let u = URL(string: DesktopApp.claude.link!(p.prompt)) { NSWorkspace.shared.open(u) }
+                                else { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.prompt, forType: .string); NSWorkspace.shared.open(URL(string: "https://claude.ai/new")!) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            CopyButton(text: p.prompt)
+                        }
+                        if !DesktopApp.claude.isInstalled { Text("The Claude app isn't on this Mac, so this opens the website and copies the request for you to paste.").font(.callout).foregroundStyle(.secondary) }
+                    }
+                    step(2, "Add it on your iPhone") {
+                        Text("When it's done, open the same chat in the Claude app on your iPhone and follow its steps. You need iOS 26.4 or later.")
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .padding(.horizontal, 40)
         }
     }
 
@@ -412,7 +391,7 @@ final class WelcomeWindow {
     private var window: NSWindow?
     private(set) var model: WelcomeModel?
 
-    func show(_ model: WelcomeModel? = nil, current: String, usePet: @escaping (PetShelf.Entry?) -> Void) {
+    func show(_ model: WelcomeModel? = nil, current: Sprites, usePet: @escaping (PetShelf.Entry?) -> Void) {
         if window?.isVisible != true || model != nil {
             let w = window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Your Code Cat"

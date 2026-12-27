@@ -68,7 +68,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 - **Talk to Claude.** The microphone is dictation. The sound wave is voice chat.
 - **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
-- **Ignore her.** She looks around, watches your cursor, looks up at notifications, and falls asleep if you're gone for five minutes.
+- **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, and curls up to sleep if you're gone for five minutes.
 
 ## Make her yours
 
@@ -82,6 +82,12 @@ The first time you open Code Cat, a guide helps you do this. To see it again, ri
 This works best with the ChatGPT app for Mac. There's also a prompt for the ChatGPT website, but it may take a few tries.
 
 Your pet will purr and close its eyes when you pet it, but the hand only shows up for Astra. Pick **Astra** if you want her back.
+
+### Put your pet on your iPhone
+
+The guide can also have Claude make a Home Screen widget of your pet. It's optional. You need the Claude app on an iPhone with iOS 26.4 or later. To do it later, right-click your pet and choose **Pet › Put on Your iPhone…**
+
+Astra uses her real pictures. Your own pet is drawn as pixel art, so its pictures don't have to be put on the web.
 
 ### Choose who she talks to
 
