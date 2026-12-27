@@ -42,10 +42,11 @@ struct DevSettings: View {
             }
             Section("Try her out") {
                 Picker("Phone", selection: $phone) {
-                    Text("Real microphone use").tag("real"); Text("On a call").tag("call"); Text("Claude").tag("claude"); Text("ChatGPT").tag("chatGPT"); Text("Other microphone use").tag("other")
+                    Text("Real microphone use").tag("real"); Text("On a call").tag("call"); Text("Claude").tag("claude"); Text("ChatGPT").tag("chatGPT"); Text("Another app's microphone").tag("app"); Text("Unknown microphone").tag("other"); Text("Music").tag("music")
                 }
                 .onChange(of: phone) {
-                    actions.phone(["call": .call, "claude": .ai(DesktopApp.claude.bundleID), "chatGPT": .ai(DesktopApp.chatGPT.bundleID), "other": .other][phone])
+                    actions.phone(["call": .call, "claude": .ai(DesktopApp.claude.bundleID), "chatGPT": .ai(DesktopApp.chatGPT.bundleID), "other": .other,
+                                   "app": .app("/System/Applications/VoiceMemos.app"), "music": .music("/System/Applications/Music.app")][phone])
                 }
                 row("Move") {
                     Menu("Play…") {
@@ -132,6 +133,8 @@ extension Pet {
                 Talks to: \(self.brain.rawValue), pet art rows: \(self.sprites.hasGaze ? "with gaze" : "basic"), size: \(self.scale)
                 Accessibility: \(self.brain.app?.canPress ?? false), Screen Recording: \(Screenshot.isAllowed)
                 Using the microphone: \(Calls.listeners().joined(separator: ", "))
+                Playing sound: \(Calls.sounds().filter(\.isPlaying).map(\.bundle).joined(separator: ", "))
+                Beat: \(self.groove.beat.map { "\(Int((60 / $0.length).rounded())) a minute" } ?? "none")
                 """
             })
     }

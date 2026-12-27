@@ -108,6 +108,8 @@ private struct GeneralSettings: View {
     @AppStorage("notice") private var notice = true
     @AppStorage("summon") private var summon = true
     @AppStorage("calls") private var calls = true
+    @AppStorage("music") private var music = true
+    @AppStorage("beat") private var beat = false
     @AppStorage("thoughts") private var thoughts = true
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = true
@@ -133,6 +135,13 @@ private struct GeneralSettings: View {
                 Toggle("Purr when petted", isOn: $purr)
                 Toggle("Look at notifications when they arrive", isOn: $notice)
                 Toggle("Show a phone when the microphone is in use", isOn: $calls)
+                Toggle("Bob along when music plays", isOn: $music)
+                if music {
+                    Toggle(isOn: $beat) {
+                        Text("Bob to the beat")
+                        Text("Your Mac asks to let her hear the music app. She only listens for the beat, and nothing is saved.")
+                    }
+                }
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
                 if Thoughts.isOffered {
                     Toggle(isOn: $thoughts) {
@@ -156,7 +165,7 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, calls, summon, follow, purr, menuBar]) { actions.toggled() }
+        .onChange(of: [notice, calls, music, beat, summon, follow, purr, menuBar]) { actions.toggled() }
         .task(id: brain) { while !Task.isCancelled { trusted = (brain.app ?? .claude).canPress; try? await Task.sleep(for: .seconds(1)) } }
     }
 }

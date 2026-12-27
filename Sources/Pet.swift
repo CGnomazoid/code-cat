@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import UniformTypeIdentifiers
 
 final class PetPanel: NSPanel {
@@ -44,7 +45,7 @@ final class CatView: NSView {
 
 @MainActor
 final class Pet: NSObject, NSWindowDelegate {
-    var sprites: Sprites
+    var sprites: Sprites { didSet { bobs = [:]; groove.shown = nil } }
     let panel: PetPanel
     let cat = CatView()
     let sprite = CALayer()
@@ -93,6 +94,10 @@ final class Pet: NSObject, NSWindowDelegate {
     var nextCallCheck = 0.0
     var onCall: () -> Calls.Kind? = Calls.now
     var phoneFor: Calls.Kind?
+    let music = Music()
+    lazy var onMusic: () -> Calls.Kind? = { [music] in music.now() }
+    var musicOn = false, groove = Groove(), bobs: [Int: CGImage] = [:]
+    var ear: MusicEar?, earFor: [AudioObjectID]?
     var home: CGPoint?       // where she lives, while she's up on the welcome guide
     var beforePreview: Sprites?
     var phoneArt: [CGImage] = []
@@ -154,7 +159,7 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.layer?.addSublayer(sprite)
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true, "thoughts": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": true, "thoughts": true])
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -212,6 +217,7 @@ final class Pet: NSObject, NSWindowDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keepOnScreen() }
         }
+        music.onChange = { [weak self] in self?.nextCallCheck = 0 }
         bar.onSwitch = { [weak self] in self?.switchBrain($0) }
         brainChanged()
         bubble.model.close = { [weak self] in self?.closeBubble() }
@@ -544,7 +550,7 @@ final class Pet: NSObject, NSWindowDelegate {
         checkClaude(t)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
         updateThought(t)
-        if hidden { return }
+        if hidden { ear = nil; earFor = nil; return }
         if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
             if restingTick % 3 != 0 { return }
@@ -581,8 +587,8 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         if dozing { return }
         if let w = watch, t > w.until { watch = nil }
-        let target = sprites.hasGaze ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 ? mouse : nil) : nil
-        if target != nil { glance = nil } // something real to watch
+        let target = sprites.hasGaze ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 && !isDancing ? mouse : nil) : nil
+        if target != nil || isDancing { glance = nil } // something real to watch
         if let want = target.map({ direction(to: $0) }) ?? glanceDirection(t) {
             guard t >= nextGaze, want != gaze else { return }
             turningBack = nil
@@ -617,6 +623,11 @@ final class Pet: NSObject, NSWindowDelegate {
             show(next)
         } else if gaze != nil || eyesShut || turnStep > 0 {
             faceForward()
+        } else if isDancing {
+            dance(t)
+        } else if groove.shown != nil {
+            groove.shown = nil
+            sit()
         } else if t >= nextFidget {
             if !waiting.isEmpty { return play(.waiting, times: 2) }
             if secondsAway() > 300 { return fallAsleep() }

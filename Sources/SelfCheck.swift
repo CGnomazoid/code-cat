@@ -78,7 +78,7 @@ extension Pet {
         }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         secondsAway = { 0 }
-        onCall = { nil }
+        onCall = { nil }; onMusic = { nil }
         calm = { false }
         strokes = Petting(); bare(.handle)
         let area = screenArea, start = fit(CGPoint(x: area.maxX - 200, y: area.minY + 80), in: area)
@@ -195,6 +195,8 @@ extension Pet {
             && ["com.apple.VoiceMemos", "com.google.Chrome.helper", "com.apple.WebKit.GPU", ""].allSatisfy { Calls.kind(of: $0) == .other }
             && Calls.kind(of: "com.anthropic.claudefordesktop.helper") == .ai("com.anthropic.claudefordesktop"))
         print("using the microphone now:", Calls.listeners())
+        print("playing sound now:", Calls.sounds().filter(\.isPlaying).map(\.bundle))
+        checkMusic(dir, spot: spot, wait: { _ = wait($0, mouse: spot) }, shot: shot, expect: expect)
         let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
         expect("her buttons are all one height", icons.count == 5 && icons.allSatisfy { $0.size.height == 18 })
         expect("hides along with whoever she talks to", Brain.claude.companion == DesktopApp.claude.bundleID && Brain.chatGPT.companion == DesktopApp.chatGPT.bundleID
@@ -277,6 +279,7 @@ extension Pet {
 
     /// `--check-welcome DIR`: draws every page of the guide, and has a made-up version 3 pet arrive while it waits.
     func checkWelcome(into dir: String) async {
+        onMusic = { nil }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: place) }
@@ -431,7 +434,7 @@ extension Pet {
             && Thoughts.isGood("They stare at the screen. Not at me.", not: []))
         var asked = 0
         onThink = { _, _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
-        onCall = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
+        onCall = { nil }; onMusic = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
         func tryNow() async -> Bool { // whether she'd think at the next chance
             thought.close(); nextThought = 1; asked = 0
             updateThought(now)
@@ -537,5 +540,78 @@ private extension NSView {
     func scrollToBottom() {
         if let s = self as? NSScrollView, let d = s.documentView { d.scroll(NSPoint(x: 0, y: d.isFlipped ? d.bounds.height : 0)); return }
         subviews.forEach { $0.scrollToBottom() }
+    }
+}
+
+extension Pet {
+    /// Music, with made-up sound that's never played.
+    private func checkMusic(_ dir: String, spot: CGPoint, wait: (Double) -> Void, shot: (String) -> Void, expect: (String, Bool) -> Void) {
+        let recorder = "/System/Applications/VoiceMemos.app", player = "/System/Applications/Music.app"
+        onCall = { .app(recorder) }; nextCallCheck = 0
+        wait(3); shot("phone-app")
+        expect("any app's own icon goes on the phone", phoneFor == .app(recorder) && phoneArt.count == 4)
+        expect("finds the app a helper belongs to", Calls.outerApp("/Applications/A B.app/Contents/Frameworks/C.framework/D Helper.app/Contents/MacOS/D Helper") == "/Applications/A B.app"
+            && Calls.outerApp("/usr/sbin/coreaudiod") == nil && Calls.app(of: getpid()) == Bundle.main.bundlePath)
+        onCall = { nil }; wait(3)
+        expect("music apps count, ones for making music don't", Music.isPlayer(["LSApplicationCategoryType": "public.app-category.music"])
+            && !Music.isPlayer(["LSApplicationCategoryType": "public.app-category.music", "CFBundleDocumentTypes": [["CFBundleTypeRole": "Editor"]]])
+            && !Music.isPlayer(["LSApplicationCategoryType": "public.app-category.games"]) && !Music.isPlayer([:]))
+
+        let had = store.object(forKey: "music"); store.set(true, forKey: "music")
+        sit(); onMusic = { .music(player) }; nextCallCheck = 0
+        wait(3); shot("music")
+        var steps: Set<Int> = []
+        for _ in 0..<60 { wait(1.0 / 30); if let s = groove.shown { steps.insert(s) } }
+        expect("bobs along to music, with its app on the phone", steps.count > 20 && phoneFor == .music(player) && ear == nil && anim == nil)
+        onCall = { .call }; wait(3)
+        expect("a call comes before music on the phone", phoneFor == .call)
+        onCall = { nil }; wait(3)
+        calm = { true }; isCalm = true; wait(3)
+        expect("keeps still with Reduce Motion", !isDancing)
+        calm = { false }; isCalm = false
+        store.set(false, forKey: "music"); wait(5)
+        expect("stops when it's switched off", !isDancing && phone.isHidden && groove.shown == nil && bobs.isEmpty)
+        store.set(true, forKey: "music"); onMusic = { nil }; nextCallCheck = 0; wait(3)
+        store.set(had, forKey: "music")
+
+        // Every fourth step, eyes open then closed, for her and a pet with only the main sheet's art.
+        let c = CGContext(data: nil, width: 8 * 192, height: 2 * 208, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(NSColor(white: 0.93, alpha: 1).cgColor); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
+        for i in 0..<16 { c.draw(sprites.bob(i % 8 * 4, eyesClosed: i > 7), in: CGRect(x: i % 8 * 192, y: (1 - i / 8) * 208, width: 192, height: 208)) }
+        try? NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appending(path: "music-bob.png"))
+
+        // Finding the beat.
+        let rate = 48000.0
+        func song(_ bpm: Double, seconds: Double = 9, first: Double = 0.13, loud: Float = 0.3, hats: Bool = true) -> [Float] {
+            var noise = SystemRandomNumberGenerator(), out = [Float](repeating: 0, count: Int(seconds * rate))
+            for i in out.indices {
+                let t = Double(i) / rate, b = (t - first) * bpm / 60, into = (b - b.rounded(.down)) * 60 / bpm, half = (b * 2 - (b * 2).rounded(.down)) * 30 / bpm
+                var v = 0.25 * sin(2 * .pi * 220 * t) + 0.15 * sin(2 * .pi * 331 * t)             // a held chord
+                if b >= 0 { v += sin(2 * .pi * 60 * into) * exp(-into * 18) }                       // kick
+                if hats, b >= 0 { v += Double.random(in: -0.35...0.35, using: &noise) * exp(-half * 60) } // hi-hat, twice a beat
+                out[i] = Float(v + .random(in: -0.02...0.02, using: &noise)) * loud
+            }
+            return out
+        }
+        func hear(_ s: [Float]) -> Beat? {
+            let f = BeatFinder(rate: rate); var i = 0
+            while i < s.count { let n = min(512, s.count - i); f.add(s[i..<i + n], at: 100 + Double(i) / rate, rate: rate); i += n; if i % 24064 < 512 { f.look() } }
+            return f.look()
+        }
+        var worst = 0.0, right = true
+        for (bpm, loud) in [(72.0, 0.3), (90, 0.3), (104, 0.01), (120, 0.3), (128, 0.6), (140, 0.3), (171, 0.3)] as [(Double, Float)] {
+            let b = hear(song(bpm, loud: loud))
+            let off = b.map { b in let n = (b.at - 100.13) * bpm / 60; return abs(n - n.rounded()) * 60 / bpm } ?? 9
+            worst = max(worst, off)
+            right = right && b.map { b in [1, 0.5].contains { abs(60 / b.length / bpm / $0 - 1) < 0.015 } } == true // every other beat is fine for a fast song
+            print("beat  \(Int(bpm)) a minute: heard", b.map { String(format: "%.1f, off by %.0f ms", 60 / $0.length, off * 1000) } ?? "nothing")
+        }
+        expect(String(format: "finds the beat, within %.0f ms", worst * 1000), right && worst < 0.04)
+        let hiss = (0..<Int(9 * rate)).map { _ in Float.random(in: -0.3...0.3) }
+        expect("no beat in silence or hiss", hear([Float](repeating: 0, count: Int(9 * rate))) == nil && hear(hiss) == nil)
+        var g = Groove(); g.beat = Beat(length: 0.5, at: 50.2)
+        for i in 0..<240 { g.move(to: 60 + Double(i) / 30) }
+        let phase = g.beats - (60 + 239.0 / 30 - 50.2) / 0.5
+        expect("settles onto the beat", abs(phase - phase.rounded()) < 0.02)
     }
 }

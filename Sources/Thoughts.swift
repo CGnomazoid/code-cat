@@ -152,7 +152,7 @@ struct ThoughtView: View {
 extension Pet {
     /// Not while you're talking to her or on a call, not when you're away, and never on battery.
     var mayThink: Bool {
-        canShowThought && phoneFor == nil && secondsAway() < 120 && !ProcessInfo.processInfo.isLowPowerModeEnabled && pluggedIn()
+        canShowThought && (phoneFor == nil || phoneFor?.isMusic == true) && secondsAway() < 120 && !ProcessInfo.processInfo.isLowPowerModeEnabled && pluggedIn()
     }
     private var canShowThought: Bool {
         Thoughts.isOffered && store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen && !carried && run == nil && !dozing
