@@ -416,8 +416,8 @@ extension Pet {
     /// Finding empty space, on made-up screens. Nothing here looks at the real one.
     private func checkSpace(into dir: String, _ expect: (String, Bool) -> Void, _ wait: (Double, CGPoint, () -> Bool) -> Void) {
         let screen = NSScreen.screens.first { $0.visibleFrame == screenArea }!.frame, area = screenArea
-        let was = (windowsNow, look, feet)
-        defer { (windowsNow, look) = (was.0, was.1); move(feet: was.2); store.set(false, forKey: "roam"); roaming = Roaming() }
+        let was = (windowsNow, look, feet, frontApp)
+        defer { (windowsNow, look, frontApp) = (was.0, was.1, was.3); move(feet: was.2); for k in ["roam", "perch", "stayPut"] { store.set(false, forKey: k) }; roaming = Roaming() }
         let whole = Space.Window(frame: area, front: true)
         enum Screen: String { case page, busy, dark, blank }
         func draw(_ kind: Screen) -> Space.Picture {
@@ -475,7 +475,8 @@ extension Pet {
         windowsNow = { [whole] }
         look = { then in looks += 1; then(pictures[kind]) }
         func ready() {
-            store.set(true, forKey: "roam"); roaming = Roaming(); looks = 0; kind = .page
+            store.set(true, forKey: "roam"); store.set(true, forKey: "perch"); store.set(false, forKey: "stayPut"); frontApp = { "" }
+            roaming = Roaming(); looks = 0; kind = .page
             stopRunning(); bar.apply(.handle); strokes = Petting(); pose = nil; dragging = false; carried = false; home = nil
             secondsAway = { 0 }; calm = { false }; isCalm = false; waiting = [:]; move(feet: middle); sit(); lastMouse = away
         }
@@ -552,8 +553,45 @@ extension Pet {
         let cover = Space.Window(frame: claude.frame.offsetBy(dx: 0, dy: 100), front: true, id: 13)
         windowsNow = { [cover, claude, w1] }; wait(3, away) { roaming.perch == nil }
         expect("gets down when something covers it", roaming.perch == nil)
-        nap(); wait(110, away) { roaming.perch != nil }; store.set(false, forKey: "roam"); wait(1, away) { false }
+        nap(); wait(110, away) { roaming.perch != nil }; store.set(false, forKey: "perch"); wait(1, away) { false }
         expect("switching it off ends the nap", roaming.perch == nil && !dozing)
+        nap(); store.set(false, forKey: "roam"); wait(110, away) { roaming.perch != nil }
+        expect("naps on windows with Move out of the way off", roaming.perch?.window == 12)
+
+        // Sitting on the app you're using.
+        let tall = catSize.height, safariY = claude.frame.maxY + tall + 10
+        let safari = Space.Window(frame: CGRect(x: area.minX + 150, y: safariY, width: 800, height: max(45, area.maxY - tall - 10 - safariY)), id: 14, app: "com.apple.Safari")
+        var front = DesktopApp.claude.bundleID
+        func focus() {
+            ready(); frontApp = { front }; windowsNow = { [safari, claude, w1] }
+            windowFrame = { $0 == 12 ? claude.frame : $0 == 14 ? safari.frame : nil }; move(feet: corner)
+        }
+        front = DesktopApp.claude.bundleID; focus()
+        wait(10, away) { roaming.perch != nil }
+        expect("goes straight to Claude when you're in it", roaming.perch?.window == 12)
+        front = "com.apple.Safari"; wait(60, away) { roaming.perch?.window != 12 }
+        expect("a minute in another app doesn't move her off Claude", roaming.perch?.window == 12)
+        front = DesktopApp.claude.bundleID; wait(20, away) { false }; front = "com.apple.Safari"; wait(60, away) { roaming.perch?.window != 12 }
+        expect("going back and forth keeps her on Claude", roaming.perch?.window == 12)
+        wait(60, away) { roaming.perch?.window == 14 }
+        expect("moves to an app you stay in for a minute and a half", roaming.perch?.window == 14 && feet.y == safari.frame.maxY - sink)
+        front = DesktopApp.claude.bundleID; wait(40, away) { roaming.perch?.window == 12 }
+        expect("comes back to Claude when you do", roaming.perch?.window == 12)
+        front = "com.apple.Safari"; focus(); wait(130, away) { roaming.perch?.window == 14 }
+        expect("with no Claude lately, still settles on the app you stay in", roaming.perch?.window == 14)
+        front = DesktopApp.claude.bundleID; focus(); wait(10, away) { roaming.perch != nil }
+        store.set(true, forKey: "stayPut"); let seat = feet
+        front = "com.apple.Safari"; wait(150, away) { roaming.perch?.window != 12 }
+        expect("Stay Put keeps her where she is", roaming.perch?.window == 12 && feet == seat)
+        windowsNow = { [safari, w1] }; windowFrame = { $0 == 14 ? safari.frame : nil }; wait(2, away) { false }
+        let left = feet; wait(150, away) { roaming.perch != nil || feet != left }
+        expect("and still goes nowhere once her window closes", roaming.perch == nil && feet == left)
+        front = DesktopApp.claude.bundleID; focus(); store.set(false, forKey: "perch"); wait(30, away) { roaming.perch != nil }
+        expect("Hang out on your apps off: she stays off them", roaming.perch == nil)
+        front = DesktopApp.claude.bundleID; focus(); roaming.placed = now; wait(60, away) { roaming.perch != nil }
+        expect("leaves a spot you put her in alone for a while", roaming.perch == nil)
+        wait(80, away) { roaming.perch != nil }
+        expect("then goes back to Claude", roaming.perch?.window == 12)
         windowFrame = real; windowsNow = { [whole] }; stopRunning()
 
         // A picture that arrives after you've picked her up is ignored.

@@ -135,6 +135,7 @@ private struct GeneralSettings: View {
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = false
     @AppStorage("roam") private var roam = false
+    @AppStorage("perch") private var perch = true
     @State private var login = SMAppService.mainApp.status == .enabled
     @AppStorage("brain") private var brain = Brain.claude
 
@@ -167,22 +168,23 @@ private struct GeneralSettings: View {
             }
             Section {
                 Toggle("Move out of the way", isOn: $roam)
+                Toggle("Hang out on your apps", isOn: $perch)
             } footer: {
-                Text(roam ? "\(name) also naps on top of windows that haven't moved in a while. \(g.She) likes Claude and ChatGPT best. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
-                     : "When \(name) covers a window, \(g.she) can walk to an empty spot nearby, or nap on top of a window that hasn't moved in a while.")
-            }
-            Section {
-                ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
-            } footer: {
-                Text("Choose an assistant and choose or make a pet, from the first page. Nothing changes until you pick something new.")
+                Text(movingFooter(name, g))
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, calls, music, follow, purr, menuBar, roam]) { actions.toggled() }
+        .onChange(of: [notice, calls, music, follow, purr, menuBar, roam, perch]) { actions.toggled() }
+    }
+
+    private func movingFooter(_ name: String, _ g: Gender) -> String {
+        let moving = roam ? "When \(name) covers a window, \(g.she) walks to an empty spot nearby. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
+            : "When \(name) covers a window, \(g.she) can walk to an empty spot nearby."
+        return perch ? moving + " \(g.She) sits on top of Claude, or any app you stay in for a minute or two. To keep \(g.her) in one place, right-click \(g.her) and choose Stay Put." : moving
     }
 }
 
-/// Everything that needs a permission from the Mac. All off at first, so Code Cat never asks unless they want it to.
+/// Everything that needs a permission from the Mac, then the welcome guide. All off at first, so Code Cat never asks unless they want it to.
 /// Turning one on asks for that one permission. If it's taken away later, it turns itself off again.
 private struct AdvancedSettings: View {
     let actions: SettingsActions
@@ -216,6 +218,11 @@ private struct AdvancedSettings: View {
             feature(.dictation, $dictation) {} footer: { EmptyView() }
             feature(.music, $beat) {} footer: {
                 if !music { Text("Works while Bob along when music plays is on, in General.") }
+            }
+            Section {
+                ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
+            } footer: {
+                Text("Choose an assistant and choose or make a pet, from the first page. Nothing changes until you pick something new.")
             }
         }
         .formStyle(.grouped)

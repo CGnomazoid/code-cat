@@ -1,6 +1,6 @@
 import AppKit
 
-/// Settling on top of a window that hasn't moved in a while. Claude and ChatGPT are her favorites.
+/// Settling on top of a window: the app you're using, or one that hasn't moved in a while. Claude and ChatGPT are her favorites.
 struct Perch {
     let window: Int
     var frame: CGRect
@@ -8,10 +8,56 @@ struct Perch {
     var since: Double
     var asleep = false
     var nextCheck = 0.0, nextLook = 0.0
+    var app = ""
+}
+
+/// Which app is in front, and since when. Only bundle IDs, from NSWorkspace: no permission needed.
+struct Focus {
+    var app = "", since = 0.0
+    var favorite = "", favoriteSeen = -1e9  // the last of Claude or ChatGPT you were in
 }
 
 extension Pet {
     static let favorites = [DesktopApp.claude.bundleID, DesktopApp.chatGPT.bundleID]
+    /// How long you stay in an app before she goes and sits on it. Claude and ChatGPT don't have to wait.
+    static let focusTime = 90.0
+    /// How long Claude stays her first choice after you last used it.
+    static let favoriteMemory = 600.0
+    /// A window that's being dragged or resized isn't a seat yet.
+    static let settle = 3.0
+
+    var stayPut: Bool { store.bool(forKey: "stayPut") }
+    var perches: Bool { store.bool(forKey: "perch") }
+
+    func noteFocus(_ t: Double) {
+        let app = frontApp()
+        guard !app.isEmpty, app != Bundle.main.bundleIdentifier else { return } // her own Settings don't count
+        if app != roaming.focus.app { roaming.focus.app = app; roaming.focus.since = t }
+        if Self.favorites.contains(app) { roaming.focus.favorite = app; roaming.focus.favoriteSeen = t }
+    }
+
+    /// The app she'd like to sit on: Claude (or ChatGPT) if you've used it lately, unless you've settled into something else.
+    func perchTarget(_ t: Double) -> String? {
+        let f = roaming.focus
+        if !f.app.isEmpty, t - f.since >= Self.focusTime { return f.app }
+        if !f.favorite.isEmpty, t - f.favoriteSeen < Self.favoriteMemory { return f.favorite }
+        return nil
+    }
+
+    /// Up onto the app you're using, or over to it from another window.
+    func perchOnFocus(_ windows: [Space.Window], _ t: Double, mouse: CGPoint) -> Bool {
+        guard let app = perchTarget(t), roaming.perch?.app != app, waiting.isEmpty, !musicOn, t - roaming.placed > 120, // you put her somewhere: leave it a while
+              reasonToStay(t, mouse: mouse) == nil, let spot = napSpot(windows, t, mouse: mouse, app: app) else { return false }
+        if roaming.perch != nil { getDown() }
+        climb(spot)
+        return true
+    }
+
+    @objc func toggleStayPut() {
+        let on = !stayPut
+        store.set(on, forKey: "stayPut")
+        if on { stopRunning() } else { roaming.nextGlance = 0 }
+    }
 
     var isNapping: Bool { roaming.perch?.asleep == true && dozing }
 
@@ -25,15 +71,19 @@ extension Pet {
     }
 
     /// The best window top to sit on: a favorite first, then whichever has been still the longest. The point is where her feet go.
-    func napSpot(_ windows: [Space.Window], _ t: Double, mouse: CGPoint, anyAge: Bool = false) -> (window: Space.Window, feet: CGPoint)? {
-        let area = screenArea, wide = catSize.width * 0.9, tall = catSize.height * 0.95
+    /// With `app`, only that app's windows, frontmost first, on whichever display they're on.
+    func napSpot(_ windows: [Space.Window], _ t: Double, mouse: CGPoint, anyAge: Bool = false, app: String? = nil) -> (window: Space.Window, feet: CGPoint)? {
+        let wide = catSize.width * 0.9, tall = catSize.height * 0.95
         func age(_ w: Space.Window) -> Double { roaming.still[w.id].map { t - $0.since } ?? 0 }
         func isFavorite(_ w: Space.Window) -> Bool { Self.favorites.contains(w.app) }
+        func areaFor(_ w: Space.Window) -> NSRect { app == nil ? screenArea : screenArea(at: CGPoint(x: w.frame.midX, y: w.frame.maxY)) }
         let ready = windows.enumerated().filter { _, w in
-            w.isNormal && w.frame.width > wide * 1.6 && w.frame.maxY - sink > area.minY + barSpace && w.frame.maxY + tall <= area.maxY && (anyAge || age(w) >= (isFavorite(w) ? 60 : 300))
-        }.sorted { a, b in isFavorite(a.element) != isFavorite(b.element) ? isFavorite(a.element) : age(a.element) > age(b.element) }
+            let area = areaFor(w)
+            guard w.isNormal, app == nil || w.app == app, w.frame.width > wide * 1.6, w.frame.maxY - sink > area.minY + barSpace, w.frame.maxY + tall <= area.maxY else { return false }
+            return anyAge || age(w) >= (app != nil ? Self.settle : isFavorite(w) ? 60 : 300)
+        }.sorted { a, b in app != nil ? a.offset < b.offset : isFavorite(a.element) != isFavorite(b.element) ? isFavorite(a.element) : age(a.element) > age(b.element) }
         for (i, w) in ready {
-            let above = windows[..<i], top = w.frame.maxY
+            let area = areaFor(w), above = windows[..<i], top = w.frame.maxY
             // From the right, clear of the close button on the left.
             for x in stride(from: min(w.frame.maxX - wide * 0.6, area.maxX - catSize.width / 2), through: max(w.frame.minX + wide * 0.5 + 80, area.minX + catSize.width / 2), by: -24) {
                 let body = CGRect(x: x - wide / 2, y: top, width: wide, height: tall), edge = CGRect(x: x - wide / 2, y: top - 14, width: wide, height: 14)
@@ -52,9 +102,9 @@ extension Pet {
 
     func climb(_ spot: (window: Space.Window, feet: CGPoint)) {
         let w = spot.window
-        stepAside(to: spot.feet) { [weak self] in
+        stepAside(to: spot.feet, in: screenArea(at: CGPoint(x: spot.feet.x, y: spot.feet.y + catSize.height / 2))) { [weak self] in
             guard let self, abs(self.feet.y - spot.feet.y) < 1 else { return }
-            self.roaming.perch = Perch(window: w.id, frame: w.frame, x: spot.feet.x - w.frame.minX, since: self.now)
+            self.roaming.perch = Perch(window: w.id, frame: w.frame, x: spot.feet.x - w.frame.minX, since: self.now, app: w.app)
         }
     }
 

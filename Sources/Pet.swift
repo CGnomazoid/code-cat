@@ -153,6 +153,7 @@ final class Pet: NSObject, NSWindowDelegate {
         return Space.windows(ignoring: self.ownPanels)
     }
     var windowFrame: (Int) -> CGRect? = { Space.frame(of: $0) }
+    var frontApp: () -> String = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "" }
     lazy var look: (@escaping (Space.Picture?) -> Void) -> Void = { [weak self] then in
         guard let self, Advanced.ready(.screen, self.store), let screen = NSScreen.screens.first(where: { $0.visibleFrame == self.screenArea }) else { return then(nil) }
         let mine = self.ownPanels
@@ -196,9 +197,9 @@ final class Pet: NSObject, NSWindowDelegate {
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         sprites.paint(Hand(store))
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "menuBar": false, "thoughts": true, "autoSend": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "menuBar": false, "thoughts": true, "perch": true, "autoSend": true])
         DesktopApp.settings = store
-        if store == .standard { Advanced.carryOver(store) }
+        if store == .standard { Advanced.carryOver(store) } else { store.set(false, forKey: "perch") } // the checks turn it on where they test it
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -884,6 +885,10 @@ final class Pet: NSObject, NSWindowDelegate {
             add("Give Treat", #selector(giveTreat), to: play)
             if playing?.toy.kind == .yarn { add("Put Yarn Away", #selector(putToyAway), to: play) }
             m.addItem(withTitle: "Play", action: nil, keyEquivalent: "").submenu = play
+        }
+        if store.bool(forKey: "roam") || perches || stayPut {
+            add("Stay Put", #selector(toggleStayPut), stayPut, to: m)
+            m.addItem(.separator())
         }
         let brains = NSMenu()
         for b in Brain.allCases {

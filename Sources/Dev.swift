@@ -12,7 +12,7 @@ enum Dev {
 /// Puts her back the way a new install finds her. Deleting the app alone doesn't: macOS keeps its settings in ~/Library.
 enum Reset {
     static var bundleID: String { Bundle.main.bundleIdentifier ?? "local.codecat" }
-    static let signUpKeys = ["welcomed", "brain", "petNames", "petGenders", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked", "phoneOffered"]
+    static let signUpKeys = ["welcomed", "brain", "petNames", "petGenders", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked", "phoneOffered", "stayPut"]
 
     /// Everything she keeps on this Mac: every setting, the server key, Open at login, her folder in Application Support
     /// and the system's caches for her. Pets made in ChatGPT belong to ChatGPT, so they stay. So do permissions; that's its own reset.
@@ -205,7 +205,7 @@ extension Pet {
                 Code Cat \(i["CFBundleShortVersionString"] ?? "?"), \(Dev.build ?? "?")
                 macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
                 Assistant: \(self.brain.rawValue), pet art rows: \(self.sprites.hasGaze ? "with gaze" : "basic"), size: \(self.scale)
-                Accessibility: \(self.brain.app?.trusted ?? false) (Paste and send \(self.store.bool(forKey: "advPress") ? "on" : "off")), Screen Recording: \(Screenshot.isAllowed) (Peek \(self.store.bool(forKey: "advScreen") ? "on" : "off")), moves out of the way: \(self.store.bool(forKey: "roam"))
+                Accessibility: \(self.brain.app?.trusted ?? false) (Paste and send \(self.store.bool(forKey: "advPress") ? "on" : "off")), Screen Recording: \(Screenshot.isAllowed) (Peek \(self.store.bool(forKey: "advScreen") ? "on" : "off")), moves out of the way: \(self.store.bool(forKey: "roam")), perches: \(self.store.bool(forKey: "perch")), stays put: \(self.store.bool(forKey: "stayPut"))
                 Using the microphone: \(Calls.listeners().joined(separator: ", "))
                 Playing sound: \(Calls.sounds().filter(\.isPlaying).map(\.bundle).joined(separator: ", "))
                 Beat: \(self.groove.beat.map { "\(Int((60 / $0.length).rounded())) a minute" } ?? "none"), energy: \(self.groove.energy.map { "\(Int($0 * 100))%" } ?? "not heard")
