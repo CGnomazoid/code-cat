@@ -104,8 +104,6 @@ say "  What should Aster say after people update? ${D}(one short line; leave emp
 vared -p "  Aster says: " SAYS
 SAYS_NEW=""; [[ "$SAYS" != "$CUR" ]] && SAYS_NEW=1
 
-PRE=""; ask_yes "Mark as a pre-release? (It won't be offered as an update.)" n && PRE=1
-CLEAN=""; [[ -z $PRE ]] && ask_yes "Remove older releases afterwards? (Their tags stay.)" y && CLEAN=1
 
 {
   if (( ${#NOTES} )); then
@@ -123,14 +121,14 @@ CLEAN=""; [[ -z $PRE ]] && ask_yes "Remove older releases afterwards? (Their tag
 EXISTS=""; gh release view "v$VERSION" -R $REPO >/dev/null 2>&1 && EXISTS=1
 
 section "Summary"
-say "  Version   ${B}v$VERSION${R}${PRE:+  (pre-release)}"
+say "  Version   ${B}v$VERSION${R}"
 say "  Title     $TITLE"
 say "  From      ${B}main${R} @ $(git rev-parse --short "$SHA") ${D}(not your current branch)${R}"
 [[ -n $SIGNED ]] && say "  Signed    ${GR}yes, Code Cat Signing${R}" || say "  Signed    ${YE}no${R}"
 [[ -n $SAYS ]] && say "  Aster     \"All done! I'm version $VERSION now. $SAYS\"" || say "  Aster     \"All done! I'm version $VERSION now.\""
 [[ -n $SAYS_NEW ]] && say "  ${YE}Commits that line to main first (Resources/whats-new.txt).${R}"
 [[ -n $EXISTS ]] && say "  ${YE}v$VERSION is already released: its Code Cat.dmg will be replaced.${R}"
-[[ -n $CLEAN ]] && say "  Then      removes every other release, keeping tags"
+say "  Then      removes every older release (their tags stay)"
 say "  Notes:"
 sed 's/^/    │ /' "$T/notes.md" | head -n 20
 (( $(wc -l < "$T/notes.md") > 20 )) && say "    │ …"
@@ -182,20 +180,26 @@ if [[ -n $SAYS_NEW ]]; then
 fi
 if [[ -n $EXISTS ]]; then
   gh release upload "v$VERSION" "$T/out/Code.Cat.dmg#Code Cat.dmg" --clobber -R $REPO
-  gh release edit "v$VERSION" --title "$TITLE" --notes-file "$T/notes.md" -R $REPO ${PRE:+--prerelease} >/dev/null
+  gh release edit "v$VERSION" --title "$TITLE" --notes-file "$T/notes.md" -R $REPO --prerelease=false --draft=false --latest >/dev/null
   ok "Replaced the Code Cat.dmg on v$VERSION"
 else
   gh release create "v$VERSION" "$T/out/Code.Cat.dmg#Code Cat.dmg" -R $REPO --target "$SHA" \
-    --title "$TITLE" --notes-file "$T/notes.md" ${PRE:+--prerelease} ${PRE:---latest} >/dev/null
+    --title "$TITLE" --notes-file "$T/notes.md" --latest >/dev/null
   ok "Published v$VERSION"
 fi
 git fetch -q --tags --force origin
 
-if [[ -n $CLEAN ]]; then
-  gh release list -R $REPO --limit 1000 --json tagName -q '.[].tagName' | while read -r tag; do
+# Only once the new one is live, marked latest, with its DMG attached.
+live=$(gh release view -R $REPO --json tagName,assets -q '.tagName + " " + ([.assets[].name] | join(","))' 2>/dev/null || true)
+if [[ $live == "v$VERSION "*Code.Cat.dmg* ]]; then
+  removed=0
+  for tag in ${(f)"$(gh release list -R $REPO --limit 1000 --json tagName -q '.[].tagName')"}; do
     [[ -z $tag || $tag == "v$VERSION" ]] && continue
-    gh release delete "$tag" --yes -R $REPO && ok "Removed release $tag (tag kept)"
+    gh release delete "$tag" --yes -R $REPO && (( ++removed ))
   done
+  ok "Removed $removed older release$([[ $removed == 1 ]] || print s) (tags kept)"
+else
+  warn "Couldn't confirm v$VERSION is live with its DMG, so older releases were left alone."
 fi
 
 print
