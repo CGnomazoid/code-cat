@@ -76,7 +76,6 @@ You can change any of these later in **System Settings › Privacy & Security**.
 - **Type to Claude.** Hover over her, click the pencil, type, press Return. If you've set up more than one AI, press Tab while typing to switch.
 - **Talk to Claude.** The microphone is dictation, and the sound wave is voice chat.
 - **Show Claude something.** The camera takes a screenshot to go with your message. Drag out an area, or press Space and click a window.
-- **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
 - **Play some music.** She bobs her head along to Apple Music, Spotify and other music apps. Right-click her and choose **React to This Music** to have her follow the real song.
 - **Read her mind.** Now and then a little thought pops up, usually about herself. Right-click her and choose **Any Thoughts?** to get one now.
@@ -130,7 +129,7 @@ If you don't know what the last two are, you don't need them. If you do, set the
 Hover over her and click the gear, or right-click her and pick **Settings…**. The window takes on the colors of your assistant. Besides everything above, you can:
 
 - change her name, her size or the skin tone of the petting hand
-- turn off purring, looking at notifications, the phone, bobbing to music, little thoughts, the keyboard shortcut or the menu bar icon
+- turn off purring, looking at notifications, the phone, bobbing to music, little thoughts or the menu bar icon
 - turn on **React to the music**, so she bobs to the real beat, gently in quiet parts and bigger when it gets loud
 - open her when you log in
 - hide her when Claude is closed (or ChatGPT or Ollama, if that's who you picked)
@@ -269,7 +268,6 @@ I don't have a server and I don't collect anything.
 - She also looks over when you open Notification Center yourself. She can't tell the difference.
 - Dictation only works in languages Apple supports.
 - Apple Intelligence can only look at screenshots on macOS 27 or later. With Ollama or your own server, you need a model that can look at pictures.
-- Control + Option + A won't work if another app already uses it.
 
 ## License
 

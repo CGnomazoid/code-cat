@@ -37,34 +37,6 @@ extension Pet {
         if anim != want { play(want, loop: true) }
     }
 
-    /// The global shortcut: she runs to the cursor and opens her text box. Again to close it.
-    func summon() {
-        if bar.mode == .compose { return setBar(.handle) }
-        guard !dragging else { return }
-        setHidden(false)
-        leaveGuide()
-        stopRunning()
-        roaming.moved = now // called over: she stays a while
-        let m = NSEvent.mouseLocation
-        let to = fit(CGPoint(x: m.x, y: m.y + 24), in: screenArea(at: m))
-        let far = hypot(to.x - feet.x, to.y - feet.y)
-        sit()
-        if isCalm { move(feet: to); savePosition(); return compose() } // no running
-        run = Run(to: { to }, speed: max(900, far / 0.4), until: now + 1) { [weak self] _ in
-            guard let self else { return }
-            self.move(feet: to)
-            self.savePosition()
-            self.compose()
-        }
-    }
-
-    func updateShortcut() {
-        shortcut = nil
-        guard store.bool(forKey: "summon") else { return }
-        shortcut = Shortcut { [weak self] in self?.summon() }
-        if shortcut == nil { NSLog("Code Cat: another app already uses control-option-A") }
-    }
-
     // MARK: Claude Code and notifications
 
     /// code-cat://done?id=SESSION&from=claude-desktop, sent by the Claude Code plugin.
@@ -175,27 +147,4 @@ final class Purr {
         player?.setVolume(want ? 0.45 : 0, fadeDuration: want ? 0.6 : 0.9)
         if !want { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in if self?.on == false { self?.player?.pause() } } }
     }
-}
-
-/// Control-Option-A from any app. Needs no permission.
-@MainActor
-final class Shortcut {
-    private static var action: () -> Void = {}
-    private static var installed = false
-    nonisolated(unsafe) private var ref: EventHotKeyRef?
-
-    init?(_ action: @escaping () -> Void) {
-        Self.action = action
-        if !Self.installed {
-            var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-                MainActor.assumeIsolated { Shortcut.action() }
-                return noErr
-            }, 1, &kind, nil, nil)
-            Self.installed = true
-        }
-        let id = EventHotKeyID(signature: OSType(0x43434154), id: 1)
-        guard RegisterEventHotKey(UInt32(kVK_ANSI_A), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
-    }
-    deinit { if let ref { UnregisterEventHotKey(ref) } }
 }

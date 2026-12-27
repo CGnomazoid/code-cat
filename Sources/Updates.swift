@@ -518,7 +518,6 @@ extension Pet {
         store.set(updates.newer?.notes, forKey: "updateNotes")
         let done = await updates.install(beforeLaunch: {
             closeBubble(); thought.close(); settings.close()
-            shortcut = nil // the new one needs it
             menuBar.show(false)
             panel.orderOut(nil)
         }, launch: launch ?? updates.opener ?? updates.launch)
@@ -527,7 +526,7 @@ extension Pet {
         store.set("\(updates.mine)", forKey: "ranVersion")
         store.removeObject(forKey: "updateNotes")
         updates.asked = false
-        updateShortcut(); updateMenuBar()
+        updateMenuBar()
         panel.orderFrontRegardless()
         play(.sad)
         if asked, let p = updates.problem { say(p.localizedDescription) }

@@ -70,7 +70,6 @@ final class Pet: NSObject, NSWindowDelegate {
     }()
     let store = CommandLine.arguments.contains { $0.hasPrefix("--check") } ? Pet.checkStore : .standard
     let purr = Purr()
-    var shortcut: Shortcut?
     let bubble = Bubble()
     let settings = SettingsWindow()
     let welcome = WelcomeWindow()
@@ -197,7 +196,7 @@ final class Pet: NSObject, NSWindowDelegate {
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         sprites.paint(Hand(store))
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": false, "thoughts": true, "autoSend": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "menuBar": false, "thoughts": true, "autoSend": true])
         DesktopApp.settings = store
         if store == .standard { Advanced.carryOver(store) }
         root.addSubview(cat)
@@ -1055,7 +1054,7 @@ final class Pet: NSObject, NSWindowDelegate {
         settings.show(store: store, actions: SettingsActions(
             brainChanged: { [weak self] in self?.brainChanged() },
             resize: { [weak self] in self?.resize(to: $0) },
-            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0; self?.roaming.nextLook = 0 },
+            toggled: { [weak self] in self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0; self?.roaming.nextLook = 0 },
             usePet: { [weak self] in self?.usePet($0) },
             petName: { [weak self] in self?.sprites.name ?? "" },
             rename: { [weak self] in self?.rename($0) },

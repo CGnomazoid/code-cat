@@ -129,7 +129,6 @@ private struct GeneralSettings: View {
     @Environment(\.palette) private var palette
     @AppStorage("purr") private var purr = true
     @AppStorage("notice") private var notice = true
-    @AppStorage("summon") private var summon = true
     @AppStorage("calls") private var calls = true
     @AppStorage("music") private var music = true
     @AppStorage("thoughts") private var thoughts = true
@@ -161,7 +160,6 @@ private struct GeneralSettings: View {
                 Toggle("Look at notifications when they arrive", isOn: $notice)
                 Toggle("Show a phone when the microphone is in use", isOn: $calls)
                 Toggle("Bob along when music plays", isOn: $music)
-                Toggle("Come when I press ⌃⌥A", isOn: $summon)
                 Toggle(isOn: $thoughts) {
                     Text("Show little thoughts now and then")
                     Text("\(g.She) picks one that suits what you're doing.")
@@ -180,7 +178,7 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, calls, music, summon, follow, purr, menuBar, roam]) { actions.toggled() }
+        .onChange(of: [notice, calls, music, follow, purr, menuBar, roam]) { actions.toggled() }
     }
 }
 

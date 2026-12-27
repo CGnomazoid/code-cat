@@ -291,9 +291,9 @@ extension Pet {
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
         _ = wait(6, mouse: spot)
         expect("then stops", watch == nil)
-        summon()
+        compose()
         _ = wait(2, mouse: spot) { bar.mode == .compose }
-        expect("summon opens the text box", bar.mode == .compose && run == nil)
+        expect("the pencil opens the text box", bar.mode == .compose && run == nil)
         do {
             // Tab goes round everyone who's set up and comes back, and what's typed survives.
             let before = store.string(forKey: "brain"), first = brain
@@ -336,8 +336,8 @@ extension Pet {
             expect("the clipboard is given back", held && board.string(forType: .string) == "mine")
             board.releaseGlobally()
         }
-        summon()
-        expect("summon again closes it", bar.mode == .handle)
+        setBar(.handle)
+        expect("and it closes again", bar.mode == .handle)
         do { // What she does after sending, for every way it can end.
             func after(_ o: DesktopApp.Outcome, _ app: DesktopApp, picture: Bool = false) -> (mood: Anim?, draft: Bool, said: String?) {
                 closeBubble(); sit(); bar.setText("Buy milk")

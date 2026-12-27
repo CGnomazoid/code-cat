@@ -25,7 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await pet?.selfCheck(into: args[i + 1], audio: i + 2 < args.count ? args[i + 2] : nil)
             }
         } else {
-            pet?.updateShortcut()
             pet?.updateMenuBar()
             pet?.welcomeOnce()
             pet?.noticeUpdate()
