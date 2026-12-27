@@ -39,14 +39,14 @@ struct SettingsView: View {
     /// The sidebar's pages, in sidebar order. The numbers are the tabs that showSettings(tab:) opens, so they never change:
     /// Updates came later and got the next free one.
     enum Page: Int, CaseIterable, Hashable {
-        case general = 0, assistant = 1, pet = 2, claudeCode = 3, updates = 6, advanced = 4, developer = 5
+        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, developer = 5
 
         var name: String {
             switch self {
             case .general: "General"
             case .assistant: "Assistant"
             case .pet: "Pet"
-            case .claudeCode: "Claude Code"
+            case .agents: "Coding Agents"
             case .updates: "Updates"
             case .advanced: "Advanced"
             case .developer: "Developer"
@@ -58,7 +58,7 @@ struct SettingsView: View {
             case .general: "gearshape"
             case .assistant: "bubble.left"
             case .pet: "cat"
-            case .claudeCode: "terminal"
+            case .agents: "terminal"
             case .updates: "arrow.triangle.2.circlepath"
             case .advanced: "switch.2"
             case .developer: "hammer"
@@ -86,7 +86,7 @@ struct SettingsView: View {
                 switch page {
                 case .assistant: BrainSettings(store: store, actions: actions)
                 case .pet: PetSettings(store: store, actions: actions)
-                case .claudeCode: CodeSettings()
+                case .agents: CodeSettings()
                 case .updates: Form { UpdateSettings(updates: actions.updates, update: actions.update) }.formStyle(.grouped)
                 case .advanced: AdvancedSettings(actions: actions)
                 case .developer: if let dev = actions.dev { DevSettings(actions: dev) }
@@ -425,23 +425,39 @@ private struct PetSettings: View {
     private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
+/// Claude Code, Codex, OpenCode, Pi and Hermes: one way to set each up, all telling the pet the same few things.
 private struct CodeSettings: View {
+    private struct Agent { let name, how, commands: String }
+    private static let script = "curl -fsSL https://raw.githubusercontent.com/CGnomazoid/code-cat/main/agents/install.sh | sh -s"
     private let g = Gender.current
-    private let commands = "claude plugin marketplace add CGnomazoid/code-cat\nclaude plugin install code-cat@code-cat"
-    @State private var copied = false
+    @State private var copied: String?
+
+    private var agents: [Agent] {
+        [
+            Agent(name: "Claude Code", how: "A plugin. Click \(g.her) to go to the session in the Claude app, or to its terminal.",
+                  commands: "claude plugin marketplace add CGnomazoid/code-cat\nclaude plugin install code-cat@code-cat"),
+            Agent(name: "Codex", how: "Hooks in your Codex settings. Afterwards, type /hooks in Codex and trust them.", commands: Self.script + " codex"),
+            Agent(name: "OpenCode", how: "A plugin file. \(g.She) can tell when a session finishes, fails or asks permission.", commands: Self.script + " opencode"),
+            Agent(name: "Pi", how: "An extension. Pi doesn't ask permission by itself, so \(g.she) only waits with you when another extension asks you something.", commands: Self.script + " pi"),
+            Agent(name: "Hermes", how: "A plugin, turned on for you if Hermes is installed.", commands: Self.script + " hermes"),
+        ]
+    }
 
     var body: some View {
         Form {
-            Section("Reacts to Claude Code") {
-                Text("\(g.She) jumps when a session finishes, droops \(g.hers) ears when one fails, and turns \(g.hers) handle coral when one needs an answer. Click \(g.her) to go to it.")
-                Text(commands).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                Button(copied ? "Copied" : "Copy Commands") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(commands, forType: .string)
-                    copied = true
+            Section { Text("\(g.She) jumps when a session finishes, droops \(g.hers) ears when one fails, and turns \(g.hers) handle coral when one needs an answer. Click \(g.her) to go to it.") }
+            ForEach(agents, id: \.name) { a in
+                Section(a.name) {
+                    Text(a.how)
+                    Text(a.commands).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                    Button(copied == a.name ? "Copied" : "Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(a.commands, forType: .string)
+                        copied = a.name
+                    }
                 }
             }
-            Section { Text("Paste those into Terminal to add the plugin. New sessions use it from then on. \(g.She)'s told which session it was, never what was said.").foregroundStyle(.secondary) }
+            Section { Text("Paste those into Terminal. New sessions use it from then on. \(g.She)'s told which session it was and which app it's in, never what was said.").foregroundStyle(.secondary) }
         }
         .formStyle(.grouped)
     }

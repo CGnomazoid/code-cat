@@ -230,21 +230,40 @@ A `.codepet` file is a zip with its own ending. In one, or in a plain zip, the s
 
 ChatGPT's pets are read from `~/.codex/pets` and never changed. Pets you add get copied to `~/Library/Application Support/Code Cat/Pets`.
 
-## Claude Code plugin
+## Coding agents
 
-This makes her react to your [Claude Code](https://code.claude.com/docs) sessions:
+She can keep an eye on your coding agents: she jumps when one finishes, droops when it fails, and the little bar under her turns coral when it needs an answer. Click her to go to that session if it's in the Claude app, or to bring its terminal or editor forward. Settings > Coding Agents has the same steps, with copy buttons. Each one only works in sessions you start after setting it up.
+
+**[Claude Code](https://code.claude.com/docs)**, with a plugin:
 
 ```bash
 claude plugin marketplace add CGnomazoid/code-cat
-```
-
-```bash
 claude plugin install code-cat@code-cat
 ```
 
-She jumps when Claude finishes, droops when it fails, and the little bar under her turns coral when it needs an answer. Click her to go to that session if it's in the Claude app. Only works in sessions you start after installing it.
-
 To remove it: `claude plugin uninstall code-cat@code-cat`
+
+**[Codex](https://developers.openai.com/codex), [OpenCode](https://opencode.ai), [Pi](https://pi.dev) and [Hermes](https://hermes-agent.nousresearch.com)**, with one script. Put the agent's name at the end:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CGnomazoid/code-cat/main/agents/install.sh | sh -s codex
+```
+
+| Agent | What the script adds | Then |
+|---|---|---|
+| `codex` | Three hooks at the end of `~/.codex/config.toml`, and `~/.codex/code-cat/tell-cat.sh` | Type `/hooks` in Codex and trust them |
+| `opencode` | `~/.config/opencode/plugins/code-cat.js` | Nothing |
+| `pi` | `~/.pi/agent/extensions/code-cat.ts` | Start Pi again, or `/reload` |
+| `hermes` | `~/.hermes/plugins/code-cat/` | It runs `hermes plugins enable code-cat` for you |
+
+It only adds Code Cat's own files and lines, and running it again won't add them twice. To remove one, delete those files (for Codex, the lines under the `# Code Cat` comment too). The scripts are in [`agents/`](agents) if you'd rather copy them by hand.
+
+What each can tell her:
+
+- **Codex:** finished, and needs permission. It has no hook for a failed turn.
+- **OpenCode:** finished, failed, and needs permission or an answer. Stopping it yourself isn't counted as failing.
+- **Pi:** finished and failed. Pi doesn't ask permission on its own, so needs-you only shows when another extension asks you something.
+- **Hermes:** finished, failed, and needs approval or an answer.
 
 ## Privacy
 
@@ -260,7 +279,7 @@ I don't have a server and I don't collect anything.
 - **React to the music** is off until you turn it on. Then she listens to your music app, and only that app, for the beat and how loud it is. Nothing is recorded, and it never leaves your Mac.
 - **Updates:** about once a day she asks GitHub for the newest version of Code Cat. Nothing about you or your Mac goes along, but GitHub sees your internet address, like any website you visit. You can turn it off in Settings.
 - **Notifications:** she can tell that one popped up, not what it says.
-- **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.
+- **Coding agents:** the Claude Code plugin and the scripts in `agents/` send her what happened (finished, failed, etc.), the session IDs and which app the session is running in. Never what was said.
 
 ## Limits
 

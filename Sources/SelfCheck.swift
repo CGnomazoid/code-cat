@@ -202,6 +202,10 @@ extension Pet {
         hear(URL(string: "code-cat://needs?id=2&from=claude-desktop&tab=bad%26x%3D1")!)
         let links = [nextWaitingLink(), nextWaitingLink()].map { $0?.absoluteString ?? "" }
         expect("opens the longest-waiting session first, drops odd ids", links == ["claude://code/needs-input?session=local_abc-1", "claude://code/needs-input"])
+        hear(URL(string: "code-cat://needs?id=3&from=codex&app=com.apple.finder")!)
+        hear(URL(string: "code-cat://needs?id=4&from=pi&app=bad%20id")!)
+        let terminal = nextWaitingLink(), nowhere = nextWaitingLink()
+        expect("a terminal session brings its app forward, drops odd app ids, the rest clear", terminal?.lastPathComponent == "Finder.app" && nowhere == nil && waiting.isEmpty)
         bar.alert = false
         sit()
         lastReaction = nil

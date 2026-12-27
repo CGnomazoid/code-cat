@@ -2,7 +2,10 @@ import AppKit
 import AVFoundation
 import Carbon.HIToolbox
 
-/// Running, noticing things, and reacting to Claude Code.
+/// A session that needs an answer: when it asked, whether it's in the Claude app (and which tab), and the app it runs in.
+typealias WaitingSession = (since: Double, inApp: Bool, tab: String?, app: String?)
+
+/// Running, noticing things, and reacting to coding agents.
 extension Pet {
     struct Run {
         var to: () -> CGPoint
@@ -37,9 +40,10 @@ extension Pet {
         if anim != want { play(want, loop: true) }
     }
 
-    // MARK: Claude Code and notifications
+    // MARK: Coding agents and notifications
 
-    /// code-cat://done?id=SESSION&from=claude-desktop, sent by the Claude Code plugin.
+    /// code-cat://done?id=SESSION&from=claude-desktop&app=com.apple.Terminal, sent by the Claude Code plugin
+    /// or the Codex, OpenCode, Pi and Hermes hooks in agents/.
     /// She shows one thing at a time, most urgent first: needs you, failed, done, working.
     func hear(_ url: URL) {
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -48,12 +52,15 @@ extension Pet {
         let tab = q.first { $0.name == "tab" }?.value.flatMap { v in
             v.range(of: "^local_[A-Za-z0-9-]{1,64}$", options: .regularExpression) != nil ? v : nil
         }
+        let app = q.first { $0.name == "app" }?.value.flatMap { v in
+            v.range(of: "^[A-Za-z0-9][A-Za-z0-9.-]{0,99}$", options: .regularExpression) != nil && v != Bundle.main.bundleIdentifier ? v : nil
+        }
         guard ["done", "needs", "failed", "prompt"].contains(url.host()) else { return }
         waiting[id] = nil
         working[id] = nil
         var reaction: (Anim, Int)?
         switch url.host() {
-        case "needs": if waiting.count < 50 { waiting[id] = (now, inApp, tab) }; reaction = (.waiting, 4)
+        case "needs": if waiting.count < 50 { waiting[id] = (now, inApp, tab, app) }; reaction = (.waiting, 4)
         case "failed": reaction = (.sad, 1)
         case "done": reaction = (.jump, 1)
         default: if working.count < 50 { working[id] = now }
@@ -66,7 +73,7 @@ extension Pet {
         play(a, times: times)
     }
 
-    /// Clicking her opens the session that has waited longest. Terminal ones have no link, so those just clear.
+    /// Clicking her goes to the session that has waited longest. Ones with nowhere to go just clear.
     func openWaitingSession() -> Bool {
         guard !waiting.isEmpty else { return false }
         let link = nextWaitingLink()
@@ -75,12 +82,20 @@ extension Pet {
     }
 
     func nextWaitingLink() -> URL? {
-        guard let next = waiting.filter({ $0.value.inApp }).min(by: { $0.value.since < $1.value.since }) else {
+        let ready: [(key: String, since: Double, link: URL)] = waiting.compactMap { key, w in Self.place(of: w).map { (key: key, since: w.since, link: $0) } }
+        guard let next = ready.min(by: { $0.since < $1.since }) else {
             waiting = [:]
             return nil
         }
         waiting[next.key] = nil
-        return URL(string: "claude://code/needs-input" + (next.value.tab.map { "?session=\($0)" } ?? ""))
+        return next.link
+    }
+
+    /// The session itself in the Claude app, or else the app it runs in (Terminal, iTerm, an editor) if that's open.
+    /// Opening a running app's bundle just brings it forward, and needs no permission.
+    static func place(of w: WaitingSession) -> URL? {
+        if w.inApp { return URL(string: "claude://code/needs-input" + (w.tab.map { "?session=\($0)" } ?? "")) }
+        return w.app.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.bundleURL }
     }
 
     /// Every couple of seconds: is the app she goes with open, and has the Mac asked for less motion?

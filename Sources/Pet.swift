@@ -137,7 +137,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
-    var waiting: [String: (since: Double, inApp: Bool, tab: String?)] = [:]  // Claude Code sessions that need an answer
+    var waiting: [String: WaitingSession] = [:]  // coding agent sessions that need an answer
     var working: [String: Double] = [:]  // sessions busy right now
     var nextClaudeCheck = 0.0
     var hidden = false
