@@ -967,8 +967,11 @@ final class Pet: NSObject, NSWindowDelegate {
         if !waiting.isEmpty { add("Show Waiting Session", #selector(showWaiting), to: m) }
         add(updates.newer.map { "Update to \($0.version)…" } ?? "Check for Updates…", #selector(checkForUpdates), to: m)
         add("Settings…", #selector(openSettings), to: m)
+        add("Buy \(sprites.name) Treats…", #selector(buyTreats), to: m)
         add("Quit Code Cat", #selector(quit), to: m)
     }
+    /// Support for whoever makes Code Cat. Only from the menu and Settings, never a pop-up.
+    @objc func buyTreats() { NSWorkspace.shared.open(Support.page) }
 
     func resize(to size: Double) {
         let p = feet

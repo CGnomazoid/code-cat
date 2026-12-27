@@ -198,6 +198,11 @@ private struct GeneralSettings: View {
                 Text(hideFullScreen ? "That includes a video you make full screen in your browser. \(g.She) stays out over the apps listed here."
                      : "When it's off, \(g.she) stays on screen over full-screen apps and videos.")
             }
+            Section {
+                ButtonRow("Like Code Cat? Buy \(name) some treats") {
+                    Button { NSWorkspace.shared.open(Support.page) } label: { Label("Buy Treats…", systemImage: "heart.fill") }
+                }
+            } footer: { Text("Code Cat is free. Treats go to the person who makes it, through Buy Me a Coffee.") }
         }
         .formStyle(.grouped)
         .onChange(of: [notice, calls, music, follow, purr, menuBar, roam, perch, hideFullScreen]) { actions.toggled() }
