@@ -308,7 +308,7 @@ private struct PetSettings: View {
                 Button("Make or Find Your Pet…") { actions.makePet() }
                 Button("Add a Pet File…") { actions.addPet(); refresh() }
                 if chosen != nil { Button("Share \(name.isEmpty ? "Your Pet" : name)…") { actions.sharePet() } }
-            } footer: { Text("Pets made in the ChatGPT app show up here by themselves. Sharing saves your pet as a zip that anyone with Code Cat can add.") }
+            } footer: { Text("Pets made in the ChatGPT app show up here by themselves. Sharing saves your pet as a file that anyone with Code Cat can open.") }
         }
         .formStyle(.grouped)
         .onAppear(perform: refresh)

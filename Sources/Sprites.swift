@@ -64,9 +64,14 @@ final class Sprites {
     func plain() -> Sprites { let s = Sprites(name: name); s.frames = frames; s.counts = counts; return s }
     private init(name: String) { self.name = name }
 
-    init(sheet: URL, name: String) throws {
+    convenience init(sheet: URL, name: String) throws {
+        guard let d = try? Data(contentsOf: sheet) else { throw PetProblem(errorDescription: "That file isn't an image") }
+        try self.init(picture: d, name: name)
+    }
+
+    init(picture: Data, name: String) throws {
         self.name = name
-        let (cells, filled) = try Self.cut(sheet, rows: [17, 11, 9])
+        let (cells, filled) = try Self.cut(CGImageSourceCreateWithData(picture as CFData, nil), rows: [17, 11, 9])
         frames = cells
         // Rows can be shorter than eight frames; the rest of the row is empty.
         counts = filled.map { ($0.lastIndex(of: true) ?? -1) + 1 }
@@ -78,8 +83,11 @@ final class Sprites {
     }
 
     /// Cuts a sheet into cells, resizing it first if it was saved at another size.
-    private static func cut(_ url: URL, rows options: [Int], paint: (CGContext) -> Void = { _ in }) throws -> (cells: [[CGImage]], filled: [[Bool]]) {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+    private static func cut(_ url: URL, rows: [Int], paint: (CGContext) -> Void = { _ in }) throws -> (cells: [[CGImage]], filled: [[Bool]]) {
+        try cut(CGImageSourceCreateWithURL(url as CFURL, nil), rows: rows, paint: paint)
+    }
+    private static func cut(_ source: CGImageSource?, rows options: [Int], paint: (CGContext) -> Void = { _ in }) throws -> (cells: [[CGImage]], filled: [[Bool]]) {
+        guard let src = source,
               let raw = CGImageSourceCreateImageAtIndex(src, 0, nil) else { throw PetProblem(errorDescription: "That file isn't an image") }
         let shape = Double(raw.height) / Double(raw.width)
         guard raw.width >= 768, raw.width <= 8192,

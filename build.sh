@@ -26,6 +26,15 @@ cat > "$A/Info.plist" <<'P'
 <key>NSLocalNetworkUsageDescription</key><string>Code Cat uses this only if you connect it to a model on another computer in your home.</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>local.codecat</string><key>CFBundleURLSchemes</key><array><string>code-cat</string></array></dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>io.github.cgnomazoid.codepet</string><key>UTTypeDescription</key><string>Code Cat Pet</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>codepet</string></array></dict>
+</dict></array>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Code Cat Pet</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Owner</string>
+<key>LSItemContentTypes</key><array><string>io.github.cgnomazoid.codepet</string></array>
+</dict></array>
 <key>NSAudioCaptureUsageDescription</key><string>Code Cat listens to your music app only to follow the beat and how loud it gets, so your pet can bob along. Nothing is recorded.</string>
 <key>NSMicrophoneUsageDescription</key><string>Code Cat listens only while you dictate. Your speech is turned into text on this Mac.</string>
 </dict></plist>

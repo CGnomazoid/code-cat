@@ -65,7 +65,7 @@ final class WelcomeModel: ObservableObject {
     /// Leaves the first page, with the new choice or without it.
     func chosen(keep: Bool) {
         if keep { brain = pick } else { pick = brain }
-        page = .start
+        if let e = brought { brought = nil; show(e) } else { page = .start }
     }
 
     /// Once they have a pet: may it move out of the way?
@@ -84,15 +84,19 @@ final class WelcomeModel: ObservableObject {
 
     func show(_ e: PetShelf.Entry) { fresh = e; problem = nil; page = .ready }
 
+    /// A pet file opened from the Finder. It waits until the first questions are answered.
+    func bring(_ e: PetShelf.Entry) { if page == .name || page == .talk { brought = e } else { show(e) } }
+    private var brought: PetShelf.Entry?
+
     func add(_ file: URL) {
         do { show(try PetShelf.add(file)) } catch { problem = error.localizedDescription }
     }
 
     func choose() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = [.png, .webP, .zip]
+        p.allowedContentTypes = [.codePet, .png, .webP, .zip]
         p.canChooseDirectories = true
-        p.message = "Choose your pet's picture sheet, zip or folder"
+        p.message = "Choose a pet file, or your pet's picture sheet, zip or folder"
         if p.runModal() == .OK, let f = p.url { add(f) }
     }
 }
@@ -233,7 +237,7 @@ struct WelcomeView: View {
                 }
                 .frame(height: min(260, CGFloat((model.found.count + 3) / 4) * 150))
             }
-            drop("\(model.found.isEmpty ? "Drop" : "Or drop") your pet's file here", "The picture sheet with all its poses (PNG or WebP), or a pet's zip or folder", tall: model.found.isEmpty)
+            drop("\(model.found.isEmpty ? "Drop" : "Or drop") your pet's file here", "The picture sheet with all its poses (PNG or WebP), or a .codepet file, zip or folder", tall: model.found.isEmpty)
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "desktopcomputer.and.arrow.down").foregroundStyle(palette.accent).accessibilityHidden(true)
                 Text("Made it on another computer? Its folder is in **.codex/pets** inside your home folder there. Zip it, then drop the zip here.")

@@ -546,12 +546,157 @@ extension Pet {
         bar.apply(.handle); layoutBar(animated: false)
     }
 
+    /// `--check-files DIR`: sharing a pet and opening it again, then files that are damaged or made to cause trouble. Only touches a temporary folder.
+    func checkPetFiles(into dir: String, _ expect: (String, Bool) -> Void) async {
+        let temp = realpath(FileManager.default.temporaryDirectory.path, nil).map { String(cString: $0) } ?? NSTemporaryDirectory() // /var is a link to /private/var, and pets are told apart by path
+        let place = URL(filePath: temp).appending(path: "codecat-files-\(UUID().uuidString)", directoryHint: .isDirectory), shelf = PetShelf.folder
+        PetShelf.folder = place.appending(path: "shelf")
+        defer { PetShelf.folder = shelf; try? FileManager.default.removeItem(at: place) }
+        func at(_ n: String) -> URL { place.appending(path: n) }
+        func ditto(_ a: String...) throws { let p = Process(); p.executableURL = URL(filePath: "/usr/bin/ditto"); p.arguments = a; try p.run(); p.waitUntilExit() }
+        func save(_ n: String, _ files: [(name: String, data: Data)]) throws -> URL { let u = at(n); try PetFile.zip(files).write(to: u); return u }
+        func pixels(_ d: Data) -> Data? {
+            guard let s = CGImageSourceCreateWithData(d as CFData, nil), let i = CGImageSourceCreateImageAtIndex(s, 0, nil),
+                  let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+            return c.data.map { Data(bytes: $0, count: i.width * i.height * 4) }
+        }
+        do {
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            // A picture with someone's name hidden in it, as drawing apps leave them.
+            let art = try Data(contentsOf: Bundle.main.url(forResource: "spritesheet", withExtension: "png")!), signed = NSMutableData()
+            let to = CGImageDestinationCreateWithData(signed, "public.png" as CFString, 1, nil)!
+            CGImageDestinationAddImageFromSource(to, CGImageSourceCreateWithData(art as CFData, nil)!, 0, [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGAuthor: "Secret Person"]] as CFDictionary)
+            CGImageDestinationFinalize(to)
+            try (signed as Data).write(to: at("mine.png"))
+            let gift = at("Mochi.codepet")
+            try PetShelf.share(PetShelf.Entry(name: "mine", sheet: at("mine.png")), named: "Mochi", to: gift)
+            let sent = try Data(contentsOf: gift), found = try PetShelf.look(in: gift)
+            expect("a pet comes back with its name and the same picture", found.name == "Mochi" && pixels(found.picture) == pixels(art))
+            var host = [CChar](repeating: 0, count: 256); gethostname(&host, 255) // ProcessInfo asks the network, which can take half a minute
+            let computer = String(cString: host).components(separatedBy: ".")[0]
+            let secrets = ["Secret Person", NSUserName(), NSFullUserName(), NSHomeDirectory(), computer].filter { $0.count > 2 }
+            expect("nothing about whoever shared it is in the file", (signed as Data).range(of: Data("Secret Person".utf8)) != nil && secrets.allSatisfy { sent.range(of: Data($0.utf8)) == nil })
+            expect("looking saves nothing", !FileManager.default.fileExists(atPath: PetShelf.folder.path))
+            _ = try PetShelf.keep(found); _ = try PetShelf.keep(found)
+            expect("opening it twice adds it once", PetShelf.added().map(\.name) == ["Mochi"])
+
+            // Other ways it can arrive.
+            try sent.write(to: at("renamed.zip"))
+            try ditto("-xk", gift.path, at("opened").path)
+            try ditto("-ck", "--keepParent", at("opened/Mochi").path, at("squeezed.zip").path)
+            for n in ["renamed.zip", "opened", "opened/Mochi", "squeezed.zip"] { expect("also opens as \(n)", (try? PetShelf.look(in: at(n)))?.name == "Mochi") }
+            let loose = try save("Biscuit.codepet", [("spritesheet.png", art)])
+            expect("a pet without a name takes the file's", (try? PetShelf.look(in: loose))?.name == "Biscuit")
+            let odd = try save("odd.codepet", [("pet.json", Data(#"{"displayName":"  Mo\u202Echi\nthe\u0000 very long named cat of the north","run":"/bin/sh","spritesheetPath":"art/a.png","id":7}"#.utf8)), ("run.sh", Data("exit 1".utf8)), ("art/a.png", art)])
+            let name = (try? PetShelf.look(in: odd))?.name
+            expect("extra fields are ignored and names are tidied: \(name ?? "-")", name == "Mochi the very long name")
+
+            // Trouble. Each has to be turned down with a reason.
+            func refuses(_ what: String, _ make: () throws -> URL) throws {
+                let u = try make()
+                do { _ = try PetShelf.look(in: u); expect("turns down \(what)", false) } catch { expect("turns down \(what): \(error.localizedDescription)", error is PetProblem) }
+            }
+            func card(_ path: String) -> (name: String, data: Data) { ("pet.json", Data("{\"spritesheetPath\":\"\(path)\"}".utf8)) }
+            func edited(_ n: String, _ edit: (inout Data) -> Void) throws -> URL { var d = PetFile.zip([("spritesheet.png", art)]); edit(&d); try d.write(to: at(n)); return at(n) }
+            try refuses("a path out of the file") { try save("up.codepet", [card("../mine.png"), ("../mine.png", art)]) }
+            try refuses("a path to elsewhere on the Mac") { try save("root.codepet", [card(at("mine.png").path), (at("mine.png").path, art)]) }
+            try refuses("a link inside a file") {
+                try FileManager.default.createDirectory(at: at("linked"), withIntermediateDirectories: true)
+                try FileManager.default.createSymbolicLink(at: at("linked/spritesheet.png"), withDestinationURL: at("mine.png"))
+                try ditto("-ck", at("linked").path, at("linked.codepet").path); return at("linked.codepet")
+            }
+            try refuses("a link inside a folder") { at("linked") }
+            try refuses("another kind of picture") {
+                let j = NSBitmapImageRep(cgImage: sprites.frame(.idle, 0)).representation(using: .jpeg, properties: [:])!
+                return try save("jpeg.codepet", [("spritesheet.png", j)])
+            }
+            try refuses("a picture of the wrong shape") { try save("shape.codepet", [("spritesheet.png", NSBitmapImageRep(cgImage: sprites.frame(.idle, 0)).representation(using: .png, properties: [:])!)]) }
+            try refuses("a damaged picture") { try edited("damaged.codepet") { $0[$0.count / 2] ^= 0xFF } }
+            try refuses("a cut-off file") { try edited("short.codepet") { $0 = $0.prefix($0.count / 2) } }
+            try refuses("a locked file") { try edited("locked.codepet") { let c = $0.count - 22 - 46 - 15; $0[c + 8] |= 1 } }
+            try refuses("one that says it unpacks to 4 GB") { try edited("bomb.codepet") { let c = $0.count - 22 - 46 - 15; $0[c + 10] = 8; for i in 24..<28 { $0[c + i] = 0xFF } } }
+            try refuses("one that unpacks to more than it says") {
+                let zeros = Data(count: 5_000_000); try zeros.write(to: at("spritesheet.png"))
+                try ditto("-ck", "--norsrc", at("spritesheet.png").path, at("grow.codepet").path)
+                var d = try Data(contentsOf: at("grow.codepet")); let list = d.range(of: Data([0x50, 0x4B, 1, 2]))!.lowerBound
+                d[list + 24] = 100; d[list + 25] = 0; d[list + 26] = 0; try d.write(to: at("grow.codepet")); return at("grow.codepet")
+            }
+            try refuses("a huge file") { let u = at("huge.codepet"); FileManager.default.createFile(atPath: u.path, contents: nil); let h = try FileHandle(forWritingTo: u); try h.truncate(atOffset: UInt64(PetFile.biggest) + 1); try h.close(); return u }
+            try refuses("an empty file") { try Data().write(to: at("empty.codepet")); return at("empty.codepet") }
+            try refuses("a web page") { try Data("<html>\(String(repeating: "x", count: 500))".utf8).write(to: at("page.codepet")); return at("page.codepet") }
+            try refuses("a pipe") { mkfifo(at("pipe.codepet").path, 0o600); return at("pipe.codepet") }
+            // Bytes changed at random must never crash it.
+            let small = [UInt8](PetFile.zip([("a/pet.json", Data("{}".utf8)), ("a/spritesheet.png", Data(repeating: 7, count: 40))]))
+            for _ in 0..<20_000 {
+                var b = small; for _ in 0..<Int.random(in: 1...6) { b[Int.random(in: 0..<b.count)] = [0, 0xFF, UInt8.random(in: 0...255)].randomElement()! }
+                if let a = PetFile.Archive(Data(b.prefix(Int.random(in: 1...2) == 1 ? b.count : Int.random(in: 0...b.count)))) { for n in a.entries.keys { _ = a.read(n, limit: 1000) } }
+            }
+            expect("20,000 scrambled files don't crash it", true)
+
+            for dark in [false, true] {
+                let a = try meetingCard(found); a.layout()
+                a.window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                a.window.orderFrontRegardless(); try? await Task.sleep(for: .milliseconds(400))
+                if let v = a.window.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    if let c = NSGraphicsContext(bitmapImageRep: rep)?.cgContext { // the window's own background isn't in the picture
+                        c.setBlendMode(.destinationOver); c.setFillColor(gray: dark ? 0.15 : 0.95, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 4000, height: 4000)); c.flush()
+                    }
+                    try rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "file-card-\(dark ? "dark" : "light").png"))
+                }
+                a.window.orderOut(nil)
+            }
+            // The whole way: open the file as the Finder would, press a button in the question, then share the new pet and open that.
+            let (mine, chosen) = (sprites, store.string(forKey: "pet"))
+            func open(_ files: [URL], pressing button: Int) -> [String] {
+                var asked: [String] = []
+                let t = Timer(timeInterval: 0.3, repeats: true) { _ in
+                    MainActor.assumeIsolated {
+                        guard let w = NSApp.modalWindow, let v = w.contentView else { return }
+                        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+                        let buttons = all(v).compactMap { $0 as? NSButton }.filter { !$0.title.isEmpty && !$0.isHidden }
+                        let main = buttons.first { $0.keyEquivalent == "\r" }
+                        asked.append(main?.title ?? "?")
+                        (button == 0 ? main : buttons.first { $0 !== main } ?? main)?.performClick(nil)
+                    }
+                }
+                RunLoop.main.add(t, forMode: .common)
+                NSApp.delegate?.application?(NSApp, open: files)
+                t.invalidate()
+                return asked
+            }
+            try FileManager.default.removeItem(at: PetShelf.folder)
+            let no = open([gift], pressing: 1)
+            expect("Cancel adds nothing", no == ["Add Mochi"] && PetShelf.added().isEmpty && sprites === mine)
+            let yes = open([gift, at("page.codepet"), loose], pressing: 0)
+            expect("two pets and a bad file are asked about one at a time: \(yes.joined(separator: ", "))", yes == ["Add Mochi", "OK", "Add Biscuit"] && PetShelf.added().map(\.name) == ["Biscuit", "Mochi"] && sprites.name == "Biscuit")
+            rename("Sir Biscuit")
+            let on = store.string(forKey: "pet"), again = at("again.codepet")
+            try PetShelf.share(PetShelf.Entry(name: "Biscuit", sheet: URL(filePath: on ?? "")), named: sprites.name, to: again)
+            let last = open([again], pressing: 0)
+            expect("a shared pet comes back with its new name", last == ["Add Sir Biscuit"] && sprites.name == "Sir Biscuit" && store.string(forKey: "pet") != on)
+            for e in PetShelf.added() { PetShelf.setName("", e.sheet.path, in: store) }
+            store.set(chosen, forKey: "pet"); sprites = mine; cat.setAccessibilityLabel(mine.name)
+            if PetShelf.added().isEmpty { _ = try PetShelf.keep(found) }
+
+            let e = PetShelf.added()[0], guide = WelcomeModel(page: .name, place: at("none"), hasApp: true)
+            guide.bring(e); let waits = guide.page == .name
+            guide.page = .talk; guide.chosen(keep: false)
+            expect("a new person answers the first questions, then meets the pet", waits && guide.page == .ready && guide.fresh?.sheet == e.sheet)
+        } catch { expect("pet files: \(error)", false) }
+    }
+
     /// `--check-welcome DIR`: draws every page of the guide, and has a made-up version 3 pet arrive while it waits.
     func checkWelcome(into dir: String) async {
         onMusic = { nil }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: place) }
+        await checkPetFiles(into: dir, expect)
+        let shelf = PetShelf.folder
+        PetShelf.folder = place.appending(path: "added") // never the real one
+        defer { PetShelf.folder = shelf }
         func hatch(_ id: String, _ name: String, blocky: Bool = false) throws {
             // Aster's frames in ChatGPT's version 3 layout.
             let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,

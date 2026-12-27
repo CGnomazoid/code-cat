@@ -93,7 +93,7 @@ A little phone shows up beside her when you're on a call, talking to an AI, play
 The welcome guide helps you do this. To see it again, right-click her and choose **Pet › Make or Find Your Pet…**
 
 - **Don't have one yet?** Pick **Make my pet** and choose a style. The guide opens ChatGPT with the prompt filled in. You add a photo and press Return. When ChatGPT saves your pet on this Mac, the guide finds it.
-- **Already made one in ChatGPT?** Pick **I already have a ChatGPT pet**. If it's on this Mac, it's already in the list. If not, drop in its sprite sheet, zip or folder.
+- **Already made one in ChatGPT?** Pick **I already have a ChatGPT pet**. If it's on this Mac, it's already in the list. If not, drop in its pet file, sprite sheet, zip or folder.
 
 This works best with the ChatGPT app for Mac. There's also a prompt for the ChatGPT website, but it may take a few tries.
 
@@ -101,7 +101,9 @@ Your pet will purr and close its eyes when you pet it, and it can run, play and 
 
 ### Share your pet
 
-Right-click your pet and choose **Pet › Share**. That saves it as a zip you can send to anyone with Code Cat. To add a pet someone sent you, choose **Pet › Add Pet…** and pick the zip, or the folder if your Mac already unzipped it.
+Right-click your pet and choose **Pet › Share**. That saves it as one `.codepet` file you can send to anyone with Code Cat. Only the picture and the pet's name go in it, nothing about you.
+
+To add a pet someone sent you, double-click the file or drop it on your pet. You'll see the new pet first, and it's only added if you say so. **Pet › Add Pet…** works too, and also takes zips, folders and picture sheets.
 
 ### Put your pet on your iPhone
 
@@ -215,7 +217,7 @@ PNG or WebP, transparent background, 8 columns of 192 × 208 pixel cells:
 
 That's 1536 × 2288 pixels, or 1536 × 1872 without the last two rows. ChatGPT's newer 17-row sheets (1536 × 3536) work too. Other sizes work if the proportions match and it's 768 to 8192 pixels wide. Rows can have fewer than eight frames. If a row is empty she just sits, but the first row can't be empty.
 
-In a zip, the sheet goes at the top level or one folder down. Call it `spritesheet.webp` or `spritesheet.png`, or point to it with `spritesheetPath` in a `pet.json`.
+A `.codepet` file is a zip with its own ending. In one, or in a plain zip, the sheet goes at the top level or one folder down. Call it `spritesheet.webp` or `spritesheet.png`, or point to it with `spritesheetPath` in a `pet.json`, which can also give the pet's name as `displayName`. Everything else in there is ignored. Files can be up to 60 MB.
 
 ChatGPT's pets are read from `~/.codex/pets` and never changed. Pets you add get copied to `~/Library/Application Support/Code Cat/Pets`.
 

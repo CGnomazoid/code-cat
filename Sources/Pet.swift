@@ -21,8 +21,19 @@ final class CatView: NSView {
     var onDrag: (CGFloat) -> Void = { _ in }
     var onUp: (Bool) -> Void = { _ in }
     var makeMenu: () -> NSMenu = { NSMenu() }
+    var onPetFiles: ([URL]) -> Void = { _ in }
     private var start: (mouse: CGPoint, origin: CGPoint)?
     private var moved = false
+
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { petFiles(s).isEmpty ? [] : .copy }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        let files = petFiles(s)
+        DispatchQueue.main.async { [self] in onPetFiles(files) } // the Finder waits until this returns
+        return !files.isEmpty
+    }
+    private func petFiles(_ s: NSDraggingInfo) -> [URL] {
+        ((s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).filter { $0.pathExtension.lowercased() == PetFile.ending }
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with e: NSEvent) {
@@ -103,6 +114,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var ear: MusicEar?, earFor: [AudioObjectID]?
     var home: CGPoint?       // where she lives, while she's up on the welcome guide
     var beforePreview: Sprites?
+    var arrivals: [URL] = [], meeting = false   // pet files waiting to be looked at
     var phoneArt: [CGImage] = []
     var phoneLook = ""
     var pretendCall: Calls.Kind?   // from the Dev tab
@@ -206,6 +218,8 @@ final class Pet: NSObject, NSWindowDelegate {
                 self.strokes.begin(at: self.now)
             }
         }
+        cat.registerForDraggedTypes([.fileURL])
+        cat.onPetFiles = { [weak self] in self?.meet($0) }
         cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
         bar.onCompose = { [weak self] in self?.compose() }
         bar.onSettings = { [weak self] in self?.setBar(.handle); self?.openSettings() }
@@ -984,20 +998,20 @@ final class Pet: NSObject, NSWindowDelegate {
     @objc func choosePet(_ i: NSMenuItem) { usePet(i.representedObject as? PetShelf.Entry) }
     @objc func addPet() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = [.png, .webP, .zip]
+        p.allowedContentTypes = [.codePet, .png, .webP, .zip]
         p.canChooseDirectories = true
-        p.message = "Choose a pet's picture sheet, zip or folder"
+        p.message = "Choose a pet file, or a pet's picture sheet, zip or folder"
         NSApp.activate()
         guard p.runModal() == .OK, let file = p.url else { return }
         do { usePet(try PetShelf.add(file)) } catch { complain("Can't use that pet", error) }
     }
-    /// Saves the pet as a zip to give to someone. Not Aster: everyone already has her.
+    /// Saves the pet as a file to give to someone. Not Aster: everyone already has her.
     @objc func sharePet() {
         guard let path = store.string(forKey: "pet"), let e = (PetShelf.added() + PetShelf.fromChatGPT()).first(where: { $0.sheet.path == path }) else { return }
         let p = NSSavePanel()
-        p.allowedContentTypes = [.zip]
-        p.nameFieldStringValue = PetShelf.fileName(sprites.name) + ".zip"
-        p.message = "Send this file to anyone with Code Cat, and they can add \(sprites.name) too."
+        p.allowedContentTypes = [.codePet]
+        p.nameFieldStringValue = PetShelf.fileName(sprites.name) + ".\(PetFile.ending)"
+        p.message = "Send this file to anyone with Code Cat. They double-click it to add \(sprites.name) too."
         NSApp.activate()
         guard p.runModal() == .OK, let to = p.url else { return }
         do { try PetShelf.share(e, named: sprites.name, to: to); NSWorkspace.shared.activateFileViewerSelecting([to]) } catch { complain("Couldn't save \(sprites.name)", error) }
