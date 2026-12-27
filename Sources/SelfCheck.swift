@@ -1320,6 +1320,7 @@ extension Pet {
             let u = Updates(store: store), before = (updates, onCall)
             updates = u; onCall = { nil }
             u.app = home; u.mine = mine; u.isHomemade = false; u.isOn = true; u.clock = { date }
+            u.opener = { _, _ in throw UpdateProblem.didntStart } // nothing is ever really opened here
             let answer = feed(size: whole.count, digest: print1)
             try answer.write(to: feedDir.appending(path: "release.json"))
             testClock = 50_000; lastTick = 50_000; hidden = false; welcome.close(); settings.close()
@@ -1361,7 +1362,7 @@ extension Pet {
             }
             // By herself.
             store.set(true, forKey: "autoUpdate"); u.nextLook = 0
-            welcome.close(); bar.apply(.compose)
+            welcome.close(); bar.apply(.compose); bar.setText("dear") // a draft, since the box closes when another window comes forward
             await go { u.step == .ready }
             for _ in 0..<5 { testClock! += 2; if isFree { expect("waits while you type", false) } }
             expect("gets it ready while you type, and waits", u.step == .ready && !isFree && version(home) == "1.0.6")
@@ -1398,7 +1399,7 @@ extension Pet {
 
             // One that doesn't work isn't tried over and over.
             let back = try fake("1.0.6", in: "again"), w = Updates(store: store)
-            updates = w; w.app = back; w.mine = mine; w.isHomemade = false; w.isOn = true; w.clock = { date }; w.source = here
+            updates = w; w.app = back; w.mine = mine; w.isHomemade = false; w.isOn = true; w.clock = { date }; w.source = here; w.opener = u.opener
             date += 3 * 86400; sit()
             await go { w.step == .ready }
             await installUpdate { _, _ in .init(isGone: { true }, stop: {}) }

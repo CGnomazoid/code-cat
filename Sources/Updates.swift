@@ -337,6 +337,8 @@ final class Updates {
     @ObservationIgnored var waitingFor: String?
     /// From `--check-update-from FOLDER`, handed on to the version that replaces this one.
     @ObservationIgnored var passOn: [String] = []
+    /// Stands in for opening the new version, in the self-check.
+    @ObservationIgnored var opener: ((URL, URL) async throws -> UpdateRules.Launched)?
 
     init(store: UserDefaults) {
         self.store = store
@@ -519,8 +521,8 @@ extension Pet {
             shortcut = nil // the new one needs it
             menuBar.show(false)
             panel.orderOut(nil)
-        }, launch: launch ?? updates.launch)
-        if done { return launch == nil ? NSApp.terminate(nil) : () }
+        }, launch: launch ?? updates.opener ?? updates.launch)
+        if done { return launch == nil && updates.opener == nil ? NSApp.terminate(nil) : () }
         // Still here: carry on as before.
         store.set("\(updates.mine)", forKey: "ranVersion")
         store.removeObject(forKey: "updateNotes")
