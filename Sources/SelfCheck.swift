@@ -78,7 +78,7 @@ extension Pet {
         }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         secondsAway = { 0 }
-        onCall = { false }
+        onCall = { nil }
         calm = { false }
         strokes = Petting(); bare(.handle)
         let area = screenArea, start = fit(CGPoint(x: area.maxX - 200, y: area.minY + 80), in: area)
@@ -166,15 +166,21 @@ extension Pet {
         store.set(false, forKey: "menuBar"); updateMenuBar()
         expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call Astra Here" && items.items.last?.title == "Quit Code Cat" && menu().items.first?.title == "Talk To")
         store.set(true, forKey: "calls")
-        sit(); onCall = { true }; nextCallCheck = 0
+        sit(); onCall = { .call }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
         let rang = !phone.isHidden && anim == .jump && Calls.phone.count == 4 && phone.contents != nil
         _ = wait(3, mouse: spot); shot("phone")
-        onCall = { false }
+        onCall = { .ai(DesktopApp.claude.bundleID) }
+        _ = wait(3, mouse: spot); shot("phone-claude")
+        expect("talking to an AI puts its icon on the phone", phoneArt.count == 4 && phoneFor == .ai(DesktopApp.claude.bundleID))
+        onCall = { .ai(DesktopApp.chatGPT.bundleID) }
+        _ = wait(3, mouse: spot); shot("phone-chatgpt")
+        onCall = { nil }
         _ = wait(3, mouse: spot)
         expect("a phone comes up during a call, then goes", rang && phone.isHidden)
-        expect("only calls count", Calls.isCall("com.apple.FaceTime") && Calls.isCall("com.google.Chrome.helper") && Calls.isCall("com.microsoft.teams2")
-            && !Calls.isCall("local.codecat") && !Calls.isCall("com.apple.VoiceMemos") && !Calls.isCall("com.google.ChromeRemoteDesktop"))
+        expect("only calls count", ["com.apple.FaceTime", "com.google.Chrome.helper", "com.microsoft.teams2"].allSatisfy { Calls.kind(of: $0) == .call }
+            && ["local.codecat", "com.apple.VoiceMemos", "com.google.ChromeRemoteDesktop"].allSatisfy { Calls.kind(of: $0) == nil }
+            && Calls.kind(of: "com.anthropic.claudefordesktop.helper") == .ai("com.anthropic.claudefordesktop"))
         print("using the microphone now:", Calls.listeners())
         let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
         expect("her buttons are all one height", icons.count == 5 && icons.allSatisfy { $0.size.height == 18 })

@@ -91,7 +91,7 @@ private struct GeneralSettings: View {
             Section("Behavior") {
                 Toggle("Purr when petted", isOn: $purr)
                 Toggle("Look at notifications when they arrive", isOn: $notice)
-                Toggle("Show a phone when I'm on a call", isOn: $calls)
+                Toggle("Show a phone during calls and voice chats", isOn: $calls)
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
             }
             Section {

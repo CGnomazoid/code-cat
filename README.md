@@ -69,7 +69,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 - **Talk to Claude.** The microphone is dictation. The camera takes a screenshot: drag out an area, or press Space and click a window. The sound wave is voice chat.
 - **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
-- **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, gets a little phone when you're on a call, and curls up to sleep if you're gone for five minutes.
+- **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, gets a little phone when you're on a call or talking to Claude or ChatGPT, and curls up to sleep if you're gone for five minutes.
 
 ## Make her yours
 
@@ -184,7 +184,7 @@ I don't have a server and I don't collect anything.
 - **Dictation** happens on your Mac. It might download Apple's speech model the first time.
 - **Accessibility** lets her read the front window of Claude, ChatGPT or Siri to find the right button or text box and check that your message is there. She doesn't save any of it.
 - **Screenshots** are only taken when you click the button, and only go to whoever you picked, with your message. For Claude, ChatGPT and Siri, the picture goes on your clipboard for a moment, then what was there is put back.
-- **Calls:** she checks which app is using the microphone, so she can show a little phone while you're on a call. She doesn't listen, and doesn't know who you're talking to.
+- **Calls:** she checks which app is using the microphone, so she can show a little phone while you're on a call or talking to an AI. She doesn't listen, and doesn't know who you're talking to.
 - **Notifications:** she can tell that one popped up, not what it says.
 - **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.
 
