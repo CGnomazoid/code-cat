@@ -15,6 +15,7 @@ struct SettingsActions {
     var makePet: () -> Void
     var restartGuide: () -> Void
     var allowAccess: () -> Void
+    var dev: DevActions?
 }
 
 struct SettingsView: View {
@@ -23,19 +24,56 @@ struct SettingsView: View {
     @State var tab = 0
 
     var body: some View {
-        TabView(selection: $tab) {
-            Tab("General", systemImage: "gearshape", value: 0) { GeneralSettings(actions: actions) }
-            Tab("Talks To", systemImage: "bubble.left", value: 1) { BrainSettings(store: store, actions: actions) }
-            Tab("Pet", systemImage: "cat", value: 2) { PetSettings(store: store, actions: actions) }
-            Tab("Claude Code", systemImage: "terminal", value: 3) { CodeSettings() }
+        VStack(spacing: 0) {
+            TabBar(tab: $tab, dev: actions.dev != nil)
+            switch tab {
+            case 1: BrainSettings(store: store, actions: actions)
+            case 2: PetSettings(store: store, actions: actions)
+            case 3: CodeSettings()
+            case 4: if let dev = actions.dev { DevSettings(actions: dev) }
+            default: GeneralSettings(actions: actions)
+            }
         }
+        .ignoresSafeArea(edges: .top)
         .scrollContentBackground(.hidden)
         .buttonStyle(GuideButton())
         .modifier(Themed())
         .defaultAppStorage(store)
     }
 
-    static let size = CGSize(width: 540, height: 560)
+    static let size = CGSize(width: 540, height: 600)
+}
+
+private struct TabBar: View {
+    @Binding var tab: Int
+    let dev: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 4) {
+            item(0, "General", "gearshape.fill")
+            item(1, "Talks To", "bubble.left.fill")
+            item(2, "Pet", "cat.fill")
+            item(3, "Claude Code", "terminal.fill")
+            if dev { item(4, "Dev", "hammer.fill", Color(red: 1, green: 0.13, blue: 0.13)) }
+        }
+        .padding(.top, 34).padding(.bottom, 2)
+    }
+
+    private func item(_ n: Int, _ name: String, _ icon: String, _ color: Color? = nil) -> some View {
+        let on = tab == n
+        return Button { tab = n } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 17)).frame(height: 20).foregroundStyle(color ?? (on ? palette.accent : .secondary))
+                Text(name).font(.system(size: 11, weight: on ? .semibold : .regular)).foregroundStyle(on ? .primary : .secondary)
+            }
+            .frame(width: 84, height: 46)
+            .background { if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.accent.opacity(0.15)) } }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+    }
 }
 
 /// A label and a button, centered on each other.
@@ -93,7 +131,7 @@ private struct GeneralSettings: View {
             Section("Behavior") {
                 Toggle("Purr when petted", isOn: $purr)
                 Toggle("Look at notifications when they arrive", isOn: $notice)
-                Toggle("Show a phone during calls and voice chats", isOn: $calls)
+                Toggle("Show a phone when the microphone is in use", isOn: $calls)
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
             }
             Section {
@@ -278,6 +316,7 @@ final class SettingsWindow {
             w.title = "Code Cat Settings"
             w.isReleasedWhenClosed = false
             w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
             window = w
         }
         // Fresh each time, so it shows what's true now.

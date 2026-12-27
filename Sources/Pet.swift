@@ -96,6 +96,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var home: CGPoint?       // where she lives, while she's up on the welcome guide
     var beforePreview: Sprites?
     var phoneArt: [CGImage] = []
+    var phoneLook = ""
+    var pretendCall: Calls.Kind?   // from the Dev tab
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
     var waiting: [String: (since: Double, inApp: Bool, tab: String?)] = [:]  // Claude Code sessions that need an answer
@@ -838,7 +840,8 @@ final class Pet: NSObject, NSWindowDelegate {
             addPet: { [weak self] in self?.addPet() },
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
-            allowAccess: { [weak self] in self?.askForAccess() }), tab: tab)
+            allowAccess: { [weak self] in self?.askForAccess() },
+            dev: devActions), tab: tab)
     }
 
     @objc func choosePet(_ i: NSMenuItem) { usePet(i.representedObject as? PetShelf.Entry) }

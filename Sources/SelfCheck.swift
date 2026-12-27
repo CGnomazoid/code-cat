@@ -168,18 +168,31 @@ extension Pet {
         store.set(true, forKey: "calls")
         sit(); onCall = { .call }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
-        let rang = !phone.isHidden && anim == .jump && Calls.phone.count == 4 && phone.contents != nil
+        let rang = !phone.isHidden && anim == .jump && phoneArt.count == 4 && phone.contents != nil
         _ = wait(3, mouse: spot); shot("phone")
         onCall = { .ai(DesktopApp.claude.bundleID) }
         _ = wait(3, mouse: spot); shot("phone-claude")
         expect("talking to an AI puts its icon on the phone", phoneArt.count == 4 && phoneFor == .ai(DesktopApp.claude.bundleID))
         onCall = { .ai(DesktopApp.chatGPT.bundleID) }
         _ = wait(3, mouse: spot); shot("phone-chatgpt")
+        onCall = { .other }
+        var looks: Set<String> = []
+        for n in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = NSAppearance(named: n)
+            for (name, k) in [("call", Calls.Kind.call), ("claude", .ai(DesktopApp.claude.bundleID)), ("mic", .other)] {
+                onCall = { k }
+                _ = wait(3, mouse: spot); shot("phone-\(name)-\(n == .aqua ? "light" : "dark")")
+                looks.insert(phoneLook + "\(k)")
+            }
+        }
+        NSApp.appearance = nil
+        expect("the phone follows light and dark mode", looks.count == 6 && phoneArt.count == 4)
         onCall = { nil }
         _ = wait(3, mouse: spot)
         expect("a phone comes up during a call, then goes", rang && phone.isHidden)
-        expect("only calls count", ["com.apple.FaceTime", "com.google.Chrome.helper", "com.microsoft.teams2"].allSatisfy { Calls.kind(of: $0) == .call }
-            && ["local.codecat", "com.apple.VoiceMemos", "com.google.ChromeRemoteDesktop"].allSatisfy { Calls.kind(of: $0) == nil }
+        expect("knows calls, AIs and everything else apart", ["com.apple.FaceTime", "us.zoom.xos", "com.microsoft.teams2"].allSatisfy { Calls.kind(of: $0) == .call }
+            && ["local.codecat", "com.apple.CoreSpeech"].allSatisfy { Calls.kind(of: $0) == nil }
+            && ["com.apple.VoiceMemos", "com.google.Chrome.helper", "com.apple.WebKit.GPU", ""].allSatisfy { Calls.kind(of: $0) == .other }
             && Calls.kind(of: "com.anthropic.claudefordesktop.helper") == .ai("com.anthropic.claudefordesktop"))
         print("using the microphone now:", Calls.listeners())
         let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
@@ -305,7 +318,7 @@ extension Pet {
             }
             // Settings wears the same colors.
             welcome.close()
-            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true)] {
+            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true)] {
                 store.set(b.rawValue, forKey: "brain"); brainChanged()
                 showSettings(tab: tab)
                 settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -317,6 +330,14 @@ extension Pet {
                 }
                 settings.close()
             }
+            store.set(first, forKey: "brain"); brainChanged()
+            let kept = ["welcomed", "scale", "purr"].map { ($0, store.object(forKey: $0)) }
+            store.set(2.0, forKey: "scale"); store.set(true, forKey: "welcomed"); store.set("x", forKey: "pet"); store.set(false, forKey: "purr")
+            forgetSignUp()
+            expect("resetting sign-up forgets only that", !store.bool(forKey: "welcomed") && store.object(forKey: "scale") == nil && store.string(forKey: "pet") == nil && !store.bool(forKey: "purr"))
+            for (k, v) in kept { store.set(v, forKey: k) }
+            expect("the Dev tab is only in builds from a branch", (devActions != nil) == (Dev.build != nil))
+            print("build:", Dev.build ?? "release")
             store.set(first, forKey: "brain"); brainChanged()
             openWelcome(); welcome.model?.page = .make
             openWelcome(); let stays = welcome.model?.page == .make
