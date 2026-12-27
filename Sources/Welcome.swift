@@ -357,7 +357,7 @@ struct WelcomeView: View {
                 .shadow(color: .black.opacity(0.2), radius: 14, y: 7)
                 .scaleEffect(0.72).frame(width: 117, height: 117)
                 .accessibilityElement().accessibilityLabel("A widget with \(p.name) in it")
-                headline("Take \(p.name) with you?", "Optional: Claude can put \(p.name) on your iPhone's Home Screen. Tap to pet, and the mood changes through the day.\(p.isPixels ? " The widget is pixel art, so your pet's picture doesn't have to go on the web." : "")").padding(.top, 18)
+                headline("Take \(p.name) with you?", "Optional: Claude can put \(p.name) on your iPhone's Home Screen. Tap to pet, and the mood changes through the day.\(p.isRedrawn ? " The widget redraws \(p.name) by itself, so your pet's picture doesn't have to go on the web." : "")").padding(.top, 18)
                 VStack(spacing: 12) {
                     step(1, "Ask Claude to make it") {
                         Text("Claude opens with the request filled in. Press Return to send it.")

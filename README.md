@@ -89,7 +89,7 @@ Your pet will purr and close its eyes when you pet it, but the hand only shows u
 
 The guide can also have Claude make a Home Screen widget of your pet. It's optional. You need the Claude app on an iPhone with iOS 26.4 or later. To do it later, right-click your pet and choose **Pet › Put on Your iPhone…**
 
-Aster uses her real pictures. Your own pet is drawn as pixel art, so its pictures don't have to be put on the web.
+Aster uses her real pictures. Your own pet is redrawn as smooth shapes inside the widget, so it looks like your art but its pictures don't have to be put on the web. Pixel art pets stay pixel art.
 
 ### Choose who she talks to
 

@@ -512,11 +512,18 @@ extension Pet {
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: place) }
-        func hatch(_ id: String, _ name: String) throws {
+        func hatch(_ id: String, _ name: String, blocky: Bool = false) throws {
             // Aster's frames in ChatGPT's version 3 layout.
             let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,
                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            func put(_ i: CGImage, _ row: Int, _ col: Int) { c.draw(i, in: CGRect(x: col * 192, y: 3536 - (row + 1) * 208, width: 192, height: 208)) }
+            func put(_ whole: CGImage, _ row: Int, _ col: Int) {
+                var i = whole
+                if blocky, let s = CGContext(data: nil, width: 32, height: 35, bitsPerComponent: 8, bytesPerRow: 128, space: c.colorSpace!, bitmapInfo: c.bitmapInfo.rawValue) {
+                    s.interpolationQuality = .none; s.draw(whole, in: CGRect(x: 0, y: 0, width: 32, height: 35)); i = s.makeImage()!
+                    c.interpolationQuality = .none
+                }
+                c.draw(i, in: CGRect(x: col * 192, y: 3536 - (row + 1) * 208, width: 192, height: 208))
+            }
             for a in Anim.allCases { for f in 0..<4 { put(sprites.frame(a, f), a.rawValue, f) } }
             put(sprites.frame(.idle, 0), 0, 6)
             for d in 0..<16 { put(sprites.gaze(d), 9 + d / 8, d % 8) }
@@ -645,10 +652,14 @@ extension Pet {
             expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
             two.page = .make; await shot("7-make-no-app")
             // The iPhone widget, for Aster and for someone's own pet. Run the code through Claude's widget checker too.
-            for (who, pet) in [("astra", sprites), ("pixels", m)] {
+            try hatch("pixel", "Pixel", blocky: true)
+            let blocky = try PetShelf.open(PetShelf.fromChatGPT(in: place).first { $0.name == "Pixel" }!)
+            try FileManager.default.removeItem(at: place.appending(path: "pixel"))     // or the guide would greet it as a new pet
+            for (who, pet) in [("astra", sprites), ("traced", m), ("pixels", blocky)] {
                 expect("\(who) gets a widget", two.offerPhone(pet) && two.page == .phone)
                 await shot("8-phone-\(who)")
                 guard let p = two.pocket else { continue }
+                expect("\(who): drawn the right way", p.isRedrawn == (who != "astra") && p.isPixels == (who == "pixels"))
                 try Data(p.code.utf8).write(to: URL(filePath: dir).appending(path: "widget-\(who).js"))
                 expect("\(who): the request fits in a link (\(p.prompt.count))", p.prompt.count < DesktopApp.maxPrompt && !p.code.contains("__"))
             }
