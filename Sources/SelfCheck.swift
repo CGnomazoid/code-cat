@@ -1,0 +1,223 @@
+import AppKit
+
+extension Pet {
+    // MARK: Self-check (./build.sh check) - draws each state to PNG files, never touches Claude
+
+    func selfCheck(into dir: String, audio: String?) async {
+        timer?.invalidate()
+        func shot(_ name: String) {
+            guard let v = panel.contentView, let big = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.bounds.width) * 2, pixelsHigh: Int(v.bounds.height) * 2,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                let c = NSGraphicsContext(bitmapImageRep: big)?.cgContext else { return }
+            c.scaleBy(x: 2, y: 2)
+            c.setFillColor(NSColor(white: 0.1, alpha: 1).cgColor); c.fill(v.bounds)
+            v.layoutSubtreeIfNeeded(); v.displayIfNeeded(); CATransaction.flush()
+            v.layer?.render(in: c)
+            try? big.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name).png"))
+        }
+        func bare(_ m: Bar.Mode) { bar.apply(m); layoutBar(animated: false) }
+        sit(); bare(.handle); shot("1-handle")
+        bare(.buttons); show(sprites.frame(.idle, 2)); shot("2-buttons")
+        for (n, s) in ["The cat's", "The cat's eyes follow", "The cat's eyes follow the cursor right"].enumerated() {
+            bar.field.stringValue = s
+            bar.apply(.handle); compose(); layoutBar(animated: false)
+            let d = bar.caretOnScreen.flatMap(direction(to:))
+            print("caret", s, bar.caretOnScreen ?? .zero, "direction", d ?? -1)
+            if let d { show(sprites.gaze(d)) }
+            shot("\(n + 3)-typing")
+        }
+        if let audio {
+            bar.setText("")
+            startListening(file: URL(fileURLWithPath: audio))
+            while dictation.listening { try? await Task.sleep(for: .milliseconds(50)) }
+            print("heard", bar.field.stringValue)
+            shot("6-dictated")
+        }
+        // Two minutes of sitting alone, with the mouse still.
+        bare(.handle)
+        testClock = 10_000
+        mouseMoved = 0; lastMouse = .zero
+        sit()
+        var log: [String] = [], was = ""
+        for _ in 0..<3600 {
+            testClock! += 1.0 / 30
+            tick(mouse: .zero)
+            let s = gaze.map { "look\($0)" } ?? anim.map { "\($0)" } ?? "sit"
+            if s != was { log.append(String(format: "%.1f ", testClock! - 10_000) + s); was = s }
+        }
+        print("idle:", log.joined(separator: ", "))
+        // Petting: nothing without a click, and it ends when the cursor leaves or rests.
+        func hand(_ name: String, _ seconds: Double, click: Bool = true, _ path: (Double) -> CGPoint) {
+            sit(); strokes = Petting()
+            if click { strokes.begin(at: now) }
+            var seen: [String] = [], was = ""
+            let start = testClock!
+            while testClock! - start < seconds {
+                testClock! += 1.0 / 30
+                let p = path(testClock! - start), f = cat.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)
+                tick(mouse: CGPoint(x: f.minX + p.x * f.width, y: f.minY + p.y * f.height))
+                let s = pose.map { "\($0.angle)\($0.onHead ? "/head" : "/cheek")\(eyesClosed ? "-closed" : "")" } ?? "none"
+                if s != was {
+                    seen.append(String(format: "%.1f ", testClock! - start) + s); was = s
+                    if pose != nil { shot("pet-\(name)-\(seen.count)") }
+                }
+            }
+            print("pet \(name):", seen.joined(separator: ", "))
+        }
+        hand("no-click", 3, click: false) { CGPoint(x: 0.5 + 0.2 * sin($0 * 10), y: 0.8) }
+        hand("click-and-rest", 4) { _ in CGPoint(x: 0.5, y: 0.75) }
+        hand("stroke-then-leave", 5) { CGPoint(x: $0 < 4 ? 0.5 + 0.09 * sin($0 * 8) : 1.4, y: 0.82) }
+        hand("body", 3) { CGPoint(x: 0.68, y: 0.3 + 0.1 * sin($0 * 10)) }
+        // New behaviours, on the same fake clock.
+        func wait(_ seconds: Double, mouse: CGPoint, until done: () -> Bool = { false }) -> Double {
+            let start = testClock!
+            while testClock! - start < seconds, !done() { testClock! += 1.0 / 30; tick(mouse: mouse) }
+            return testClock! - start
+        }
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        secondsAway = { 0 }
+        calm = { false }
+        strokes = Petting(); bare(.handle)
+        let area = screenArea, start = fit(CGPoint(x: area.maxX - 200, y: area.minY + 80), in: area)
+        move(feet: start); sit()
+        let spot = CGPoint(x: area.midX, y: area.midY)
+        var ran = false
+        for i in 0..<900 { _ = wait(1, mouse: CGPoint(x: spot.x + CGFloat(i % 40), y: spot.y)) { ran = ran || run != nil; return false } }
+        expect("stays put for 15 minutes of mouse use", !ran && feet == start)
+        secondsAway = { 400 }
+        _ = wait(60, mouse: spot) { dozing }
+        expect("dozes when you're away", dozing)
+        secondsAway = { 0 }
+        _ = wait(2, mouse: spot) { !dozing }
+        expect("wakes when you're back", !dozing)
+        sit()
+        hear(URL(string: "code-cat://needs?id=a&from=claude-desktop")!)
+        expect("needs you: waiting pose, coral handle", anim == .waiting && bar.alert)
+        _ = wait(5, mouse: spot); shot("7-needs-you")
+        hear(URL(string: "code-cat://needs?id=b&from=cli")!)
+        hear(URL(string: "code-cat://prompt?id=a")!)
+        expect("answering one session leaves the other", waiting.count == 1 && bar.alert)
+        _ = wait(0.3, mouse: spot)
+        hear(URL(string: "code-cat://done?id=b")!)
+        expect("done: jumps, handle back to normal", anim == .jump && !bar.alert)
+        _ = wait(3, mouse: spot)
+        hear(URL(string: "code-cat://failed?id=b")!)
+        expect("failed: sad", anim == .sad)
+        _ = wait(5, mouse: spot)
+        waiting = [:]; working = [:]
+        hear(URL(string: "code-cat://nonsense?id=b")!)
+        expect("ignores unknown messages", anim != .sad && waiting.isEmpty && working.isEmpty)
+        hear(URL(string: "code-cat://needs?id=1&from=claude-desktop&tab=local_abc-1")!)
+        _ = wait(0.1, mouse: spot)
+        hear(URL(string: "code-cat://needs?id=2&from=claude-desktop&tab=bad%26x%3D1")!)
+        let links = [nextWaitingLink(), nextWaitingLink()].map { $0?.absoluteString ?? "" }
+        expect("opens the longest-waiting session first, drops odd ids", links == ["claude://code/needs-input?session=local_abc-1", "claude://code/needs-input"])
+        bar.alert = false
+        sit()
+        lastReaction = nil
+        hear(URL(string: "code-cat://prompt?id=w")!)
+        expect("a prompt marks the session working", working.count == 1)
+        hear(URL(string: "code-cat://needs?id=x")!)
+        _ = wait(2, mouse: spot)
+        hear(URL(string: "code-cat://done?id=w")!)
+        expect("needs you outranks another session finishing", anim == .waiting && bar.alert && working.isEmpty)
+        hear(URL(string: "code-cat://prompt?id=x")!); hear(URL(string: "code-cat://done?id=x")!)
+        _ = wait(3, mouse: spot)
+        nextClaudeCheck = 0; sit()
+        _ = wait(0.1, mouse: spot)
+        waiting = [:]; working = [:]; bar.alert = false
+        do {
+            // The jump between looking and facing you should happen behind closed eyes, and be quick.
+            sit(); _ = wait(4, mouse: spot) { gaze == nil && anim == nil }; sit(); nextFidget = 1e9
+            // To her left, where there's no in-between art yet.
+            let there = CGPoint(x: feet.x - 400, y: feet.y + catSize.height * 0.66)
+            var shut = false
+            let turn = wait(1, mouse: there) { shut = shut || eyesShut; return gaze != nil }
+            var closing = false
+            _ = wait(6, mouse: there) { gaze == nil }
+            closing = blinkEnds != nil && frame == 2
+            let back = wait(1, mouse: there) { anim == nil }
+            expect(String(format: "blinks into a look (%.2fs) and back out (%.2fs)", turn, back), shut && closing && turn < 0.15 && back <= 0.31)
+            sit(); nextFidget = 1e9
+            let right = CGPoint(x: feet.x + 400, y: there.y)
+            var steps = 0, blinked = false
+            _ = wait(1, mouse: right) { steps = max(steps, turnStep); blinked = blinked || eyesShut; return gaze != nil }
+            expect("turns right through the in-between frame, no blink", steps == 1 && !blinked && gaze == 4)
+            _ = wait(6, mouse: right) { turningBack != nil }
+            let home = wait(1, mouse: right) { turningBack == nil }
+            expect(String(format: "and back the same way (%.2fs)", home), anim == nil && gaze == nil && home < 0.3)
+        }
+        store.set(true, forKey: "menuBar"); updateMenuBar()
+        let bar1 = menuBar.isShown, items = NSMenu()
+        menuBar.menuNeedsUpdate(items)
+        store.set(false, forKey: "menuBar"); updateMenuBar()
+        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call Astra Here" && items.items.last?.title == "Quit Code Cat" && menu().items.first?.title == "Talk To")
+        noticeBanner(in: NSScreen.screens[0].frame, now)
+        _ = wait(1, mouse: spot)
+        expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
+        _ = wait(6, mouse: spot)
+        expect("then stops", watch == nil)
+        summon()
+        _ = wait(2, mouse: spot) { bar.mode == .compose }
+        expect("summon opens the text box", bar.mode == .compose && run == nil)
+        summon()
+        expect("summon again closes it", bar.mode == .handle)
+
+        // Other people's pets.
+        let extra = URL(fileURLWithPath: dir).deletingLastPathComponent().appending(path: "pets")
+        for f in ((try? FileManager.default.contentsOfDirectory(at: extra, includingPropertiesForKeys: nil)) ?? []).sorted(by: { $0.path < $1.path }) {
+            guard ["png", "webp"].contains(f.pathExtension) else { continue }
+            do {
+                sprites = try PetShelf.open(PetShelf.Entry(name: f.lastPathComponent, sheet: f))
+                print("pet  ", f.lastPathComponent, Anim.allCases.map { sprites.count($0) }, "gaze", sprites.hasGaze)
+                sit(); _ = wait(10, mouse: spot); _ = wait(3, mouse: CGPoint(x: spot.x + 5, y: spot.y))
+                strokes.begin(at: now)
+            } catch { print("no   ", f.lastPathComponent, "-", error.localizedDescription) }
+        }
+        for e in PetShelf.fromChatGPT(in: extra.appending(path: "chatgpt")) { print("found", e.name, "-", e.sheet.lastPathComponent) }
+        for f in ((try? FileManager.default.contentsOfDirectory(at: extra, includingPropertiesForKeys: nil)) ?? []).filter({ $0.pathExtension == "zip" }).sorted(by: { $0.path < $1.path }) {
+            do {
+                let e = try PetShelf.add(f)
+                print("added", f.lastPathComponent, "as", e.name)
+                try FileManager.default.removeItem(at: e.sheet) // leave no test pets behind
+            } catch { print("no   ", f.lastPathComponent, "-", error.localizedDescription) }
+        }
+        testClock = nil
+        for app in [DesktopApp.claude, .chatGPT] { print("link", app.link!("a+b & c?\nd/é 🐈")) }
+        expect("reasoning is hidden", Chat.withoutThinking("<think>hm</think>\n\nHi") == "Hi" && Chat.withoutThinking("<think>hm") == "" && Chat.withoutThinking("<th") == "" && Chat.withoutThinking("a < b") == "a < b")
+        expect("plain http only at home", ["http://localhost:1/v1", "http://192.168.1.5/v1", "http://mini.local/v1", "https://api.example.com/v1"].allSatisfy { (try? Server.url($0, "x")) != nil }
+            && ["http://api.example.com/v1", "http://192.168.evil.com/v1", "http://10.0.0.1.evil.com", "ftp://localhost", "", "localhost:1234"].allSatisfy { (try? Server.url($0, "x")) == nil })
+        exit(0)
+    }
+
+    /// `--check-talk DIR BRAIN [SERVER MODEL]`: asks a real model two linked questions, and draws the bubble and settings.
+    func checkTalking(into dir: String, _ args: [String]) async {
+        func shot(_ v: NSView?, _ name: String) {
+            guard let v, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return print("FAIL no picture of", name) }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name).png"))
+        }
+        store.set(args[0], forKey: "brain")
+        if args.count > 2 { store.set(args[1], forKey: "serverURL"); store.set(args[2], forKey: "serverModel"); store.set(args[2], forKey: "ollamaModel") }
+        brainChanged()
+        for q in ["My favorite color is teal. Reply in one short sentence.", "What is my favorite color? One word."] {
+            let start = Date()
+            compose()
+            ask(q)
+            while bubble.model.busy { try? await Task.sleep(for: .milliseconds(100)) }
+            print(String(format: "%.1fs", Date().timeIntervalSince(start)), bubble.model.problem.map { "PROBLEM " + $0 } ?? bubble.model.answer)
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        shot(bubble.panel.contentView, "bubble-\(args[0])")
+        print("bubble", bubble.panel.frame, "cat", feet, "text box", bar.mode == .compose)
+        closeBubble()
+        for t in 0...3 {
+            showSettings(tab: t)
+            try? await Task.sleep(for: .seconds(1))
+            shot(settings.content, "settings-\(args[0])-\(t)")
+            settings.close()
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        exit(0)
+    }
+}

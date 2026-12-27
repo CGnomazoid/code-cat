@@ -1,0 +1,36 @@
+#!/bin/zsh
+# ./build.sh            build "Code Cat.app"
+# ./build.sh check DIR [AUDIO]  build, draw each state to PNGs in DIR, transcribe AUDIO
+set -e
+cd "$(dirname "$0")"
+APP="${OUT:+$OUT/}Code Cat.app"
+A="$APP/Contents"
+rm -rf "$APP" && mkdir -p "$A/MacOS" "$A/Resources"
+# Compiled from a copy, so saving a file mid-build is harmless.
+SRC=$(mktemp -d); trap 'rm -rf "$SRC"' EXIT; cp Sources/*.swift "$SRC/"
+nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
+cp Resources/* "$A/Resources/"
+cat > "$A/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.codecat</string>
+<key>CFBundleName</key><string>Code Cat</string>
+<key>CFBundleExecutable</key><string>CodeCat</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+<key>NSLocalNetworkUsageDescription</key><string>Code Cat uses this only if you connect it to a model on another computer in your home.</string>
+<key>LSUIElement</key><true/>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>local.codecat</string><key>CFBundleURLSchemes</key><array><string>code-cat</string></array></dict></array>
+<key>NSMicrophoneUsageDescription</key><string>Code Cat listens only while you dictate. Your speech is turned into text on this Mac.</string>
+</dict></plist>
+P
+# A real certificate keeps the Accessibility permission across rebuilds; ad-hoc signing would lose it.
+ID=${SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')}
+codesign --force --sign "${ID:--}" "$APP"
+[[ "$1" == check ]] && { mkdir -p "$2"; "$A/MacOS/CodeCat" --check "${2:a}" ${3:+"${3:a}"}; }
+echo "Built $APP"

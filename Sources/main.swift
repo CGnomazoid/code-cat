@@ -1,0 +1,32 @@
+import AppKit
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private(set) var pet: Pet?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        let args = CommandLine.arguments
+        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk")
+        do {
+            let saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil
+            let custom = saved.flatMap(PetShelf.saved)
+            pet = Pet(sprites: try custom ?? Sprites.astra())
+        } catch { fatalError(error.localizedDescription) }
+        if let i = checking, i + 1 < args.count {
+            Task {
+                if args[i] == "--check-talk" { return await pet!.checkTalking(into: args[i + 1], Array(args.dropFirst(i + 2))) }
+                await pet?.selfCheck(into: args[i + 1], audio: i + 2 < args.count ? args[i + 2] : nil)
+            }
+        } else {
+            pet?.updateShortcut()
+            pet?.updateMenuBar()
+        }
+    }
+
+    func application(_ app: NSApplication, open urls: [URL]) { urls.forEach { pet?.hear($0) } }
+}
+
+let delegate = MainActor.assumeIsolated { AppDelegate() }
+NSApplication.shared.setActivationPolicy(.accessory)
+NSApplication.shared.delegate = delegate
+NSApplication.shared.run()

@@ -1,0 +1,7 @@
+*.app/
+.DS_Store
+HANDOFF.md
+*.dmg
+.claude/
+*.dSYM/
+.build/

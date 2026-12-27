@@ -1,0 +1,684 @@
+import AppKit
+import UniformTypeIdentifiers
+
+final class PetPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override func constrainFrameRect(_ r: NSRect, to screen: NSScreen?) -> NSRect { r }
+
+    // There is no visible menu bar for this app, so editing shortcuts are handled here.
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        let flags = e.modifierFlags.intersection([.command, .shift, .option, .control])
+        let actions: [String: String] = ["x": "cut:", "c": "copy:", "v": "paste:", "a": "selectAll:", "z": "undo:"]
+        if flags == .command, let k = e.charactersIgnoringModifiers, let a = actions[k],
+           NSApp.sendAction(Selector(a), to: nil, from: self) { return true }
+        return super.performKeyEquivalent(with: e)
+    }
+}
+
+final class CatView: NSView {
+    var onDown: () -> Void = {}
+    var onDrag: (CGFloat) -> Void = { _ in }
+    var onUp: (Bool) -> Void = { _ in }
+    var makeMenu: () -> NSMenu = { NSMenu() }
+    private var start: (mouse: CGPoint, origin: CGPoint)?
+    private var moved = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with e: NSEvent) {
+        guard let window else { return }
+        start = (NSEvent.mouseLocation, window.frame.origin)
+        moved = false
+        onDown()
+    }
+    override func mouseDragged(with e: NSEvent) {
+        guard let start, let window else { return }
+        let m = NSEvent.mouseLocation, dx = m.x - start.mouse.x, dy = m.y - start.mouse.y
+        if !moved, hypot(dx, dy) < 4 { return }
+        moved = true
+        window.setFrameOrigin(CGPoint(x: start.origin.x + dx, y: start.origin.y + dy))
+        onDrag(e.deltaX)
+    }
+    override func mouseUp(with e: NSEvent) { start = nil; onUp(moved) }
+    override func rightMouseDown(with e: NSEvent) { NSMenu.popUpContextMenu(makeMenu(), with: e, for: self) }
+}
+
+@MainActor
+final class Pet: NSObject, NSWindowDelegate {
+    var sprites: Sprites
+    let panel: PetPanel
+    let cat = CatView()
+    let sprite = CALayer()
+    let bar = Bar()
+    let dictation = Dictation()
+    let store = CommandLine.arguments.contains { $0.hasPrefix("--check") } ? UserDefaults(suiteName: "local.codecat.check")! : .standard
+    let purr = Purr()
+    var shortcut: Shortcut?
+    let bubble = Bubble()
+    let settings = SettingsWindow()
+    lazy var menuBar = MenuBar { [weak self] in self?.fill($0, fromMenuBar: true) }
+    var chat: Chat?
+    var brain = Brain.claude
+
+    // The window is wide and mostly empty so the text box can slide sideways near a screen edge.
+    let windowWidth: CGFloat = 700
+    let barSpace: CGFloat = 46
+    var scale: CGFloat
+    var catSize: CGSize { CGSize(width: 96 * scale, height: 104 * scale) }
+
+    var anim: Anim?          // playing now; nil means sitting or watching something
+    var loops = false
+    var repeats = 1
+    var frame = 0
+    var nextFrame = 0.0
+    var nextFidget = 0.0
+    var gaze: Int?
+    var nextGaze = 0.0
+    var eyesShut = false
+    var turnStep = 0                 // how far into a head turn she is
+    var turningBack: [CGImage]?
+    var blinkEnds: Int?              // a quick blink hides the jump between looking and facing you
+    var glance: (direction: Int, until: Double, more: Int)? // looking around by herself
+    var strokes = Petting()
+    var pose: Petting.Pose?  // set while she's being petted
+    var nextPose = 0.0
+    var eyesClosed = false
+    var nextEyes = 0.0
+    var run: Run?
+    var lastTick = 0.0
+    var dozing = false
+    var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
+    var waiting: [String: (since: Double, inApp: Bool, tab: String?)] = [:]  // Claude Code sessions that need an answer
+    var working: [String: Double] = [:]  // sessions busy right now
+    var nextClaudeCheck = 0.0
+    var hidden = false
+    var restingTick = 0
+    var calm: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled }
+    var isCalm = false               // Reduce Motion or Low Power Mode: she mostly just sits
+    var lastReaction: (what: Anim, at: Double)?
+    var bannerUp = false
+    var nextBannerCheck = 0.0
+    var watch: (point: CGPoint, until: Double)?
+    var testClock: Double?   // self-check only
+    var lastMouse = NSEvent.mouseLocation
+    var mouseMoved = -100.0
+    var hoverLost: Double?
+    var dragging = false     // mouse is down on her
+    var carried = false      // and she's being moved
+    var timer: Timer?
+
+    var now: Double { testClock ?? ProcessInfo.processInfo.systemUptime }
+
+    init(sprites: Sprites) {
+        self.sprites = sprites
+        let saved = store.double(forKey: "scale")
+        scale = saved > 0 ? saved : 1
+        panel = PetPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init()
+
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.delegate = self
+        panel.title = "Code Cat"
+
+        let root = NSView()
+        root.wantsLayer = true
+        panel.contentView = root
+        cat.wantsLayer = true
+        sprite.minificationFilter = .trilinear
+        cat.layer?.addSublayer(sprite)
+        cat.setAccessibilityLabel(sprites.name)
+        store.register(defaults: ["purr": true, "notice": true, "summon": true, "menuBar": true])
+        root.addSubview(cat)
+        root.addSubview(bar)
+
+        cat.onDown = { [weak self] in
+            self?.dragging = true
+            self?.stopRunning()
+        }
+        cat.onDrag = { [weak self] dx in
+            guard let self else { return }
+            self.carried = true
+            guard dx != 0 else { return }
+            let a: Anim = dx > 0 ? .runRight : .runLeft
+            if self.anim != a { self.play(a, loop: true) }
+        }
+        cat.onUp = { [weak self] moved in
+            guard let self else { return }
+            self.dragging = false
+            self.carried = false
+            if moved {
+                self.keepOnScreen(); self.savePosition()
+                self.play(.jump)
+            } else {
+                if self.openWaitingSession() { return }
+                self.strokes.begin(at: self.now)
+            }
+        }
+        cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
+        bar.onCompose = { [weak self] in self?.compose() }
+        bar.onVoice = { [weak self] in self?.talk() }
+        bar.onSend = { [weak self] in self?.send($0) }
+        bar.onCancel = { [weak self] in self?.setBar(.handle) }
+        bar.onDictate = { [weak self] in self?.dictate() }
+        bar.onType = { [weak self] in
+            self?.dictation.stop() // typing takes over from dictation
+            if self?.loops == false { self?.anim = nil }
+        }
+        dictation.onStop = { [weak self] problem in
+            guard let self else { return }
+            self.bar.listening = false
+            if let problem {
+                NSLog("Code Cat: dictation: \(problem)")
+                self.bar.setHint(problem.localizedDescription)
+                self.play(.sad)
+            }
+        }
+
+        let area = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        var feet = CGPoint(x: area.maxX - 120, y: area.minY + 60)
+        if let s = store.string(forKey: "feet") { feet = NSPointFromString(s) }
+        place(feet: feet)
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.keepOnScreen() }
+        }
+        brainChanged()
+        bubble.model.close = { [weak self] in self?.closeBubble() }
+        panel.orderFrontRegardless()
+        play(.wave)
+
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        t.tolerance = 0.008
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    // MARK: Placement
+
+    /// Bottom centre of the cat, on screen.
+    var feet: CGPoint { CGPoint(x: panel.frame.midX, y: panel.frame.minY + barSpace) }
+
+    func place(feet p: CGPoint) {
+        panel.setFrame(NSRect(x: p.x - windowWidth / 2, y: p.y - barSpace, width: windowWidth, height: barSpace + catSize.height), display: true)
+        cat.frame = NSRect(x: (windowWidth - catSize.width) / 2, y: barSpace, width: catSize.width, height: catSize.height)
+        keepOnScreen()
+    }
+
+    var screenArea: NSRect { screenArea(at: CGPoint(x: feet.x, y: feet.y + catSize.height / 2)) }
+
+    func screenArea(at p: CGPoint) -> NSRect {
+        func gap(_ r: NSRect) -> CGFloat { hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY)) }
+        return NSScreen.screens.min { gap($0.frame) < gap($1.frame) }?.visibleFrame ?? .zero
+    }
+
+    func keepOnScreen() {
+        move(feet: fit(feet, in: screenArea))
+        layoutBar(animated: false)
+    }
+
+    /// The nearest spot to `p` where all of her fits.
+    func fit(_ p: CGPoint, in a: NSRect) -> CGPoint {
+        let half = catSize.width / 2
+        return CGPoint(x: min(max(p.x, a.minX + half), a.maxX - half), y: min(max(p.y, a.minY + barSpace), a.maxY - catSize.height))
+    }
+
+    func move(feet p: CGPoint) { panel.setFrameOrigin(CGPoint(x: p.x - windowWidth / 2, y: p.y - barSpace)) }
+
+    func savePosition() { store.set(NSStringFromPoint(feet), forKey: "feet") }
+
+    func layoutBar(animated: Bool) {
+        let s = bar.size(bar.mode), a = screenArea
+        let mid = min(max(feet.x, a.minX + s.width / 2 + 8), a.maxX - s.width / 2 - 8)
+        let r = NSRect(x: mid - s.width / 2 - panel.frame.minX, y: barSpace - 4 - s.height, width: s.width, height: s.height)
+        if animated {
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.16; bar.animator().frame = r }
+        } else { bar.frame = r }
+    }
+
+    func setBar(_ m: Bar.Mode) {
+        guard m != bar.mode else { return }
+        let wasComposing = bar.mode == .compose
+        bar.apply(m)
+        layoutBar(animated: true)
+        hoverLost = nil
+        if wasComposing {
+            dictation.stop() // never listen while the box is closed
+            panel.makeFirstResponder(nil)
+            // Give the keyboard back to whichever app had it.
+            if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+        }
+    }
+
+    // MARK: Talking
+
+    func compose() {
+        setBar(.compose)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(bar.field)
+        bar.field.currentEditor()?.selectedRange = NSRange(location: (bar.field.stringValue as NSString).length, length: 0)
+        (bar.field.currentEditor() as? NSTextView)?.insertionPointColor = .white
+    }
+
+    func send(_ text: String) {
+        guard let app = brain.app else { return ask(text) }
+        setBar(.handle)
+        play(.waiting, loop: true)
+        offerAccessOnce("askedForSend")
+        app.send(text) { [weak self] outcome in
+            if outcome != .failed { self?.bar.setText("") } // keep the draft if the app never opened
+            self?.finish(outcome)
+        }
+    }
+
+    /// Asks a model that answers in her bubble. The text box stays open for a follow-up.
+    func ask(_ text: String) {
+        dictation.stop()
+        bar.setText("")
+        if chat?.brain != brain { chat = Chat(brain: brain, store: store) }
+        bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.busy = true
+        bubble.open()
+        play(.paw, loop: true)
+        chat?.ask(text, as: sprites.name, onText: { [weak self] all in
+            guard let self else { return }
+            if self.bubble.model.answer.isEmpty, self.anim == .paw { self.sit() }
+            self.bubble.model.answer = all
+        }, onEnd: { [weak self] problem in
+            guard let self else { return }
+            self.bubble.model.busy = false
+            if let problem {
+                self.bubble.model.problem = Self.plain(problem)
+                if self.bar.mode == .compose, self.bar.field.stringValue.isEmpty { self.bar.setText(text) } // give the question back
+                self.play(.sad)
+            }
+        })
+    }
+
+    static func plain(_ e: Error) -> String {
+        if let u = e as? URLError {
+            switch u.code {
+            case .cannotConnectToHost, .cannotFindHost: return "Couldn't reach the server. Check that it's running."
+            case .timedOut: return "That took too long. Try again, or try a smaller model."
+            default: break
+            }
+        }
+        return e.localizedDescription
+    }
+
+    /// Closing the bubble ends the conversation.
+    func closeBubble() {
+        chat?.cancel()
+        chat = nil
+        bubble.close()
+        if anim == .paw, loops { sit() }
+    }
+
+    func brainChanged() {
+        brain = Brain.current(store)
+        AccessGuide.dismiss() // it may be about the last app
+        bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
+        bar.hasVoice = brain.hasVoice
+        layoutBar(animated: false)
+        closeBubble()
+    }
+
+    func dictate() {
+        if dictation.listening { return dictation.stop() }
+        Task {
+            // Ask first: the permission window takes the keyboard, which would close the box.
+            guard await Dictation.microphoneAllowed() else {
+                play(.sad)
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+                return
+            }
+            compose()
+            startListening()
+        }
+    }
+
+    func startListening(file: URL? = nil) {
+        let before = bar.field.stringValue.trimmingCharacters(in: .whitespaces)
+        dictation.onText = { [weak self] heard in self?.bar.setText(before.isEmpty ? heard : before + " " + heard) }
+        bar.listening = true
+        dictation.start(file: file)
+    }
+
+    func talk() {
+        setBar(.handle)
+        play(.waiting, loop: true)
+        if brain == .siri {
+            // Opening Siri itself starts it listening.
+            guard let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.siri.launcher") else { return finish(.failed) }
+            NSWorkspace.shared.openApplication(at: u, configuration: .init()) { [weak self] app, _ in
+                DispatchQueue.main.async { self?.finish(app == nil ? .failed : .done) }
+            }
+            return
+        }
+        guard let app = brain.app else { return finish(.failed) }
+        if !app.canPress { askForAccess() } // voice can't start without it
+        app.voice { [weak self] in self?.finish($0 == .openedOnly ? .failed : $0) }
+    }
+
+    func finish(_ o: DesktopApp.Outcome) { play(o == .failed ? .sad : .jump) }
+
+    func offerAccessOnce(_ key: String) {
+        let key = "\(key)-\(brain.rawValue)"
+        guard brain.app?.canPress == false, !store.bool(forKey: key) else { return }
+        store.set(true, forKey: key)
+        askForAccess()
+    }
+
+    /// Opens the right page of System Settings, with a card beside it showing what to switch on.
+    func askForAccess() {
+        AccessGuide.show(for: brain.app ?? .claude, cat: sprites.hasGaze ? sprites.gaze(4) : sprites.frame(.idle, 0)) { [weak self] in self?.play(.jump) }
+    }
+
+    // MARK: Animation
+
+    func play(_ a: Anim, loop: Bool = false, times: Int = 1) {
+        dozing = false; repeats = times; blinkEnds = nil
+        anim = a; loops = loop; frame = 0; gaze = nil; glance = nil; pose = nil; strokes = Petting(); eyesShut = false; turnStep = 0; turningBack = nil
+        nextFrame = now + a.frameTime
+        show(sprites.frame(a, 0))
+    }
+
+    func show(_ image: CGImage, petting: Bool = false) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        sprite.contents = image
+        // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
+        let s = catSize
+        sprite.frame = petting ? CGRect(x: s.width * 17 / 192, y: s.height * 0.011, width: s.width * 0.97, height: s.height * 0.97)
+                               : CGRect(origin: .zero, size: s)
+        CATransaction.commit()
+    }
+
+    /// Turns back to you through the in-between frames, or behind a quick blink where there are none.
+    func faceForward() {
+        if turnStep > 0 { return sit() }
+        if let g = gaze, case let between = sprites.turn(to: g), !between.isEmpty {
+            gaze = nil
+            turningBack = between.reversed()
+            return
+        }
+        guard sprites.count(.idle) > 4 else { return sit() }
+        play(.idle)
+        frame = 2; blinkEnds = 5
+        nextFrame = now + 0.07
+        show(sprites.eyesClosed)
+    }
+
+    func sit() {
+        dozing = false; eyesShut = false; blinkEnds = nil; turnStep = 0; turningBack = nil
+        anim = nil; gaze = nil; glance = nil; pose = nil
+        nextFidget = now + .random(in: 2.5...6)
+        show(sprites.frame(.idle, 0))
+    }
+
+    /// Starts a look around: one to three spots, never straight down.
+    func lookAround() {
+        glance = ([1, 2, 3, 4, 5, 11, 12, 13, 14, 15].randomElement()!, now + .random(in: 0.9...2.2), .random(in: 0...2))
+    }
+
+    /// Where she's glancing now, moving on to the next spot when it's time.
+    func glanceDirection(_ t: Double) -> Int? {
+        guard let g = glance else { return nil }
+        if t < g.until { return g.direction }
+        guard g.more > 0 else { glance = nil; return nil }
+        // Short turns only, and back the other way rather than down past her feet.
+        let turn = Int.random(in: 2...4) * (Bool.random() ? 1 : -1)
+        var d = (g.direction + turn + 16) % 16
+        if (6...10).contains(d) { d = (g.direction - turn + 16) % 16 }
+        glance = (d, t + .random(in: 0.8...2.0), g.more - 1)
+        return d
+    }
+
+    func tick(mouse: CGPoint = NSEvent.mouseLocation) {
+        let t = now
+        checkClaude(t)
+        bubble.place(feet: feet, cat: catSize, in: screenArea)
+        if hidden { return }
+        if isCalm, anim == nil, run == nil, pose == nil, testClock == nil {
+            restingTick += 1 // a third as much work while she's just sitting
+            if restingTick % 3 != 0 { return }
+        }
+        if mouse != lastMouse { lastMouse = mouse; mouseMoved = t }
+        updateHover(mouse, t)
+        let petted = updatePetting(mouse, t)
+        purr.set(petted && store.bool(forKey: "purr") && testClock == nil)
+        updateReactions(t)
+        if petted { lastTick = t; return }
+        updateRunning(t)
+
+        if let a = anim {
+            guard t >= nextFrame else { return }
+            frame += 1
+            if let end = blinkEnds, frame >= end { return sit() }
+            nextFrame = t + (blinkEnds == nil ? a.frameTime : 0.07)
+            if frame < sprites.count(a) * repeats || loops { show(sprites.frame(a, frame)) } else { sit() }
+            return
+        }
+
+        if dozing {
+            if secondsAway() < 1 { play(.idle) } // a slow blink, and she's up
+            return
+        }
+        if let w = watch, t > w.until { watch = nil }
+        let target = sprites.hasGaze ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 ? mouse : nil) : nil
+        if target != nil { glance = nil } // something real to watch
+        if let want = target.map({ direction(to: $0) }) ?? glanceDirection(t) {
+            guard t >= nextGaze, want != gaze else { return }
+            turningBack = nil
+            if gaze == nil {
+                let between = sprites.turn(to: want)
+                if turnStep < between.count {
+                    turnStep += 1
+                    nextGaze = t + 0.045
+                    return show(between[turnStep - 1])
+                }
+                if between.isEmpty, !eyesShut { // no in-between art: hide the jump with a blink
+                    eyesShut = true
+                    nextGaze = t + 0.06
+                    return show(sprites.eyesClosed)
+                }
+            }
+            eyesShut = false; turnStep = 0
+            // Turn through the directions in between rather than snapping.
+            var g = want
+            if let from = gaze {
+                let d = (want - from + 24) % 16 - 8
+                g = (from + (abs(d) <= 1 ? d : d.signum()) + 16) % 16
+            }
+            gaze = g
+            nextGaze = t + (glance == nil ? 0.035 : 0.07) // her own glances are lazier
+            show(sprites.gaze(g))
+        } else if let back = turningBack {
+            guard t >= nextGaze else { return }
+            guard let next = back.first else { return sit() }
+            turningBack = Array(back.dropFirst())
+            nextGaze = t + 0.045
+            show(next)
+        } else if gaze != nil || eyesShut || turnStep > 0 {
+            faceForward()
+        } else if t >= nextFidget {
+            if !waiting.isEmpty { return play(.waiting, times: 2) }
+            if secondsAway() > 300 { dozing = true; return show(sprites.eyesClosed) }
+            if isCalm { return play(.idle) }
+            if !working.isEmpty, Bool.random() { return play(.paw, times: 2) } // busy paws while Claude works
+            switch Int.random(in: 0..<10) {
+            case 0: play(.paw)
+            case 1: play(.curious)
+            case 2...5 where sprites.hasGaze: lookAround()
+            default: play(.idle) // blink
+            }
+        }
+    }
+
+    /// Returns true while she's being petted.
+    func updatePetting(_ mouse: CGPoint, _ t: Double) -> Bool {
+        let f = cat.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)
+        let busy = carried || (anim != nil && loops)
+        let onHer = f.insetBy(dx: f.width * 0.12, dy: 0).contains(mouse)
+        let spot = CGPoint(x: (mouse.x - f.minX) / f.width, y: (mouse.y - f.minY) / f.height)
+        strokes.update(!busy && onHer ? spot : nil, at: t)
+        guard strokes.active else {
+            if pose != nil { play(.idle) } // a slow blink, then back to normal
+            return false
+        }
+        let starting = pose == nil
+        if starting {
+            anim = nil; gaze = nil; glance = nil
+            eyesClosed = false; nextEyes = t + 0.4; nextPose = 0
+            if bar.mode == .buttons { setBar(.handle) }
+        }
+        var changed = starting
+        let want = Petting.pose(at: spot)
+        if want != pose, t >= nextPose { pose = want; nextPose = t + 0.4; changed = true }
+        if t >= nextEyes {
+            // Mostly blissed out, with a peek now and then.
+            eyesClosed.toggle()
+            nextEyes = t + (eyesClosed ? .random(in: 1.6...3.2) : .random(in: 0.4...0.8))
+            changed = true
+        }
+        if changed, let pose { show(sprites.pet(pose, eyesClosed: eyesClosed), petting: sprites.hasPettingArt) }
+        return true
+    }
+
+    /// 0...15 clockwise from straight up, or nil if it's right on her face.
+    func direction(to p: CGPoint) -> Int? {
+        let head = CGPoint(x: feet.x, y: feet.y + catSize.height * 0.66)
+        let dx = p.x - head.x, dy = p.y - head.y
+        guard hypot(dx, dy) > catSize.width * 0.3 else { return nil }
+        let turns = atan2(dx, dy) / (2 * .pi)
+        return (Int((turns * 16).rounded()) + 16) % 16
+    }
+
+    func updateHover(_ mouse: CGPoint, _ t: Double) {
+        guard !dragging else { return }
+        let origin = panel.frame.origin
+        let onCat = cat.frame.insetBy(dx: catSize.width * 0.17, dy: catSize.height * 0.04).offsetBy(dx: origin.x, dy: origin.y).contains(mouse)
+        let onBar = bar.frame.insetBy(dx: -6, dy: -6).offsetBy(dx: origin.x, dy: origin.y).contains(mouse)
+        // Everything else in the window lets clicks through to whatever is underneath.
+        let through = !(onCat || onBar)
+        if panel.ignoresMouseEvents != through { panel.ignoresMouseEvents = through }
+
+        if bar.mode == .handle, onCat || onBar, pose == nil, run == nil, NSEvent.pressedMouseButtons == 0 {
+            setBar(.buttons)
+        } else if bar.mode == .buttons {
+            if onCat || onBar { hoverLost = nil }
+            else if let h = hoverLost { if t - h > 0.4 { setBar(.handle) } }
+            else { hoverLost = t }
+        }
+    }
+
+    func windowDidResignKey(_ n: Notification) {
+        if bar.mode == .compose { setBar(.handle) } // the draft stays for next time
+    }
+
+    // MARK: Menu
+
+    func menu() -> NSMenu {
+        let m = NSMenu()
+        fill(m)
+        return m
+    }
+
+    func fill(_ m: NSMenu, fromMenuBar: Bool = false) {
+        func add(_ title: String, _ action: Selector, _ on: Bool = false, to menu: NSMenu, tag: Int = 0) {
+            let i = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            i.target = self; i.state = on ? .on : .off; i.tag = tag
+        }
+        if fromMenuBar {
+            add("Call \(sprites.name) Here", #selector(callHere), to: m)
+            m.addItem(.separator())
+        }
+        let brains = NSMenu()
+        for b in Brain.allCases {
+            add(b.name, #selector(chooseBrain(_:)), b == brain, to: brains)
+            brains.items.last?.representedObject = b.rawValue
+        }
+        m.addItem(withTitle: "Talk To", action: nil, keyEquivalent: "").submenu = brains
+        let pets = NSMenu()
+        let chosen = store.string(forKey: "pet")
+        add("Astra", #selector(choosePet(_:)), chosen == nil, to: pets)
+        for (heading, list) in [("", PetShelf.added()), ("From ChatGPT", PetShelf.fromChatGPT())] where !list.isEmpty {
+            if !heading.isEmpty { pets.addItem(.sectionHeader(title: heading)) }
+            for e in list {
+                add(e.name, #selector(choosePet(_:)), chosen == e.sheet.path, to: pets)
+                pets.items.last?.representedObject = e
+            }
+        }
+        pets.addItem(.separator())
+        add("Add Pet…", #selector(addPet), to: pets)
+        add("Show Pets in Finder", #selector(showPets), to: pets)
+        m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets
+        m.addItem(.separator())
+        if !waiting.isEmpty { add("Show Waiting Session", #selector(showWaiting), to: m) }
+        add("Settings…", #selector(openSettings), to: m)
+        add("Quit Code Cat", #selector(quit), to: m)
+    }
+
+    func resize(to size: Double) {
+        let p = feet
+        scale = size
+        store.set(size, forKey: "scale")
+        place(feet: p)
+        savePosition()
+        play(.wave)
+    }
+    @objc func chooseBrain(_ i: NSMenuItem) {
+        store.set(i.representedObject as? String, forKey: "brain")
+        brainChanged()
+    }
+    func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
+    @objc func openSettings() { showSettings() }
+
+    func showSettings(tab: Int = 0) {
+        settings.show(store: store, actions: SettingsActions(
+            brainChanged: { [weak self] in self?.brainChanged() },
+            resize: { [weak self] in self?.resize(to: $0) },
+            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0 },
+            usePet: { [weak self] in self?.usePet($0) },
+            addPet: { [weak self] in self?.addPet() },
+            allowAccess: { [weak self] in self?.askForAccess() }), tab: tab)
+    }
+
+    @objc func choosePet(_ i: NSMenuItem) { usePet(i.representedObject as? PetShelf.Entry) }
+    @objc func addPet() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.png, .webP, .zip]
+        p.message = "Choose a pet sprite sheet or a zipped pet, such as one made with ChatGPT"
+        NSApp.activate()
+        guard p.runModal() == .OK, let file = p.url else { return }
+        do { usePet(try PetShelf.add(file)) } catch { complain("Can't use that pet", error) }
+    }
+    @objc func showPets() {
+        try? FileManager.default.createDirectory(at: PetShelf.folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(PetShelf.folder)
+    }
+    @objc func callHere() { if bar.mode != .compose { summon() } }
+    @objc func showWaiting() { _ = openWaitingSession() }
+
+    func usePet(_ entry: PetShelf.Entry?) {
+        do {
+            sprites = try entry.map(PetShelf.open) ?? Sprites.astra()
+            store.set(entry?.sheet.path, forKey: "pet")
+            cat.setAccessibilityLabel(sprites.name)
+            stopRunning()
+            play(.wave)
+        } catch { complain("Can't use that pet", error) }
+    }
+
+    func complain(_ title: String, _ error: Error) {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = error.localizedDescription
+        NSApp.activate()
+        a.runModal()
+    }
+
+    @objc func quit() { NSApp.terminate(nil) }
+}

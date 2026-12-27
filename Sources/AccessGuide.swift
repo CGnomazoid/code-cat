@@ -1,0 +1,435 @@
+import AppKit
+import ApplicationServices
+
+/// The card that floats beside System Settings and shows how to let Code Cat press buttons.
+/// It only points and watches: every click in System Settings is the person's own.
+///
+/// macOS 27.3 replaced the Accessibility list of switches with "System & App Protection Override":
+/// a + button, then a choice between a few apps ("Choose Apps") and the whole Mac. The card asks for the few.
+@MainActor
+enum AccessGuide {
+    private static var guide: Guide?
+
+    static func show(for app: DesktopApp, cat: CGImage?, onGranted: @escaping () -> Void) {
+        if let guide {
+            guide.onGranted = onGranted
+            guide.openSettings()
+            return
+        }
+        let access = Access(apps: [app]) // only the one she's talking to
+        if access.state == .full { return onGranted() }
+        let g = Guide(cat: cat, access: access, onGranted: onGranted)
+        guide = g
+        g.onEnd = { guide = nil }
+        g.start()
+    }
+
+    static func dismiss() { guide?.end() }
+}
+
+/// What the person has allowed so far.
+@MainActor
+private struct Access {
+    enum State { case none, listed, some, full }
+    let apps: [DesktopApp]
+
+    static var perApp: Bool { if #available(macOS 27.3, *) { true } else { false } }
+
+    var state: State {
+        guard AXIsProcessTrusted() else { return .none }
+        guard #available(macOS 27.3, *) else { return .full }
+        // Here the plain answer is already yes when any one app may be allowed, so ask about ours.
+        let ok = apps.filter {
+            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: $0.bundleID] as CFDictionary)
+        }.count
+        return ok == apps.count ? .full : ok > 0 ? .some : .listed
+    }
+}
+
+@MainActor
+private final class Guide {
+    enum Side { case right, left, over }
+
+    var onGranted: () -> Void
+    var onEnd: () -> Void = {}
+    private let access: Access
+    private let card: GuideCard
+    private let panel: GuidePanel
+    private var follow: Timer?
+    private var poll: Timer?
+    private var target: NSRect?
+    private var lastMove = 0.0
+    private var hiddenSince = ProcessInfo.processInfo.systemUptime
+    private var someSince: Double?
+    private var granted = false
+    private var announced = false
+
+    init(cat: CGImage?, access: Access, onGranted: @escaping () -> Void) {
+        self.access = access
+        self.onGranted = onGranted
+        card = GuideCard(cat: cat, apps: access.apps.map(\.name))
+        panel = GuidePanel(contentRect: NSRect(origin: .zero, size: card.frame.size),
+                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false // the card draws its own, so the moving arrow doesn't leave one behind
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        // Like Bar, the card is dark in light and dark mode alike.
+        panel.appearance = NSAppearance(named: .darkAqua)
+        panel.title = "How to allow \(GuideCard.appName)"
+        panel.contentView = card
+        card.onClose = { [weak self] in self?.end() }
+    }
+
+    func start() {
+        openSettings()
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
+        RunLoop.main.add(t, forMode: .common)
+        poll = t
+        track()
+    }
+
+    func openSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
+    func end() {
+        follow?.invalidate(); poll?.invalidate()
+        follow = nil; poll = nil
+        panel.orderOut(nil)
+        let done = granted ? onGranted : nil // closed early, during the success message
+        granted = false
+        onEnd()
+        done?()
+    }
+
+    // MARK: Permission
+
+    private func check() {
+        guard !granted else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let state = access.state
+        card.stepOneDone = state != .none
+        someSince = state == .some ? someSince ?? now : nil
+        // With several AI apps, leave time to add the next one, but one is enough.
+        if state == .full || someSince.map({ now - $0 > 15 }) == true { return succeed() }
+        if !panel.isVisible, now - hiddenSince > 600 { end() } // gave up long ago
+    }
+
+    private func succeed() {
+        granted = true
+        poll?.invalidate(); poll = nil
+        card.showSuccess()
+        if panel.isVisible { say("\(GuideCard.appName) is all set") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.granted else { return }
+            self.end()
+        }
+    }
+
+    private func say(_ s: String) {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+            .announcement: s, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    // MARK: Following the window
+
+    /// Checks four times a second, and every frame while the window is moving.
+    private func track() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let found = Self.settingsWindow()
+        if found != target {
+            target = found
+            lastMove = now
+            place()
+        }
+        let t = Timer(timeInterval: now - lastMove < 0.5 ? 1.0 / 60 : 0.25, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.track() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        follow = t
+    }
+
+    /// The System Settings window on screen now, in AppKit coordinates. Owner and bounds need no permission.
+    private static func settingsWindow() -> NSRect? {
+        // By process, because the owner's name is translated.
+        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").map(\.processIdentifier)
+        guard !pids.isEmpty, let top = NSScreen.screens.first?.frame.maxY,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        var best: CGRect?
+        for w in list {
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid),
+                  w[kCGWindowLayer as String] as? Int == 0,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b),
+                  r.width > 400, r.height > 300 else { continue } // not its alerts and sheets
+            if r.width * r.height > (best.map { $0.width * $0.height } ?? 0) { best = r }
+        }
+        return best.map { NSRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
+    }
+
+    private func place() {
+        func overlap(_ s: NSScreen) -> CGFloat { let r = s.frame.intersection(target ?? .zero); return r.width * r.height }
+        guard let w = target, let screen = NSScreen.screens.max(by: { overlap($0) < overlap($1) }) else {
+            if panel.isVisible { hiddenSince = ProcessInfo.processInfo.systemUptime }
+            return panel.orderOut(nil)
+        }
+        let room = screen.visibleFrame.insetBy(dx: 8, dy: 8), box = card.box.frame.size, gap = GuideCard.gutter
+        let side: Side = w.maxX + gap + box.width <= room.maxX ? .right : w.minX - gap - box.width >= room.minX ? .left : .over
+        // Where the card itself goes; the cat and arrow stand above it.
+        var p: CGPoint
+        let beside = w.maxY - min(w.height * 0.3, 260) - box.height
+        switch side {
+        case .right: p = CGPoint(x: w.maxX + gap, y: beside)
+        case .left: p = CGPoint(x: w.minX - gap - box.width, y: beside)
+        case .over: p = CGPoint(x: w.maxX - box.width - 16, y: w.minY + 16) // under the list, right of the sidebar
+        }
+        p.x = min(max(p.x, room.minX), room.maxX - box.width)
+        p.y = min(max(p.y, room.minY), room.maxY - box.height - GuideCard.catSpace)
+        card.point(side)
+        panel.setFrameOrigin(CGPoint(x: p.x - card.box.frame.minX, y: p.y - card.box.frame.minY))
+        guard !panel.isVisible else { return }
+        panel.orderFrontRegardless()
+        if !announced { announced = true; say(card.spoken) }
+    }
+}
+
+private final class GuidePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override func constrainFrameRect(_ r: NSRect, to screen: NSScreen?) -> NSRect { r }
+}
+
+/// The dark card, with the cat standing on it and an arrow toward System Settings.
+@MainActor
+private final class GuideCard: NSView {
+    static let gutter: CGFloat = 52     // beside the card, for the arrow
+    static let catSpace: CGFloat = 74   // above it, for the cat
+    private static let below: CGFloat = 24 // for the shadow
+    private static let width: CGFloat = 304
+    private static let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
+    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Code Cat"
+
+    var onClose: () -> Void = {}
+    let box = NSView()
+    let spoken: String
+    private let cat = NSImageView()
+    private let arrow = NSImageView()
+    private let content = NSStackView()
+    private let numberOne: NSImageView
+    private var side: Guide.Side?
+
+    var stepOneDone = false {
+        didSet {
+            guard stepOneDone != oldValue else { return }
+            numberOne.image = Self.symbol(stepOneDone ? "checkmark.circle.fill" : "1.circle.fill", 20)
+            numberOne.setAccessibilityLabel(stepOneDone ? "Step 1, done" : "Step 1")
+        }
+    }
+
+    init(cat image: CGImage?, apps: [String]) {
+        let name = Self.appName, names = apps.joined(separator: " and ")
+        let one, two, drag: String
+        if Access.perApp {
+            one = "Click **+** under the list and pick **\(name)**."
+            two = "Click **Choose Apps**, add **\(names)**, and set \(apps.count > 1 ? "each" : "it") to **Always**."
+            drag = "Not in the **+** menu? Pick **Choose App…** and drag this icon into that window."
+        } else {
+            one = "Turn on the switch next to **\(name)**."
+            two = "Not in the list? Drag this icon into it."
+            drag = "Drag me into the list"
+        }
+        let title = "Let \(name) press Send for you"
+        spoken = [title, one, two, drag].joined(separator: ". ").replacingOccurrences(of: "**", with: "")
+        numberOne = Self.number(1)
+        super.init(frame: .zero)
+
+        box.wantsLayer = true
+        box.layer?.backgroundColor = NSColor(white: 0.19, alpha: 0.98).cgColor
+        box.layer?.cornerRadius = 20
+        box.layer?.borderWidth = 1
+        box.layer?.borderColor = NSColor(white: 1, alpha: 0.16).cgColor
+        box.shadow = Self.softShadow(12)
+
+        let heading = Self.text(title, size: 14, weight: .semibold)
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 12
+        content.translatesAutoresizingMaskIntoConstraints = false
+        content.setViews([heading, Self.row(numberOne, one), Self.row(Self.number(2), two), DragTile(text: Self.text(drag, size: 12))], in: .top)
+        content.setCustomSpacing(14, after: heading)
+        for v in content.views.dropFirst() { v.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true }
+
+        let close = IconButton("xmark", "Close", size: 11, target: self, action: #selector(tapClose))
+        close.contentTintColor = NSColor(white: 0.7, alpha: 1)
+        close.keyEquivalent = "\u{1b}"
+        close.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(content)
+        box.addSubview(close)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 16),
+            content.topAnchor.constraint(equalTo: box.topAnchor, constant: 16),
+            content.widthAnchor.constraint(equalToConstant: Self.width - 32),
+            heading.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -24),
+            close.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
+            close.topAnchor.constraint(equalTo: box.topAnchor, constant: 10),
+            close.widthAnchor.constraint(equalToConstant: 28),
+            close.heightAnchor.constraint(equalToConstant: 28),
+        ])
+        let height = ceil(content.fittingSize.height) + 32
+        box.frame = NSRect(x: Self.gutter, y: Self.below, width: Self.width, height: height)
+        frame = NSRect(x: 0, y: 0, width: Self.width + Self.gutter * 2, height: Self.below + height + Self.catSpace)
+
+        if let image { cat.image = NSImage(cgImage: image, size: NSSize(width: 72, height: 78)) }
+        cat.imageScaling = .scaleProportionallyUpOrDown
+        cat.setAccessibilityElement(false)
+        arrow.contentTintColor = Self.coral
+        arrow.wantsLayer = true
+        arrow.shadow = Self.softShadow(4)
+        arrow.setAccessibilityElement(false)
+        [box, cat, arrow].forEach(addSubview)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func tapClose() { onClose() }
+
+    /// Stands the cat at the end nearest the list, with the arrow in front of her.
+    func point(_ s: Guide.Side) {
+        guard s != side else { return }
+        side = s
+        let feet = box.frame.maxY - 6 // her paws rest on the card's edge
+        cat.frame = NSRect(x: s == .left ? box.frame.maxX - 82 : box.frame.minX + 10, y: feet, width: 72, height: 78)
+        let (name, x, by, along): (String, CGFloat, CGFloat, String) = switch s {
+        case .right: ("arrow.left", box.frame.minX - 40, -8, "transform.translation.x")
+        case .left: ("arrow.right", box.frame.maxX - 4, 8, "transform.translation.x")
+        case .over: ("arrow.up", box.frame.minX + 84, 8, "transform.translation.y")
+        }
+        arrow.image = Self.symbol(name, 32, .heavy)
+        arrow.frame = NSRect(x: x, y: feet + 14, width: 44, height: 44)
+        arrow.layer?.removeAllAnimations()
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let nudge = CABasicAnimation(keyPath: along)
+        nudge.fromValue = 0
+        nudge.toValue = by
+        nudge.duration = 0.6
+        nudge.autoreverses = true
+        nudge.repeatCount = .infinity
+        nudge.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        arrow.layer?.add(nudge, forKey: "nudge")
+    }
+
+    func showSuccess() {
+        let tick = NSImageView(image: Self.symbol("checkmark.circle.fill", 40))
+        tick.contentTintColor = Self.coral
+        tick.setAccessibilityElement(false)
+        let line = Self.text("\(Self.appName) can press Send and Voice now.", size: 13)
+        line.alignment = .center
+        let done = NSStackView(views: [tick, Self.text("All set!", size: 16, weight: .semibold), line])
+        done.orientation = .vertical
+        done.spacing = 8
+        done.translatesAutoresizingMaskIntoConstraints = false
+        content.isHidden = true
+        arrow.isHidden = true
+        box.addSubview(done)
+        NSLayoutConstraint.activate([done.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+                                     done.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
+    }
+
+    // MARK: Pieces
+
+    private static func softShadow(_ blur: CGFloat) -> NSShadow {
+        let s = NSShadow()
+        s.shadowColor = NSColor(white: 0, alpha: 0.4)
+        s.shadowBlurRadius = blur
+        s.shadowOffset = NSSize(width: 0, height: -blur / 3)
+        return s
+    }
+
+    private static func symbol(_ name: String, _ size: CGFloat, _ weight: NSFont.Weight = .medium) -> NSImage {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: size, weight: weight)) ?? NSImage()
+    }
+
+    private static func number(_ n: Int) -> NSImageView {
+        let v = NSImageView(image: symbol("\(n).circle.fill", 20))
+        v.contentTintColor = coral
+        v.setAccessibilityLabel("Step \(n)")
+        v.setContentHuggingPriority(.required, for: .horizontal)
+        v.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return v
+    }
+
+    /// Wrapping text; **double stars** make it bold.
+    private static func text(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular) -> NSTextField {
+        let out = NSMutableAttributedString()
+        for (i, part) in s.components(separatedBy: "**").enumerated() {
+            out.append(NSAttributedString(string: part, attributes: [
+                .font: NSFont.systemFont(ofSize: size, weight: i % 2 == 1 ? .bold : weight),
+                .foregroundColor: NSColor(white: i % 2 == 1 || weight != .regular ? 1 : 0.88, alpha: 1)]))
+        }
+        let f = NSTextField(wrappingLabelWithString: "")
+        f.attributedStringValue = out
+        f.isSelectable = false
+        f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        f.preferredMaxLayoutWidth = width - 32 - (size == 14 ? 24 : size == 12 ? 84 : 32)
+        return f
+    }
+
+    private static func row(_ number: NSImageView, _ s: String) -> NSStackView {
+        let r = NSStackView(views: [number, text(s, size: 13)])
+        r.alignment = .top
+        r.spacing = 8
+        return r
+    }
+}
+
+/// The app's icon, draggable as the app itself, the same as dragging it from Finder.
+@MainActor
+private final class DragTile: NSView, NSDraggingSource {
+    private let icon = NSImageView()
+
+    init(text: NSTextField) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
+        layer?.cornerRadius = 12
+        icon.image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.setAccessibilityLabel("\(GuideCard.appName) icon, to drag into System Settings")
+        toolTip = "Drag \(GuideCard.appName) into System Settings"
+        for v in [icon, text] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 52),
+            icon.heightAnchor.constraint(equalToConstant: 52),
+            text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
+            text.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            text.centerYAnchor.constraint(equalTo: centerYAnchor),
+            text.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 10),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: 68),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    // The whole tile is the handle, not just the picture.
+    override func hitTest(_ p: NSPoint) -> NSView? { super.hitTest(p) == nil ? nil : self }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func mouseDown(with e: NSEvent) {} // taken here so the drag comes here too
+
+    override func mouseDragged(with e: NSEvent) {
+        let item = NSDraggingItem(pasteboardWriter: Bundle.main.bundleURL as NSURL)
+        item.setDraggingFrame(icon.frame, contents: icon.image)
+        beginDraggingSession(with: [item], event: e, source: self)
+    }
+
+    func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor c: NSDraggingContext) -> NSDragOperation {
+        c == .outsideApplication ? [.copy, .link, .generic] : []
+    }
+}

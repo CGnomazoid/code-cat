@@ -1,0 +1,9 @@
+{
+  "name": "code-cat",
+  "version": "1.0.0",
+  "description": "Your desktop cat jumps when Claude Code finishes, and asks for you when it needs an answer",
+  "author": {
+    "name": "CGnomazoid"
+  },
+  "license": "MIT"
+}

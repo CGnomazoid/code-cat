@@ -1,0 +1,14 @@
+{
+  "name": "code-cat",
+  "description": "Lets Code Cat, a Mac desktop pet, react to Claude Code",
+  "owner": {
+    "name": "CGnomazoid"
+  },
+  "plugins": [
+    {
+      "name": "code-cat",
+      "source": "./claude-code-plugin",
+      "description": "Your desktop cat jumps when Claude Code finishes, and asks for you when it needs an answer"
+    }
+  ]
+}

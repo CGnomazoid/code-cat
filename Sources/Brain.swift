@@ -1,0 +1,241 @@
+import AppKit
+import FoundationModels
+import Security
+
+/// Who she talks to. Some open their own app; the rest answer in her speech bubble.
+enum Brain: String, CaseIterable, Identifiable {
+    case claude, apple, ollama, siri, chatGPT, server
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .claude: "Claude"
+        case .apple: "Apple Intelligence"
+        case .ollama: "Ollama"
+        case .siri: "Siri"
+        case .chatGPT: "ChatGPT"
+        case .server: "Another server"
+        }
+    }
+
+    var about: String {
+        switch self {
+        case .claude: "Opens a new chat in the Claude app."
+        case .apple: "Answers in a speech bubble with the model built into your Mac. Private, free and works offline. Best for quick questions."
+        case .ollama: "Answers in a speech bubble with a model running on your Mac. Private, free and works offline."
+        case .siri: "Opens the Siri app and types your message there. Needs Accessibility."
+        case .chatGPT: "Opens a new chat in the ChatGPT app."
+        case .server: "Answers in a speech bubble from any OpenAI-compatible service, such as LM Studio or OpenRouter."
+        }
+    }
+
+    var app: DesktopApp? {
+        switch self {
+        case .claude: .claude
+        case .siri: .siri
+        case .chatGPT: .chatGPT
+        default: nil
+        }
+    }
+
+    var hasVoice: Bool { app != nil }
+    /// Models people set up themselves often have their own personality, so she stays out of the way there.
+    var actsLikeCatByDefault: Bool { self != .ollama }
+
+    static func current(_ store: UserDefaults) -> Brain { store.string(forKey: "brain").flatMap(Brain.init) ?? .claude }
+}
+
+/// A conversation that happens in her bubble, kept only while the bubble is open.
+@MainActor
+final class Chat {
+    private var history: [[String: String]] = []
+    private var apple: LanguageModelSession?
+    private var task: Task<Void, Never>?
+    private let store: UserDefaults
+    private(set) var brain: Brain
+
+    init(brain: Brain, store: UserDefaults) { self.brain = brain; self.store = store }
+
+    func cancel() { task?.cancel(); task = nil }
+
+    /// `onText` gets the whole answer so far each time it grows.
+    func ask(_ text: String, as petName: String, onText: @escaping (String) -> Void, onEnd: @escaping (Error?) -> Void) {
+        cancel()
+        let key = "actLikeCat-\(brain.rawValue)"
+        let inCharacter = store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault
+        let system = inCharacter ? "You are \(petName), a small, warm, clever cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed." : nil
+        task = Task {
+            do {
+                let answer = brain == .apple ? try await askApple(text, system, onText) : try await askServer(text, system, onText)
+                guard !Task.isCancelled else { return }
+                guard !answer.isEmpty else { throw PetProblem(errorDescription: "The model didn't say anything back.") }
+                history += [["role": "user", "content": text], ["role": "assistant", "content": answer]]
+                history = Array(history.suffix(40))
+                onEnd(nil)
+            } catch { if !Task.isCancelled { onEnd(error) } }
+        }
+    }
+
+    private func askApple(_ text: String, _ system: String?, _ onText: (String) -> Void) async throws -> String {
+        switch SystemLanguageModel.default.availability {
+        case .available: break
+        case .unavailable(.appleIntelligenceNotEnabled): throw PetProblem(errorDescription: "Turn on Apple Intelligence in System Settings first.")
+        case .unavailable(.modelNotReady): throw PetProblem(errorDescription: "Your Mac is still downloading its model. Try again in a bit.")
+        case .unavailable: throw PetProblem(errorDescription: "This Mac doesn't have Apple's built-in model.")
+        }
+        let session = apple ?? LanguageModelSession(instructions: system ?? "Answer helpfully and briefly in plain text.")
+        apple = session
+        var all = ""
+        for try await part in session.streamResponse(to: text) { all = part.content; onText(all) }
+        return all
+    }
+
+    private func askServer(_ text: String, _ system: String?, _ onText: (String) -> Void) async throws -> String {
+        var messages = history + [["role": "user", "content": text]]
+        if let system { messages.insert(["role": "system", "content": system], at: 0) }
+        var body: [String: Any] = ["messages": messages, "stream": true]
+        var request: URLRequest
+        if brain == .ollama {
+            try await Ollama.wake()
+            let models = try await Ollama.models()
+            guard let model = store.string(forKey: "ollamaModel").flatMap({ models.contains($0) ? $0 : nil }) ?? models.first else {
+                throw PetProblem(errorDescription: "Ollama has no chat models yet. Get one in the Ollama app.")
+            }
+            request = URLRequest(url: Ollama.base.appending(path: "api/chat"))
+            body["model"] = model
+            body["think"] = false // straight to the answer
+        } else {
+            request = URLRequest(url: try Server.url(store.string(forKey: "serverURL") ?? "", "chat/completions"))
+            guard let model = store.string(forKey: "serverModel"), !model.isEmpty else { throw PetProblem(errorDescription: "Choose a model in Settings first.") }
+            body["model"] = model
+            if let key = Keychain.read(), !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        }
+        request.httpMethod = "POST"
+        request.timeoutInterval = 180 // big local models take a while to load
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (lines, response) = try await Server.session.bytes(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            var said = ""
+            for try await l in lines.lines { said += l; if said.count > 2000 { break } }
+            throw PetProblem(errorDescription: Server.complaint(said) ?? "The server said no (\((response as? HTTPURLResponse)?.statusCode ?? 0)).")
+        }
+        var raw = ""
+        for try await line in lines.lines {
+            try Task.checkCancellation()
+            let json = line.hasPrefix("data:") ? line.dropFirst(5).trimmingCharacters(in: .whitespaces) : line
+            if json == "[DONE]" { break }
+            guard let d = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { continue }
+            if let problem = Server.complaint(json) { throw PetProblem(errorDescription: problem) }
+            let choice = (d["choices"] as? [[String: Any]])?.first
+            let piece = (choice?["delta"] as? [String: Any])?["content"] as? String ?? (d["message"] as? [String: Any])?["content"] as? String ?? ""
+            guard !piece.isEmpty else { continue }
+            raw += piece
+            let shown = Self.withoutThinking(raw)
+            if !shown.isEmpty { onText(shown) }
+        }
+        return Self.withoutThinking(raw)
+    }
+
+    /// Some models write their reasoning first, between think tags.
+    nonisolated static func withoutThinking(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("<think>") else { return "<think>".hasPrefix(t) ? "" : t }
+        guard let end = t.range(of: "</think>") else { return "" }
+        return t[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+enum Ollama {
+    static let base = URL(string: "http://localhost:11434")!
+
+    /// Chat models already on this Mac.
+    static func models() async throws -> [String] {
+        struct Tags: Decodable { struct M: Decodable { let name: String; let capabilities: [String]? }; let models: [M] }
+        let (d, _) = try await Server.session.data(from: base.appending(path: "api/tags"))
+        return try JSONDecoder().decode(Tags.self, from: d).models
+            .filter { $0.capabilities?.contains("completion") ?? !$0.name.contains("embed") }.map(\.name)
+    }
+
+    static func isAwake() async -> Bool {
+        var r = URLRequest(url: base.appending(path: "api/version")); r.timeoutInterval = 2
+        return ((try? await Server.session.data(for: r))?.1 as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    /// Opens the Ollama app quietly if it isn't running.
+    @MainActor static func wake() async throws {
+        if await isAwake() { return }
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.electron.ollama") else {
+            throw PetProblem(errorDescription: "Ollama isn't installed. Get it from ollama.com.")
+        }
+        let quiet = NSWorkspace.OpenConfiguration()
+        quiet.activates = false
+        quiet.hides = true
+        _ = try await NSWorkspace.shared.openApplication(at: app, configuration: quiet)
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(500))
+            if await isAwake() { return }
+        }
+        throw PetProblem(errorDescription: "Ollama is taking too long to start. Try again in a moment.")
+    }
+}
+
+enum Server {
+    /// Keeps no cookies or cache.
+    static let session = URLSession(configuration: .ephemeral)
+
+    static func url(_ typed: String, _ path: String) throws -> URL {
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = URL(string: t), let host = u.host(), ["http", "https"].contains(u.scheme) else {
+            throw PetProblem(errorDescription: "Add the server's address in Settings, such as http://localhost:1234/v1")
+        }
+        guard u.scheme == "https" || isLocal(host) else {
+            throw PetProblem(errorDescription: "Use an https address, so your messages and key can't be read on the way.")
+        }
+        return u.appending(path: path)
+    }
+
+    static func isLocal(_ h: String) -> Bool {
+        if h == "localhost" || h == "::1" || h.hasSuffix(".local") { return true }
+        let n = h.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard n.count == 4, h.split(separator: ".").count == 4 else { return false }
+        return n[0] == 127 || n[0] == 10 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && (16...31).contains(n[1]))
+    }
+
+    static func models(_ address: String) async throws -> [String] {
+        struct List: Decodable { struct M: Decodable { let id: String }; let data: [M] }
+        var r = URLRequest(url: try url(address, "models"))
+        r.timeoutInterval = 10
+        if let key = Keychain.read(), !key.isEmpty { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        let (d, response) = try await session.data(for: r)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw PetProblem(errorDescription: complaint(String(decoding: d.prefix(2000), as: UTF8.self)) ?? "The server didn't list its models.")
+        }
+        return try JSONDecoder().decode(List.self, from: d).data.map(\.id).sorted()
+    }
+
+    /// Pulls the message out of {"error": "..."} or {"error": {"message": "..."}}.
+    static func complaint(_ json: String) -> String? {
+        guard let d = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any], let e = d["error"], !(e is NSNull) else { return nil }
+        return e as? String ?? (e as? [String: Any])?["message"] as? String ?? "The server reported a problem."
+    }
+}
+
+/// The server key lives in the Keychain, never in settings files.
+enum Keychain {
+    private static let item: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "Code Cat", kSecAttrAccount: "server-key"]
+
+    static func read() -> String? {
+        var out: CFTypeRef?
+        let q = item.merging([kSecReturnData: true]) { $1 }
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    static func save(_ key: String) {
+        SecItemDelete(item as CFDictionary)
+        guard !key.isEmpty else { return }
+        SecItemAdd(item.merging([kSecValueData: Data(key.utf8)]) { $1 } as CFDictionary, nil)
+    }
+}
