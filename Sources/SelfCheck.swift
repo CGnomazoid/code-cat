@@ -78,6 +78,7 @@ extension Pet {
         }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         secondsAway = { 0 }
+        onCall = { false }
         calm = { false }
         strokes = Petting(); bare(.handle)
         let area = screenArea, start = fit(CGPoint(x: area.maxX - 200, y: area.minY + 80), in: area)
@@ -164,6 +165,17 @@ extension Pet {
         menuBar.menuNeedsUpdate(items)
         store.set(false, forKey: "menuBar"); updateMenuBar()
         expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call Astra Here" && items.items.last?.title == "Quit Code Cat" && menu().items.first?.title == "Talk To")
+        store.set(true, forKey: "calls")
+        sit(); onCall = { true }; nextCallCheck = 0
+        _ = wait(0.1, mouse: spot)
+        let rang = !phone.isHidden && anim == .jump
+        _ = wait(3, mouse: spot); shot("phone")
+        onCall = { false }
+        _ = wait(3, mouse: spot)
+        expect("a phone comes up during a call, then goes", rang && phone.isHidden)
+        expect("only calls count", Calls.isCall("com.apple.FaceTime") && Calls.isCall("com.google.Chrome.helper") && Calls.isCall("com.microsoft.teams2")
+            && !Calls.isCall("local.codecat") && !Calls.isCall("com.apple.VoiceMemos") && !Calls.isCall("com.google.ChromeRemoteDesktop"))
+        print("using the microphone now:", Calls.listeners())
         noticeBanner(in: NSScreen.screens[0].frame, now)
         _ = wait(1, mouse: spot)
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })

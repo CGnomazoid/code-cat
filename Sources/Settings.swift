@@ -37,6 +37,7 @@ private struct GeneralSettings: View {
     @AppStorage("purr") private var purr = true
     @AppStorage("notice") private var notice = true
     @AppStorage("summon") private var summon = true
+    @AppStorage("calls") private var calls = true
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = true
     @State private var login = SMAppService.mainApp.status == .enabled
@@ -59,6 +60,7 @@ private struct GeneralSettings: View {
             Section("Behavior") {
                 Toggle("Purr when petted", isOn: $purr)
                 Toggle("Look at notifications when they arrive", isOn: $notice)
+                Toggle("Show a phone when I'm on a call", isOn: $calls)
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
             }
             Section {
@@ -71,7 +73,7 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, summon, follow, purr, menuBar]) { actions.toggled() }
+        .onChange(of: [notice, calls, summon, follow, purr, menuBar]) { actions.toggled() }
         .task(id: brain) { while !Task.isCancelled { trusted = (brain.app ?? .claude).canPress; try? await Task.sleep(for: .seconds(1)) } }
     }
 }

@@ -89,6 +89,9 @@ final class Pet: NSObject, NSWindowDelegate {
     var dozing = false
     var scene: Scene?                // licking, yawning, sleeping
     struct Scene { let name: String; let strip: Sprites.Strip; let loopFrom: Int?; var at = 0 }
+    let phone = CALayer()            // beside her while you're on a call
+    var nextCallCheck = 0.0
+    var onCall: () -> Bool = Calls.isOnCall
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
     var waiting: [String: (since: Double, inApp: Bool, tab: String?)] = [:]  // Claude Code sessions that need an answer
@@ -138,7 +141,7 @@ final class Pet: NSObject, NSWindowDelegate {
         sprite.shadowOpacity = 0.35
         cat.layer?.addSublayer(sprite)
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "summon": true, "menuBar": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true])
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -496,6 +499,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let petted = updatePetting(mouse, t)
         purr.set(petted && store.bool(forKey: "purr") && testClock == nil)
         updateReactions(t)
+        updateCall(t)
         if petted { lastTick = t; return }
         updateRunning(t)
 
@@ -715,7 +719,7 @@ final class Pet: NSObject, NSWindowDelegate {
         settings.show(store: store, actions: SettingsActions(
             brainChanged: { [weak self] in self?.brainChanged() },
             resize: { [weak self] in self?.resize(to: $0) },
-            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0 },
+            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0 },
             usePet: { [weak self] in self?.usePet($0) },
             addPet: { [weak self] in self?.addPet() },
             makePet: { [weak self] in self?.openWelcome() },
