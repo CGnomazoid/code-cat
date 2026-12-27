@@ -1,11 +1,19 @@
 # Every push to main builds Code Cat.dmg and publishes it as the next version (1.0.1, 1.0.2, ...).
 # For a bigger step, such as 1.1, publish that release by hand and this carries on from it.
 # To push without a release, put [skip ci] in the commit message.
+# Pushes that only change the website, docs, notes or tools don't make a release; the Website workflow publishes those.
+# A push that changes anything else (Sources, Resources, pets, build scripts...) still does, even if it touches docs too.
 name: Release
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "tools/**"
+      - "LICENSE"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
