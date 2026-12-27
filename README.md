@@ -2,7 +2,7 @@
 
 A pet that lives on your Mac, purrs when you stroke it, and knows Claude.
 
-**[Download for Mac](https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg)** · [Website](https://cgnomazoid.github.io/code-cat/)
+**[Download for Mac](https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg)** · [Website](https://cgnomazoid.github.io/code-cat/) · [Buy her treats](https://buymeacoffee.com/code_cat)
 
 ![A photo of a real tabby kitten, an arrow, and the animated desktop pet based on her, looking around and being petted](docs/cat-to-pet.gif)
 
@@ -290,6 +290,12 @@ I don't have a server and I don't collect anything.
 - She also looks over when you open Notification Center yourself. She can't tell the difference.
 - Dictation only works in languages Apple supports.
 - Apple Intelligence can only look at screenshots on macOS 27 or later. With Ollama or your own server, you need a model that can look at pictures.
+
+## Support
+
+Code Cat is free and always will be. If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee.com/code_cat) (it's a Buy Me a Coffee page).
+
+Tips go toward an Apple Developer account first. That gets rid of the security warning the first time you open her, makes updates smoother, and could put her on the App Store. Someday they might help pay for an iPhone app, so you can bring her along and do more with her than a widget can.
 
 ## License
 

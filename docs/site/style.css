@@ -46,39 +46,132 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
 .pitch { font-size: 1.25rem; color: var(--muted); max-width: 30rem; margin: 0 auto 1.8rem; }
 .meta { color: var(--muted); font-size: .92rem; margin: .5rem 0 0; }
 
-/* Aster, drawn from the app's own sprite sheet: she sits and blinks, and waves when you hover. */
+/* The demo stage. Aster is drawn from aster.webp, 8 columns x 15 rows of the app's own frames; demo.js picks the frame. */
+.stage {
+  position: relative;
+  max-width: 44rem;
+  margin: 2.4rem auto 0;
+  padding-top: 6.5rem;
+  border-bottom: 2px solid var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.actor { position: relative; width: var(--w); margin: 0 auto; --w: 176px; }
+@media (max-width: 520px) { .actor { --w: 140px; } }
 .pet {
-  --w: 176px;
-  --h: calc(var(--w) * 208 / 192);
   width: var(--w);
-  height: var(--h);
-  margin: 0 auto;
-  background: url(aster-idle.png) 0 0 / calc(var(--w) * 7) var(--h) no-repeat;
-  animation: blink 4.5s infinite step-end;
+  height: calc(var(--w) * 208 / 192);
+  background: url(aster.webp) 0 0 / calc(var(--w) * 8) calc(var(--w) * 208 / 192 * 15) no-repeat;
+  cursor: grab;
+  touch-action: none;
 }
-.pet:hover {
-  background-image: url(aster-wave.png);
-  background-size: calc(var(--w) * 4) var(--h);
-  animation: wave .9s infinite step-end;
+.pet:active { cursor: grabbing; }
+.pet:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.hint { color: var(--muted); font-size: .9rem; margin: .5rem 0 .6rem; }
+
+.bubble {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: min(17rem, 80vw);
+  margin: 0;
+  padding: .6rem .85rem;
+  background: var(--card);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  font-size: .95rem;
+  line-height: 1.35;
+  box-shadow: 0 4px 14px rgba(58, 42, 31, .12);
+  animation: pop .25s ease-out;
 }
-@keyframes blink {
-  0%   { background-position-x: 0; }
-  78%  { background-position-x: calc(var(--w) * -1); }
-  81%  { background-position-x: calc(var(--w) * -2); }
-  84%  { background-position-x: calc(var(--w) * -3); }
-  87%  { background-position-x: calc(var(--w) * -4); }
-  90%  { background-position-x: calc(var(--w) * -5); }
-  93%  { background-position-x: calc(var(--w) * -6); }
-  96%  { background-position-x: 0; }
+.bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%; top: 100%;
+  width: 12px; height: 12px;
+  margin: -6px 0 0 -6px;
+  background: var(--card);
+  border: solid var(--ink);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
 }
-@keyframes wave {
-  0%   { background-position-x: 0; }
-  25%  { background-position-x: calc(var(--w) * -1); }
-  50%  { background-position-x: calc(var(--w) * -2); }
-  75%  { background-position-x: calc(var(--w) * -3); }
+.phone {
+  position: absolute;
+  right: calc(var(--w) * -0.42);
+  bottom: 0;
+  width: calc(var(--w) * 0.5);
+  aspect-ratio: 256 / 211;
+  background: url(phone.webp) 0 0 / 400% 100% no-repeat;
+  animation: pop .25s ease-out;
 }
+.bar {
+  position: absolute;
+  left: 50%; top: 100%;
+  translate: -50% 8px;
+  width: max-content;
+  margin: 0;
+  padding: .2rem .7rem;
+  border-radius: 999px;
+  font-size: .8rem;
+  font-weight: 600;
+  color: #fff;
+  z-index: 1;
+  animation: pop .2s ease-out;
+}
+.bar.good { background: #3f9a5a; }
+.bar.bad { background: #7b6a5e; }
+.bar.needs { background: #e8735a; animation: pop .2s ease-out, throb 1s ease-in-out infinite; }
+.puff {
+  position: absolute;
+  top: 18%;
+  pointer-events: none;
+  font-weight: 700;
+  color: var(--accent);
+  animation: rise 1.6s ease-out forwards;
+}
+.puff.purr { font-size: .85rem; font-style: italic; }
+.puff.note { font-size: 1.3rem; color: var(--accent-dark); }
+.puff.zzz { font-size: 1.1rem; color: var(--muted); top: 45%; }
+.yarn {
+  position: absolute;
+  left: calc(50% - 15px);
+  bottom: 0;
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+}
+@keyframes pop { from { scale: .6; opacity: 0; } }
+@keyframes rise { from { translate: 0 0; opacity: 1; } to { translate: 12px -70px; opacity: 0; } }
+@keyframes throb { 50% { filter: brightness(1.15); scale: 1.06; } }
+
+.tricks { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; max-width: 46rem; margin: 1rem auto .4rem; }
+.tricks button {
+  font: inherit;
+  font-size: .92rem;
+  min-height: 44px;
+  padding: .45rem 1rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.tricks button:hover { border-color: var(--accent); }
+.tricks button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.tricks button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tricks button.quiet { background: transparent; color: var(--muted); }
+.tricks svg { width: 1.1rem; height: 1.1rem; }
+.small { font-size: .82rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
-  .pet, .pet:hover { animation: none; background-position-x: 0; }
+  .puff { animation: none; opacity: .9; }
+  .bubble, .phone, .bar { animation: none; }
 }
 
 .download {
@@ -145,3 +238,83 @@ footer {
   padding: 2.5rem 1.25rem 3.5rem;
 }
 footer p { margin: .3rem 0; }
+
+/* Meet the pets, filled by pets.js */
+.pets { list-style: none; padding: 0; margin: 1.2rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1rem; }
+.pets li { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 1rem; text-align: center; }
+.pets li:focus-visible { outline: 3px solid var(--accent); }
+.pets .mini { width: 120px; height: 130px; margin: 0 auto .4rem; background-repeat: no-repeat; background-position: 0 0; }
+.pets img { width: 120px; margin: 0 auto .4rem; }
+.pets h3 { margin: 0; }
+.pets .kind { color: var(--accent-dark); font-size: .85rem; margin: .1rem 0 .3rem; }
+.pets p { margin: 0; color: var(--muted); font-size: .9rem; }
+
+/* Support: Aster scratches out "coffee" and puts up "cat treats". treats.js moves her; these draw the rest. */
+.support { text-align: center; }
+.support > p { max-width: 34rem; margin: 0 auto .6rem; }
+.treats-wrap { display: inline-flex; align-items: flex-end; gap: 0; margin-top: 2.6rem; }
+.mini-aster {
+  width: 96px;
+  height: 104px;
+  margin-right: -14px;
+  background: url(aster.webp) 0 0 / 768px 1560px no-repeat;
+  position: relative;
+  z-index: 1;
+}
+.treats {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .85rem 1.5rem .85rem 1.6rem;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: #ffdd00;
+  color: #1d1a14;
+  font-weight: 700;
+  font-size: 1.1rem;
+  text-decoration: none;
+  box-shadow: 0 5px 0 #d9b800, 0 8px 18px rgba(0, 0, 0, .14);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.treats:hover { transform: translateY(-2px); box-shadow: 0 7px 0 #d9b800, 0 12px 22px rgba(0, 0, 0, .16); }
+.treats:active { transform: translateY(3px); box-shadow: 0 2px 0 #d9b800; }
+.treats:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+.treats .cup { width: 1.4rem; height: 1.4rem; }
+.was { position: relative; display: inline-block; }
+.scribble, .claws { position: absolute; pointer-events: none; overflow: visible; }
+.scribble { left: -6%; top: 14%; width: 112%; height: 72%; }
+.scribble path { fill: none; stroke: #c4362b; stroke-width: 3.2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.claws { right: -12px; top: -14px; width: 22px; height: 22px; opacity: 0; }
+.claws path { fill: none; stroke: #8a5a3c; stroke-width: 2.4; stroke-linecap: round; }
+.now {
+  position: absolute;
+  right: -1.6rem;
+  top: -2.4rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .25rem .7rem;
+  background: #fffaf0;
+  color: #c4362b;
+  border: 2px solid #1d1a14;
+  border-radius: 8px;
+  font-family: "Marker Felt", "Chalkboard SE", "Comic Sans MS", "Segoe Print", cursive;
+  font-size: 1.05rem;
+  rotate: 6deg;
+  box-shadow: 2px 3px 0 rgba(0, 0, 0, .18);
+  opacity: 0;
+  scale: .3;
+  transform-origin: 20% 100%;
+}
+.now svg { width: 1.3rem; height: 1rem; }
+.treats-wrap.play .scribble path { animation: scratch .62s .78s ease-in-out forwards; }
+.treats-wrap.play .claws { animation: claw .3s 1.25s ease-out forwards; }
+.treats-wrap.play .now { animation: sign .45s 1.7s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+.treats-wrap.done .scribble path { stroke-dashoffset: 0; }
+.treats-wrap.done .claws { opacity: 1; }
+.treats-wrap.done .now { opacity: 1; scale: 1; }
+@keyframes scratch { to { stroke-dashoffset: 0; } }
+@keyframes claw { from { opacity: 0; scale: .4; } to { opacity: 1; scale: 1; } }
+@keyframes sign { from { opacity: 0; scale: .3; rotate: -20deg; } to { opacity: 1; scale: 1; rotate: 6deg; } }
+@media (max-width: 420px) { .treats { font-size: 1rem; padding-inline: 1.1rem; } .mini-aster { width: 80px; height: 87px; background-size: 640px 1300px; } }

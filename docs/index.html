@@ -16,7 +16,6 @@
 <body>
 
 <header class="hero">
-  <div class="pet" role="img" aria-label="Aster, the kitten that comes with Code Cat, sitting and blinking"></div>
   <h1>Code Cat</h1>
   <p class="pitch">A pet that lives on your Mac, purrs when you stroke it, and knows Claude.</p>
   <a class="download" href="https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg" download>
@@ -24,7 +23,35 @@
     Download for Mac
   </a>
   <p class="meta">Free &middot; Apple silicon (M1 or later) &middot; macOS 26 or later</p>
-  <p class="meta"><a href="https://github.com/CGnomazoid/code-cat">Source code on GitHub</a> &middot; <a href="#first-open">Opening it the first time</a></p>
+  <p class="meta"><a href="https://github.com/CGnomazoid/code-cat">Source code on GitHub</a> &middot; <a href="#first-open">Opening it the first time</a> &middot; <a href="#treats">Buy her treats</a></p>
+
+  <div class="stage" id="stage">
+    <div class="actor" id="actor">
+      <p class="bubble" id="bubble" hidden></p>
+      <div class="pet" id="pet" role="button" tabindex="0" aria-label="Aster. Click or rub her to pet her."></div>
+      <div class="phone" id="phone" hidden></div>
+      <p class="bar" id="bar" hidden></p>
+    </div>
+    <svg class="yarn" id="yarn" viewBox="0 0 40 40" aria-hidden="true" hidden>
+      <circle cx="20" cy="20" r="17" fill="#ee685c"/>
+      <path d="M6 14c9 3 19 3 28-2M4 22c11 4 22 3 32-4M9 31c8 1 16-1 24-8M14 5c-2 9 0 21 7 31M24 4c-3 8-2 20 4 30" fill="none" stroke="#c9483d" stroke-width="2" stroke-linecap="round"/>
+      <path d="M33 32c4 3 6 5 4 7" fill="none" stroke="#ee685c" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <p class="hint">Click her, or rub her head, cheeks, chin or back.</p>
+  </div>
+  <div class="tricks" role="group" aria-label="Things to try with Aster">
+    <button type="button" id="music" aria-pressed="false">Play music</button>
+    <button type="button" data-act="yarn">Throw yarn</button>
+    <button type="button" data-act="think">Any thoughts?</button>
+    <button type="button" data-act="call">Take a call</button>
+    <button type="button" data-act="done">Claude Code finished</button>
+    <button type="button" data-act="needs">Claude Code needs you</button>
+    <button type="button" data-act="failed">Claude Code failed</button>
+    <button type="button" data-act="nap">Nap time</button>
+    <button type="button" id="sound" class="quiet" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12 .5a4 4 0 0 1 0 5M18.5 7a7.5 7.5 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Sound off</span></button>
+  </div>
+  <p class="sr" aria-live="polite" id="said"></p>
+  <p class="meta small">Everything here is pretend. The app does it for real on your desktop.</p>
 </header>
 
 <main>
@@ -55,6 +82,12 @@
   </div>
 </section>
 
+<section id="pets" hidden>
+  <h2>Meet the pets</h2>
+  <p>Aster isn't the only one. Pick any of these when you start, or make your own from a photo.</p>
+  <ul class="pets" id="pet-list"></ul>
+</section>
+
 <section>
   <h2>Install</h2>
   <ol class="steps">
@@ -83,12 +116,31 @@
   <p>There's no account and no server. Your messages go only to the assistant you pick. Screenshots are taken only when you click the button. Once a day she asks GitHub whether there's a newer version, and you can turn that off.</p>
 </section>
 
+<section class="support">
+  <h2>Keep her in treats</h2>
+  <p>Code Cat is free and always will be. If she's made your desk a little nicer, you can chip in.</p>
+  <p>Tips go toward an Apple Developer account first. That gets rid of the scary warning the first time you open her, makes updates smoother, and could put her on the App Store. Someday they might help pay for an iPhone app, so you can bring her along and do more with her than a widget can.</p>
+  <div class="treats-wrap" id="treats">
+    <div class="mini-aster" id="mini-aster" aria-hidden="true"></div>
+    <a class="treats" href="https://buymeacoffee.com/code_cat" aria-label="Buy me cat treats on Buy Me a Coffee">
+      <svg class="cup" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6V8zm13 1h1.5a2.5 2.5 0 0 1 0 5H17M8 2.5c-.6 1 .6 1.8 0 3M12 2.5c-.6 1 .6 1.8 0 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Buy me a</span>
+      <span class="was">coffee<svg class="scribble" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 19C16 12 30 22 44 14S70 9 84 16 96 12 98 10M4 9c18 9 40 3 58 10s28-2 34 4"/></svg><svg class="claws" viewBox="0 0 30 30" aria-hidden="true"><path d="M6 4l7 21M13 3l7 21M20 3l6 18"/></svg></span>
+      <span class="now"><svg viewBox="0 0 32 20" aria-hidden="true"><path d="M3 10c5-7 14-8 20 0-6 8-15 7-20 0zm20 0 7-6v12z" fill="currentColor"/><circle cx="9" cy="8.5" r="1.4" fill="#fff"/></svg>cat treats</span>
+    </a>
+  </div>
+</section>
+
 </main>
 
 <footer>
   <p>Code Cat is free and open source. It's an unofficial fan project, not affiliated with Anthropic, OpenAI or Apple.</p>
   <p>Code under the <a href="https://github.com/CGnomazoid/code-cat/blob/main/LICENSE">MIT license</a>. Aster's art under <a href="https://github.com/CGnomazoid/code-cat/blob/main/ART-LICENSE.md">CC BY-NC 4.0</a>.</p>
 </footer>
+
+<script src="site/demo.js"></script>
+<script src="site/pets.js"></script>
+<script src="site/treats.js"></script>
 
 </body>
 </html>
