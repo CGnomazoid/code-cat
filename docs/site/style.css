@@ -1,0 +1,147 @@
+:root {
+  --bg: #fbf3ea;
+  --card: #fffaf4;
+  --peach: #f7e6d2;
+  --ink: #3a2a1f;
+  --muted: #7a6452;
+  --accent: #d9774b;
+  --accent-dark: #b85d34;
+  --line: #ecdccb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1915;
+    --card: #2a221c;
+    --peach: #33281f;
+    --ink: #f4e9dd;
+    --muted: #bba48f;
+    --accent: #e48a5e;
+    --accent-dark: #f0a07a;
+    --line: #3d3128;
+  }
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent-dark); text-underline-offset: 2px; }
+img { max-width: 100%; height: auto; display: block; }
+h1, h2, h3 { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "SF Pro Display", "Helvetica Neue", Arial, sans-serif; line-height: 1.2; }
+h2 { font-size: 1.6rem; margin: 0 0 .8rem; }
+h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
+
+/* Hero */
+.hero {
+  text-align: center;
+  padding: 4rem 1.25rem 3.5rem;
+  background: radial-gradient(ellipse at top, var(--peach), var(--bg) 70%);
+}
+.hero h1 { font-size: clamp(2.6rem, 7vw, 3.8rem); margin: .4rem 0 .3rem; letter-spacing: -.02em; }
+.pitch { font-size: 1.25rem; color: var(--muted); max-width: 30rem; margin: 0 auto 1.8rem; }
+.meta { color: var(--muted); font-size: .92rem; margin: .5rem 0 0; }
+
+/* Aster, drawn from the app's own sprite sheet: she sits and blinks, and waves when you hover. */
+.pet {
+  --w: 176px;
+  --h: calc(var(--w) * 208 / 192);
+  width: var(--w);
+  height: var(--h);
+  margin: 0 auto;
+  background: url(aster-idle.png) 0 0 / calc(var(--w) * 7) var(--h) no-repeat;
+  animation: blink 4.5s infinite step-end;
+}
+.pet:hover {
+  background-image: url(aster-wave.png);
+  background-size: calc(var(--w) * 4) var(--h);
+  animation: wave .9s infinite step-end;
+}
+@keyframes blink {
+  0%   { background-position-x: 0; }
+  78%  { background-position-x: calc(var(--w) * -1); }
+  81%  { background-position-x: calc(var(--w) * -2); }
+  84%  { background-position-x: calc(var(--w) * -3); }
+  87%  { background-position-x: calc(var(--w) * -4); }
+  90%  { background-position-x: calc(var(--w) * -5); }
+  93%  { background-position-x: calc(var(--w) * -6); }
+  96%  { background-position-x: 0; }
+}
+@keyframes wave {
+  0%   { background-position-x: 0; }
+  25%  { background-position-x: calc(var(--w) * -1); }
+  50%  { background-position-x: calc(var(--w) * -2); }
+  75%  { background-position-x: calc(var(--w) * -3); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet, .pet:hover { animation: none; background-position-x: 0; }
+}
+
+.download {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  padding: .95rem 2rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 6px 18px rgba(185, 93, 52, .28);
+  transition: transform .15s ease, background .15s ease;
+}
+.download:hover { background: #c9673c; transform: translateY(-1px); }
+.download:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.download svg { width: 1.25rem; height: 1.25rem; }
+
+/* Sections */
+main { max-width: 60rem; margin: 0 auto; padding: 0 1.25rem; }
+section { padding: 2.75rem 0; border-top: 1px solid var(--line); }
+section:first-child { border-top: 0; }
+.intro { text-align: center; }
+.intro img { margin: 0 auto 1.2rem; border-radius: 14px; }
+.intro p { max-width: 36rem; margin: 0 auto; }
+
+.features {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+.features li {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 1.1rem 1.2rem;
+}
+.features p { margin: 0; color: var(--muted); font-size: .97rem; }
+
+.split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 2rem; align-items: center; }
+.split img { border-radius: 14px; }
+@media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
+
+.steps { padding-left: 1.3rem; }
+.steps li { margin: .3rem 0; }
+
+.note {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 2rem 1.6rem;
+  margin: 1rem 0;
+}
+
+footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: .9rem;
+  padding: 2.5rem 1.25rem 3.5rem;
+}
+footer p { margin: .3rem 0; }

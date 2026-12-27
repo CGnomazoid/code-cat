@@ -2,6 +2,8 @@
 
 A pet that lives on your Mac, purrs when you stroke it, and knows Claude.
 
+**[Download for Mac](https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg)** · [Website](https://cgnomazoid.github.io/code-cat/)
+
 ![A photo of a real tabby kitten, an arrow, and the animated desktop pet based on her, looking around and being petted](docs/cat-to-pet.gif)
 
 **This is just an example.** On the left is my real cat. On the right is Aster, the pet I made from her photo. She comes with the app so you have someone to start with, but **your Code Cat can be your own cat**, or any other pet you make in ChatGPT. [Here's how to add yours](#bring-your-own-pet).
@@ -14,11 +16,10 @@ Code Cat is free. It's an unofficial fan project, **not in any way affiliated wi
 
 Needs an Apple Silicon Mac on macOS 26 or later.
 
-1. Go to the [downloads page](https://github.com/CGnomazoid/code-cat/releases).
-2. Under the newest version, click **Code Cat.dmg** to download it.
-3. Open your Downloads folder and double-click **Code Cat.dmg**. A window opens.
-4. In that window, drag **Code Cat** onto the **Applications** folder.
-5. Open your Applications folder and double-click **Code Cat**; or press ⌘ + SPACE, then type "Code Cat", and then RETURN.
+1. [Download Code Cat](https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg). That's always the newest version. You can also get it from the [website](https://cgnomazoid.github.io/code-cat/) or the [downloads page](https://github.com/CGnomazoid/code-cat/releases).
+2. Open your Downloads folder and double-click **Code Cat.dmg**. A window opens.
+3. In that window, drag **Code Cat** onto the **Applications** folder.
+4. Open your Applications folder and double-click **Code Cat**; or press ⌘ + SPACE, then type "Code Cat", and then RETURN.
 
 Your Mac will block it the first time. Here's how to get around that.
 
@@ -35,7 +36,7 @@ You'll get a message saying Apple can't check Code Cat for malicious software.
 
 You only have to do this once per download. If the button isn't there, try opening Code Cat again. It disappears after about an hour.
 
-**Why this happens:** Apple charges *100 dollars a year* to get rid of this warning, and I never plan to charge for this app, so it would just be out of my own pocket basically. The warning doesn't mean something was found. Only download Code Cat from the [downloads page](https://github.com/CGnomazoid/code-cat/releases) above. The code is all here if you, your chatbot of choice, or someone you trust, want to look first.
+**Why this happens:** Apple charges *100 dollars a year* to get rid of this warning, and I never plan to charge for this app, so it would just be out of my own pocket basically. The warning doesn't mean something was found. Only download Code Cat from the [website](https://cgnomazoid.github.io/code-cat/) or the [downloads page](https://github.com/CGnomazoid/code-cat/releases). The code is all here if you, your chatbot of choice, or someone you trust, want to look first.
 
 ### The first time you open it
 

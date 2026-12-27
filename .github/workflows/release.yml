@@ -91,6 +91,8 @@ jobs:
           [[ -L "$disk/Applications" && -s "$disk/.DS_Store" && -s "$disk/.VolumeIcon.icns" ]]
           hdiutil detach -quiet "$disk"
 
+      # Keep the file name Code Cat.dmg (GitHub stores it as Code.Cat.dmg). The website and README link to
+      # /releases/latest/download/Code.Cat.dmg, and the app's updater looks for that name too.
       - name: Publish
         if: env.VERSION
         run: |
