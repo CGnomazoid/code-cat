@@ -91,6 +91,7 @@ extension Pet {
             }
         }
         let onHer = covered(at: feet).contains(mouse)
+        if dozing { p.asleep = true } // she dozed off because you left
         if p.asleep, !dozing { p.asleep = false; p.since = t } // something woke her
         if p.asleep, onHer || musicOn || !waiting.isEmpty {
             p.asleep = false; p.since = t + 40

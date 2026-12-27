@@ -200,7 +200,8 @@ extension Pet {
         if roaming.perch != nil { return updatePerch(t, mouse: mouse) }
         guard t >= roaming.nextGlance, !roaming.looking else { return }
         roaming.nextGlance = t + 1
-        guard reasonToStay(t, mouse: mouse) == nil else { roaming.suspicious = false; return }
+        let why = reasonToStay(t, mouse: mouse), alone = why == "nobody here" // the best time for a nap
+        guard why == nil || alone else { roaming.suspicious = false; return }
         let windows = windowsNow()
         noteStillness(windows, t)
         if windows != roaming.windows {
@@ -211,7 +212,7 @@ extension Pet {
         }
         guard t >= roaming.nextLook else { return }
         roaming.nextLook = t + 20
-        if napIfReady(windows, t, mouse: mouse) { return }
+        if napIfReady(windows, t, mouse: mouse) || alone { return }
         let her = covered(at: feet), size = her.width * her.height
         // On the bare desktop she can't be in the way, so there's no need for a picture.
         guard windows.contains(where: { let o = $0.frame.intersection(her); return !o.isNull && o.width * o.height > size * 0.15 }) else { roaming.suspicious = false; return }

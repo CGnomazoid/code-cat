@@ -487,6 +487,8 @@ extension Pet {
         expect("goes back to sleep", isNapping)
         windowsNow = { [w1] }; windowFrame = { _ in nil }; wait(1, away) { false }
         expect("gets up when the window closes", roaming.perch == nil && !dozing)
+        nap(); secondsAway = { 4000 }; wait(200, away) { isNapping }; secondsAway = { 0 }; wait(3, away) { false }
+        expect("naps there while you're away, and sleeps on when you're back", isNapping)
         nap(); wait(110, away) { roaming.perch != nil }
         let cover = Space.Window(frame: claude.frame.offsetBy(dx: 0, dy: 100), front: true, id: 13)
         windowsNow = { [cover, claude, w1] }; wait(3, away) { roaming.perch == nil }
