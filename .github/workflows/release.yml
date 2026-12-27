@@ -105,6 +105,20 @@ jobs:
           } > notes.md
           gh release create "v$VERSION" "Code Cat.dmg#Code Cat.dmg" --target "$GITHUB_SHA" --title "Code Cat $VERSION" --notes-file notes.md
 
+      # Only the newest release stays on the downloads page. Tags stay, so version numbers keep counting up.
+      # The app asks GitHub for /releases/latest, so older releases going away doesn't affect updates.
+      - name: Remove older releases
+        if: env.VERSION
+        run: |
+          assets=$(gh release view "v$VERSION" --json assets --jq '.assets[].name')
+          grep -qxE 'Code[ .]Cat\.dmg' <<< "$assets" \
+            || { echo "::error::v$VERSION has no Code Cat.dmg, so older releases are kept."; exit 1; }
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' | while read -r tag; do
+            [[ -z "$tag" || "$tag" == "v$VERSION" ]] && continue
+            echo "Removing release $tag (its tag stays)"
+            gh release delete "$tag" --yes
+          done
+
       - name: Delete the signing keychain
         if: always()
         run: |
