@@ -104,13 +104,17 @@ extension Pet {
         nextClaudeCheck = t + 2
         isCalm = calm()
         if testClock == nil { Advanced.tidy(store, busy: AccessGuide.isOpen) }
-        setHidden(store.bool(forKey: "follow") && brain.companionIsClosed && !welcome.isOpen && testClock == nil && bar.mode != .compose && !bubble.isOpen)
+        followHides = store.bool(forKey: "follow") && brain.companionIsClosed && !welcome.isOpen && testClock == nil && bar.mode != .compose && !bubble.isOpen
+        updateHidden()
     }
 
     func setHidden(_ h: Bool) {
         guard h != hidden else { return }
         hidden = h
-        if h { stopRunning(); purr.set(false); panel.orderOut(nil) } else { panel.orderFrontRegardless(); play(.wave) }
+        if h { stopRunning(); purr.set(false); panel.orderOut(nil); return }
+        panel.alphaValue = 0; panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.35; panel.animator().alphaValue = 1 }
+        play(.wave)
     }
 
     func updateReactions(_ t: Double) {

@@ -141,6 +141,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var working: [String: Double] = [:]  // sessions busy right now
     var nextClaudeCheck = 0.0
     var hidden = false
+    var followHides = false, fullScreenHides = false  // why she's hidden: her assistant's app is closed, or something's full screen
+    var nextFullScreenCheck = 0.0
     var restingTick = 0
     var calm: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled }
     var isCalm = false               // Reduce Motion or Low Power Mode: she mostly just sits
@@ -155,6 +157,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
     var windowFrame: (Int) -> CGRect? = { Space.frame(of: $0) }
     var frontApp: () -> String = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "" }
+    lazy var fullScreenApp: (NSScreen) -> String? = { [weak self] in FullScreen.app(on: $0, ignoring: self?.ownPanels ?? []) }
     lazy var look: (@escaping (Space.Picture?) -> Void) -> Void = { [weak self] then in
         guard let self, Advanced.ready(.screen, self.store), let screen = NSScreen.screens.first(where: { $0.visibleFrame == self.screenArea }) else { return then(nil) }
         let mine = self.ownPanels
@@ -198,9 +201,9 @@ final class Pet: NSObject, NSWindowDelegate {
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         sprites.paint(Hand(store))
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "menuBar": false, "thoughts": true, "perch": true, "autoSend": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "menuBar": false, "thoughts": true, "perch": true, "hideFullScreen": true, FullScreen.key: FullScreen.defaultSkip, "autoSend": true])
         DesktopApp.settings = store
-        if store == .standard { Advanced.carryOver(store) } else { store.set(false, forKey: "perch") } // the checks turn it on where they test it
+        if store == .standard { Advanced.carryOver(store) } else { store.set(false, forKey: "perch"); fullScreenApp = { _ in nil } } // the checks turn these on where they test them
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -732,6 +735,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func tick(mouse: CGPoint = NSEvent.mouseLocation) {
         let t = now
         checkClaude(t)
+        checkFullScreen(t)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
         updateThought(t)
         updateToy(t)
@@ -1101,7 +1105,7 @@ final class Pet: NSObject, NSWindowDelegate {
         settings.show(store: store, actions: SettingsActions(
             brainChanged: { [weak self] in self?.brainChanged() },
             resize: { [weak self] in self?.resize(to: $0) },
-            toggled: { [weak self] in self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0; self?.roaming.nextLook = 0 },
+            toggled: { [weak self] in self?.updateMenuBar(); self?.nextFullScreenCheck = 0; self?.nextClaudeCheck = 0; self?.nextCallCheck = 0; self?.roaming.nextLook = 0 },
             usePet: { [weak self] in self?.usePet($0) },
             petName: { [weak self] in self?.sprites.name ?? "" },
             rename: { [weak self] in self?.rename($0) },

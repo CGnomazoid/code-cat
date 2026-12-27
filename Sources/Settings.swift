@@ -138,6 +138,8 @@ private struct GeneralSettings: View {
     @AppStorage("menuBar") private var menuBar = false
     @AppStorage("roam") private var roam = false
     @AppStorage("perch") private var perch = true
+    @AppStorage("hideFullScreen") private var hideFullScreen = true
+    @AppStorage(FullScreen.key) private var skipList = FullScreen.defaultSkip
     @State private var login = SMAppService.mainApp.status == .enabled
     @AppStorage("brain") private var brain = Brain.claude
 
@@ -173,9 +175,32 @@ private struct GeneralSettings: View {
             } footer: {
                 Text(movingFooter(name, g))
             }
+            Section {
+                Toggle("Hide when an app goes full screen", isOn: $hideFullScreen)
+                if hideFullScreen {
+                    let skips = FullScreen.skipped(skipList)
+                    ForEach(skips.filter(FullScreen.isInstalled), id: \.self) { id in
+                        HStack(spacing: 8) {
+                            Image(nsImage: FullScreen.icon(id)).resizable().frame(width: 20, height: 20)
+                            Text("Except \(FullScreen.name(id))")
+                            Spacer()
+                            Button("Remove") { skipList = skips.filter { $0 != id }.joined(separator: ",") }.controlSize(.small)
+                        }
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Add App…") {
+                            if let id = FullScreen.pickApp(), !skips.contains(id) { skipList = (skips + [id]).joined(separator: ",") }
+                        }
+                    }
+                }
+            } footer: {
+                Text(hideFullScreen ? "That includes a video you make full screen in your browser. \(g.She) stays out over the apps listed here."
+                     : "When it's off, \(g.she) stays on screen over full-screen apps and videos.")
+            }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, calls, music, follow, purr, menuBar, roam, perch]) { actions.toggled() }
+        .onChange(of: [notice, calls, music, follow, purr, menuBar, roam, perch, hideFullScreen]) { actions.toggled() }
     }
 
     /// A switch with a Demo button beside it.

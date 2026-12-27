@@ -385,6 +385,20 @@ extension Pet {
             expect("only says Listening once the microphone is on", early == "Getting ready…" && on == "Listening…")
             sit()
         }
+        do { // Full screen: she steps out, except over the apps you pick.
+            var filling: String? = "com.apple.Safari"
+            fullScreenApp = { _ in filling }
+            store.set(true, forKey: "hideFullScreen"); welcome.close(); bar.apply(.handle); setHidden(false)
+            _ = wait(1, mouse: .zero)
+            let gone = hidden
+            filling = DesktopApp.claude.bundleID; _ = wait(1, mouse: .zero)
+            let overClaude = !hidden
+            filling = "com.apple.Safari"; _ = wait(1, mouse: .zero); store.set(false, forKey: "hideFullScreen"); _ = wait(1, mouse: .zero)
+            let switchedOff = !hidden
+            store.set(true, forKey: "hideFullScreen"); _ = wait(1, mouse: .zero); filling = nil; _ = wait(1, mouse: .zero)
+            expect("hides when an app goes full screen, stays over Claude, and comes back when it ends or is switched off", gone && overClaude && switchedOff && !hidden)
+            fullScreenApp = { _ in nil }; panel.alphaValue = 1
+        }
         checkSpace(into: dir, expect) { [self] seconds, mouse, done in
             let start = testClock!
             while testClock! - start < seconds, !done() { testClock! += 1.0 / 30; tick(mouse: mouse) }
