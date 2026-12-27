@@ -97,11 +97,11 @@ done
 
 # One line she says once, the first time people open this version after updating.
 # It lives in Resources/whats-new.txt on main, so a change is committed there before the build.
+# Starts empty every time; left empty, she just says she's on the new version.
 CUR=$(git show "$SHA:Resources/whats-new.txt" 2>/dev/null || true)
-SAYS=$CUR
-say "  What should Aster say after people update? ${D}(one short line; Return keeps it, - for nothing)${R}"
+SAYS=""
+say "  What should Aster say after people update? ${D}(one short line; leave empty and she just says she's updated)${R}"
 vared -p "  Aster says: " SAYS
-[[ $SAYS == "-" ]] && SAYS=""
 SAYS_NEW=""; [[ "$SAYS" != "$CUR" ]] && SAYS_NEW=1
 
 PRE=""; ask_yes "Mark as a pre-release? (It won't be offered as an update.)" n && PRE=1
@@ -127,7 +127,7 @@ say "  Version   ${B}v$VERSION${R}${PRE:+  (pre-release)}"
 say "  Title     $TITLE"
 say "  From      ${B}main${R} @ $(git rev-parse --short "$SHA") ${D}(not your current branch)${R}"
 [[ -n $SIGNED ]] && say "  Signed    ${GR}yes, Code Cat Signing${R}" || say "  Signed    ${YE}no${R}"
-[[ -n $SAYS ]] && say "  Aster     \"$SAYS\"" || say "  Aster     ${D}says nothing new${R}"
+[[ -n $SAYS ]] && say "  Aster     \"All done! I'm version $VERSION now. $SAYS\"" || say "  Aster     \"All done! I'm version $VERSION now.\""
 [[ -n $SAYS_NEW ]] && say "  ${YE}Commits that line to main first (Resources/whats-new.txt).${R}"
 [[ -n $EXISTS ]] && say "  ${YE}v$VERSION is already released: its Code Cat.dmg will be replaced.${R}"
 [[ -n $CLEAN ]] && say "  Then      removes every other release, keeping tags"
