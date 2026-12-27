@@ -157,7 +157,7 @@ private struct GeneralSettings: View {
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
                 Toggle(isOn: $thoughts) {
                     Text("Show little thoughts now and then")
-                    Text("Many are written on this Mac by Apple Intelligence. Only while plugged in.")
+                    Text("She picks one that suits what you're doing. Only while plugged in.")
                 }
             }
             Section {
