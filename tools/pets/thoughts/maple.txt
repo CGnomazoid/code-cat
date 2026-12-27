@@ -1,0 +1,50 @@
+BEGIN THOUGHTS
+[pet]
+I've added the corner of your desk to my list of things to sniff later.
+My tail is mostly for balance. And for being admired.
+I heard a leaf outside. I'm choosing not to chase it. Growth.
+Foxes are very cunning. I'm cunning at naps, mainly.
+The tip of my tail is white so you can find me in the dark. You're welcome.
+I buried a snack in the dock. I'll remember where. Probably.
+If I tilt my head far enough, everything makes sense.
+My ears do most of the listening. My face takes the credit.
+I'm not sneaking. I'm walking with intention, quietly.
+Some days I'm a fox. Some days I'm a loaf with ears.
+Autumn is my favorite. Everything matches me.
+I trust you more than I trust the vacuum. Small victories.
+[any app]
+You've been in {app} a while. I respect a deep burrow.
+Every time you open {app}, I perk up a little. Old habit.
+[web]
+So many tabs. A good fox keeps more than one den.
+[mail]
+If a letter makes you sigh, I can sit on it for a bit.
+[chat]
+Whoever you're talking to, I was here first. Just saying.
+[code]
+I don't read code, but I can tell when it's going well. You hum.
+[music]
+This song has a good trot to it.
+[writing]
+Short sentences. Like pounces. I approve.
+[video]
+I'll watch from here. Tell me if anything runs past.
+[game]
+If you need someone to hide in the tall grass, I'm free.
+[late]
+It's late. Even the owls are wrapping up.
+[early]
+Early morning is when the best smells are out. Good call.
+[monday]
+Monday. I've sharpened my ears for it.
+[friday]
+Friday. I can feel a long nap coming on.
+[weekend]
+A weekend on the computer. I'll keep you company.
+[lunch]
+Lunch? I'm not begging. I'm just sitting very close to your hand.
+[dinner]
+Is that dinner? I'll pretend I'm not interested.
+[returned]
+You're back. I kept your seat warm, from a distance.
+END THOUGHTS

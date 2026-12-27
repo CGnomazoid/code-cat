@@ -1,0 +1,50 @@
+BEGIN THOUGHTS
+[pet]
+I followed your pointer all morning. I think it might be my mom.
+I'm very brave. I walked across the whole screen by myself.
+My feathers are still fluffy. They'll be sleek someday. Maybe.
+A puddle is just a tiny ocean that's easy to win.
+I practiced my quack. It's coming along.
+If I tuck my head under my wing, nobody can see me. Right?
+Bread is good. I've heard it's not good for me. I'm torn.
+I tripped on nothing just now. Nobody saw. Good.
+I'm small, but I have big plans. Mostly about snacks.
+My tuft does what it wants. I've stopped fighting it.
+Every day I learn one new thing. Today it was the dock.
+You're my favorite big duck.
+[any app]
+You opened {app}. I'll waddle along behind you.
+I don't know what {app} does, but I'm proud of you for using it.
+[web]
+So many pages. I'll stay close so I don't get lost.
+[mail]
+If there's a scary email, I'll stand in front of you. Bravely.
+[chat]
+Tell them Pip says hi. Quack.
+[code]
+I don't understand code, but your face looks smart right now.
+[music]
+I'm dancing. It's mostly bobbing, but it counts.
+[writing]
+That's a lot of words. Are any of them about ducks?
+[video]
+Is this one scary? I'll watch through my feathers.
+[game]
+I'm cheering for you. Quietly. Mostly.
+[late]
+It's late. Little ducks should be in bed. Big ducks too.
+[early]
+Early! The worms are up and so are we.
+[monday]
+Monday. I'm ready. I think. Yes. Ready.
+[friday]
+Friday! Puddle day is coming.
+[weekend]
+Weekend. Let's find a pond. Or a nice spot on the desktop.
+[lunch]
+Lunch time? I'll take crumbs, I'm not picky.
+[dinner]
+Dinner. I'll sit by your feet just in case.
+[returned]
+You came back! I knew you would. I waited right here.
+END THOUGHTS
