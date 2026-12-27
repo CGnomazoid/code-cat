@@ -196,6 +196,7 @@ private struct AdvancedSettings: View {
     @AppStorage("music") private var music = true
     @AppStorage("brain") private var brain = Brain.claude
     @State private var allowed: Set<Advanced.Feature> = []
+    @State private var askToRestart = false
 
     private var app: DesktopApp { brain.app ?? .claude }
 
@@ -220,7 +221,15 @@ private struct AdvancedSettings: View {
                 if !music { Text("Works while Bob along when music plays is on, in General.") }
             }
             Section {
-                ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
+                ButtonRow("Welcome guide") {
+                    Button("Start Over…") { askToRestart = true }
+                        .alert("Start the welcome guide over?", isPresented: $askToRestart) {
+                            Button("Start Over") { actions.restartGuide() }.keyboardShortcut(.defaultAction)
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("It opens on the first page. Nothing changes until you pick something new.")
+                        }
+                }
             } footer: {
                 Text("Choose an assistant and choose or make a pet, from the first page. Nothing changes until you pick something new.")
             }
