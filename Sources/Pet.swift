@@ -1047,7 +1047,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func sitOnGuide() {
         guard home != nil, let w = welcome.frame else { return }
         stopRunning()
-        move(feet: CGPoint(x: w.midX, y: w.minY + WelcomeView.floor))
+        move(feet: CGPoint(x: w.midX, y: w.minY + (welcome.model?.floor ?? WelcomeView.floor)))
         keepOnScreen()
     }
     /// Carried or called away: from then on she's on her own again.

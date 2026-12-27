@@ -107,11 +107,12 @@ struct Backdrop: View {
 /// Where your pet stands: a lit disc and a bit of floor. The pet itself is the real one, in front of the window.
 struct Spotlight: View {
     let size: Double
+    var floor = WelcomeView.floor
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let floor = WelcomeView.floor, disc = 112 * size + 10
+        let disc = 112 * size + 10
         ZStack(alignment: .bottom) {
             Circle().fill(LinearGradient(colors: [Palette.color(palette.second).opacity(0.5), Palette.color(palette.glow).opacity(0.5)], startPoint: .top, endPoint: .bottom))
                 .overlay { Circle().strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.6), lineWidth: 1.5) }

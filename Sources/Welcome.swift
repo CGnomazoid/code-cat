@@ -14,6 +14,7 @@ struct WelcomeActions {
     var roam: (_ on: Bool, _ seeing: Bool) -> Void // seeing: asks for Screen Recording right away
     var preview: (PetShelf.Entry?) -> Void   // shows a pet on the desktop before it's chosen
     var close: () -> Void
+    var refit: () -> Void = {}               // after the page asks for a taller window
 }
 
 enum WelcomePage: Equatable { case name, add, start, have, make, website, ready, see, phone }
@@ -35,6 +36,7 @@ final class WelcomeModel: ObservableObject {
     @Published var style = PetMaker.styles[0]
     @Published var pocket: PocketPet?              // for the iPhone page
     @Published var size = 1.5
+    @Published var floor = WelcomeView.floor      // grows when a page has more in it than fits
     @Published private(set) var chosen: Sprites?  // the pet they picked in the guide
     @Published var roams = false                  // moves out of the way
     var original = PetShelf.firstName             // what it's called before the guide changes it
@@ -124,9 +126,9 @@ struct WelcomeView: View {
     let current: Sprites
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
-    /// From the bottom of the window up to where she stands. Only the part above it changes with her size.
+    /// From the bottom of the window up to where she stands, at the least. A page with more in it makes it taller, up to what the screen holds.
     static let floor: CGFloat = 574
-    static func size(for scale: Double) -> CGSize { CGSize(width: 580, height: floor + 104 * scale + 40) }
+    static func size(for scale: Double, floor: CGFloat = WelcomeView.floor) -> CGSize { CGSize(width: 580, height: floor + 104 * scale + 40) }
 
     private var palette: Palette { Palette(model.pick, dark: scheme == .dark) }
 
@@ -149,15 +151,24 @@ struct WelcomeView: View {
             .id(model.page).transition(.opacity)
             footer
         }
-        .frame(height: Self.floor - 38) // she stands above this, with her buttons in between
+        .frame(height: model.floor - 38) // she stands above this, with her buttons in between
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .background { ZStack(alignment: .bottom) { Backdrop(); Spotlight(size: model.size) } }
+        .background { ZStack(alignment: .bottom) { Backdrop(); Spotlight(size: model.size, floor: model.floor) } }
+        .onPreferenceChange(Overflow.self) { more in DispatchQueue.main.async { fit(more) } }
         .environment(\.palette, palette).tint(palette.accent)
         .animation(still ? nil : .easeInOut(duration: 0.45), value: model.pick)
         .animation(still ? nil : .easeInOut(duration: 0.22), value: model.page)
         .ignoresSafeArea()
         .onChange(of: model.page == .ready ? model.fresh?.sheet : nil) { _, new in actions.preview(new == nil ? nil : model.fresh) }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(2)); model.look() } }
+    }
+
+    /// Taller for a page that doesn't fit, and back down for one that does, never under the usual height.
+    private func fit(_ more: CGFloat) {
+        let want = max(Self.floor, (model.floor + more).rounded())
+        guard abs(more) > 2, abs(want - model.floor) > 2 else { return }
+        model.floor = want
+        actions.refit()
     }
 
     private var footer: some View {
@@ -497,6 +508,7 @@ struct WelcomeView: View {
         return GeometryReader { room in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) { inside }.padding(.horizontal, 32).padding(.vertical, 12)
+                    .background { GeometryReader { g in Color.clear.preference(key: Overflow.self, value: g.size.height - room.size.height) } }
                     .frame(maxWidth: .infinity, minHeight: room.size.height) // short pages sit in the middle
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -626,6 +638,12 @@ struct PetPreview: View {
     }
 }
 
+/// How much taller a page is than the room it has. It scrolls only when the screen can't hold it.
+private struct Overflow: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 /// One pet in the first page's row: round, moving, with its name under it and a ring when it's the one.
 private struct PetBubble: View {
     static let size: CGFloat = 62
@@ -742,10 +760,11 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             self.model = m
             self.talkTo = talkTo
             let host = NSHostingController(rootView: WelcomeView(
-                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, setGender: setGender, roam: roam, preview: preview, close: { [weak self] in self?.close() }), current: current))
+                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, setGender: setGender, roam: roam, preview: preview,
+                                  close: { [weak self] in self?.close() }, refit: { [weak self] in self?.refit() }), current: current))
             host.sizingOptions = [] // or it adds the title bar's height
             w.contentViewController = host
-            w.setContentSize(WelcomeView.size(for: m.size))
+            w.setContentSize(WelcomeView.size(for: m.size, floor: m.floor))
             w.center()
             if let a = area {
                 w.setFrameOrigin(NSPoint(x: a.midX - w.frame.width / 2, y: max(a.minY, a.midY - w.frame.height / 2)))
@@ -761,10 +780,23 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     func fit(_ scale: Double, in a: NSRect) {
         guard isOpen, let w = window else { return }
         model?.size = scale
+        if let m = model { m.floor = min(m.floor, max(WelcomeView.floor, a.height - 104 * scale - 40)) }
         var f = w.frame
-        f.size = WelcomeView.size(for: scale)
+        f.size = WelcomeView.size(for: scale, floor: model?.floor ?? WelcomeView.floor)
         f.origin.y = max(a.minY, min(f.minY, a.maxY - f.height))
         w.setFrame(f, display: true)
+    }
+    /// The page asked for another height. It grows upward, as far as the screen goes, and she moves up with it.
+    func refit() {
+        guard isOpen, let w = window, let m = model else { return }
+        let a = w.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? w.frame
+        m.floor = min(m.floor, max(WelcomeView.floor, a.height - 104 * m.size - 40))
+        var f = w.frame
+        f.size = WelcomeView.size(for: m.size, floor: m.floor)
+        guard abs(f.height - w.frame.height) > 1 else { return }
+        f.origin.y = max(a.minY, min(f.minY, a.maxY - f.height))
+        w.setFrame(f, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        onMove()
     }
     /// Aside for the Settings window, and back.
     func slide(to x: CGFloat, animate: Bool) {

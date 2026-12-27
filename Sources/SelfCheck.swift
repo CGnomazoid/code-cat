@@ -852,7 +852,7 @@ extension Pet {
                    && asks.pick == .claude && gpt.pick == .chatGPT && bare.pick == .claude)
             showWelcome(gpt); await shot("0-no-claude"); gpt.pick = .claude; await shot("0-get-claude")
             showWelcome(asks)
-            expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size(for: scale))
+            expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size(for: scale, floor: welcome.model?.floor ?? WelcomeView.floor))
             for dark in [false, true] {
                 welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 for b in Brain.allCases {
@@ -948,7 +948,7 @@ extension Pet {
             self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()
             let was = feet
             openWelcome()
-            func above() -> Bool { welcome.frame.map { abs(feet.x - $0.midX) < 1 && abs(feet.y - $0.minY - WelcomeView.floor) < 1 } ?? false }
+            func above() -> Bool { welcome.frame.map { abs(feet.x - $0.midX) < 1 && abs(feet.y - $0.minY - (welcome.model?.floor ?? WelcomeView.floor)) < 1 } ?? false }
             let seated = above()
             if let w = welcome.content?.window { w.setFrameOrigin(NSPoint(x: w.frame.minX - 60, y: w.frame.minY - 5)) }
             expect("stands in the guide's window and moves with it", seated && above())
