@@ -155,21 +155,30 @@ final class Bar: NSView, NSTextFieldDelegate {
 
     private var text: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The text field gives up only as much room as the hint beside it needs.
+    /// Empty: "tab to switch AI". Once a message covers the hint: who gets it, then the key.
+    /// The text field gives up only as much room as that needs.
     private func layoutText() {
-        let writing = mode == .compose
-        tab.isHidden = !writing || !canSwitch
-        who.isHidden = !writing || !canSwitch || (field.stringValue.isEmpty && !listening)
+        let show = mode == .compose && canSwitch
+        tab.isHidden = !show
+        who.isHidden = !show
         var right: CGFloat = 288
-        if !tab.isHidden {
-            tab.frame = NSRect(x: right - 28, y: 12, width: 28, height: 16)
-            right -= 34
-        }
-        if !who.isHidden {
-            who.stringValue = askWho == "Apple Intelligence" ? "Apple" : askWho
-            let w = min(ceil(who.attributedStringValue.size().width) + 6, 96) // labels need a little slack
-            who.frame = NSRect(x: right - w, y: 13, width: w, height: 14)
-            right -= w + 6
+        if show {
+            func width(_ s: String) -> CGFloat { who.stringValue = s; return min(ceil(who.attributedStringValue.size().width) + 6, 96) } // labels need a little slack
+            if field.stringValue.isEmpty, !listening {
+                let hint = ceil(field.placeholderAttributedString?.size().width ?? 0) + 12
+                var w = width("to switch AI")
+                if 40 + hint + 28 + 4 + w > right { w = width("to switch") }
+                who.alignment = .left
+                who.frame = NSRect(x: right - w, y: 13, width: w, height: 14)
+                tab.frame = NSRect(x: right - w - 31, y: 12, width: 28, height: 16)
+                right -= w + 37
+            } else {
+                let w = width(askWho == "Apple Intelligence" ? "Apple" : askWho)
+                who.alignment = .right
+                tab.frame = NSRect(x: right - 28, y: 12, width: 28, height: 16)
+                who.frame = NSRect(x: right - 34 - w, y: 13, width: w, height: 14)
+                right -= w + 40
+            }
         }
         let f = NSRect(x: 40, y: 10, width: right - 40, height: 20)
         if field.frame != f { field.frame = f }
