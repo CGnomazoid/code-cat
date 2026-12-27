@@ -36,18 +36,14 @@
     <button type="button" role="radio" aria-checked="false" data-brain="server"><span class="tile server"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="5" rx="1.2" fill="currentColor"/><rect x="4" y="9.5" width="16" height="5" rx="1.2" fill="currentColor"/><rect x="4" y="16" width="16" height="5" rx="1.2" fill="currentColor"/><circle cx="7.5" cy="5.5" r="1" fill="#0006"/><circle cx="7.5" cy="12" r="1" fill="#0006"/><circle cx="7.5" cy="18.5" r="1" fill="#0006"/></svg></span>Another server</button>
   </div>
 
-  <div class="stage" id="stage">
-    <div class="actor" id="actor">
-      <p class="bubble" id="bubble" hidden></p>
-      <div class="pet" id="pet" role="button" tabindex="0" aria-label="Aster. Click or rub her to pet her."></div>
-      <div class="phone" id="phone" hidden></div>
-      <p class="bar" id="bar" hidden></p>
-    </div>
-    <p class="hint">Click her, or rub her head, cheeks, chin or back.</p>
+  <div class="playground" id="stage">
+    <p class="bubble" id="bubble" hidden></p>
+    <div class="phone" id="phone" hidden></div>
+    <p class="bar" id="bar" hidden></p>
+    <div class="floor" aria-hidden="true"></div>
   </div>
-  <p class="brains-label small-label" id="chooser-label" hidden>Play with</p>
-  <div class="chooser" id="chooser" role="radiogroup" aria-labelledby="chooser-label" hidden></div>
-  <div class="tricks" role="group" aria-label="Things to try with Aster">
+  <p class="hint" id="hint">Click a pet to pet it, drag one around, or try these with <b id="who">Aster</b>:</p>
+  <div class="tricks" id="tricks" role="group" aria-label="Things to try with Aster">
     <button type="button" data-act="ask">Ask <span data-brain-name>Claude</span></button>
     <button type="button" id="music" aria-pressed="false">Play music</button>
     <button type="button" data-act="think">Any thoughts?</button>
@@ -94,12 +90,12 @@
 <section>
   <h2>What she does</h2>
   <ul class="features">
-    <li><h3>Purrs when you pet her</h3><p>Click her, then rub her head, cheeks, chin or back. Throw her a ball of yarn or give her a treat.</p></li>
-    <li><h3>Talks to your AI</h3><p>Hover over her to type or talk to Claude, ChatGPT or Siri, or a model running on your own Mac. Add a screenshot with one click.</p></li>
-    <li><h3>Stays out of your way</h3><p>If she's covering part of a window, she walks to an empty spot. When things are quiet she naps on top of a window and rides along when you drag it.</p></li>
-    <li><h3>Has thoughts of her own</h3><p>Now and then a little thought pops up. They're all written ahead of time, and nothing you do is sent anywhere.</p></li>
-    <li><h3>Watches your coding agents</h3><p>She jumps when Claude Code, Codex, OpenCode, Pi or Hermes finishes, droops when one fails, and lets you know when it needs an answer.</p></li>
-    <li><h3>Bobs to your music</h3><p>She nods along to Apple Music, Spotify and other music apps, and shows a little phone when you're on a call.</p></li>
+    <li><span class="feat-pet" data-row="9" data-cols="0,1,2,3,4,5,6,7" data-ms="200" aria-hidden="true"></span><h3>Purrs when you pet her</h3><p>Click her, then rub her head, cheeks, chin or back. She closes her eyes and purrs.</p></li>
+    <li><span class="feat-pet" data-row="1" data-cols="0,1,2,3,2,1" data-ms="150" aria-hidden="true"></span><h3>Talks to your AI</h3><p>Hover over her to type or talk to Claude, ChatGPT or Siri, or a model running on your own Mac. Add a screenshot with one click.</p></li>
+    <li><span class="feat-pet" data-row="4" data-cols="0,1,2,3,4,5,6,7" data-ms="80" aria-hidden="true"></span><h3>Stays out of your way</h3><p>If she's covering part of a window, she walks to an empty spot. When things are quiet she naps on top of a window and rides along when you drag it.</p></li>
+    <li><span class="feat-pet" data-row="7" data-cols="0,1,2,3,4,5,6,7" data-ms="170" aria-hidden="true"></span><h3>Has thoughts of her own</h3><p>Now and then a little thought pops up. They're all written ahead of time, and nothing you do is sent anywhere.</p></li>
+    <li><span class="feat-pet" data-row="2" data-cols="0,1,2,3,4" data-ms="110" aria-hidden="true"></span><h3>Watches your coding agents</h3><p>She jumps when Claude Code, Codex, OpenCode, Pi or Hermes finishes, droops when one fails, and lets you know when it needs an answer.</p></li>
+    <li><span class="feat-pet" data-row="11" data-cols="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15" data-ms="72" aria-hidden="true"></span><h3>Bobs to your music</h3><p>She nods along to Apple Music, Spotify and other music apps, and shows a little phone when you're on a call.</p></li>
   </ul>
 </section>
 
@@ -174,11 +170,13 @@
   <p>Code under the <a href="https://github.com/CGnomazoid/code-cat/blob/main/LICENSE">MIT license</a>. Aster's art under <a href="https://github.com/CGnomazoid/code-cat/blob/main/ART-LICENSE.md">CC BY-NC 4.0</a>.</p>
 </footer>
 
+<script>document.documentElement.classList.add("js")</script>
 <script src="site/brains.js"></script>
 <script src="site/demo.js"></script>
 <script src="site/desk.js"></script>
 <script src="site/pets.js"></script>
 <script src="site/treats.js"></script>
+<script src="site/polish.js"></script>
 
 </body>
 </html>

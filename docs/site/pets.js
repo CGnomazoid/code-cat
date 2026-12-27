@@ -1,7 +1,7 @@
 // "Meet the pets": Aster plus the pets in pets/pets.json (made by tools/pets/make_pets.py), each sitting and
-// blinking on hover, with a button to play with them in the demo at the top. If the file is missing, the section stays hidden.
+// blinking on hover, with a button to play with them in the playground at the top. If the file is missing, the section stays hidden.
 {
-  const list = document.getElementById("pet-list"), section = document.getElementById("pets"), chooser = document.getElementById("chooser");
+  const list = document.getElementById("pet-list"), section = document.getElementById("pets");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const safe = p => (typeof p === "string" && /^pets\/[\w\-.]+\.(png|webp)$/i.test(p) ? p : null);
   const aster = { id: "aster", name: "Aster", gender: "female", about: "A tabby kitten who naps on your windows and purrs when you pet her. She comes with the app.",
@@ -22,20 +22,9 @@
     }).join("");
     section.hidden = false;
 
-    // Which pet the demo at the top shows.
-    chooser.innerHTML = pets.map(p => `<button type="button" role="radio" data-pet="${esc(p.id)}" aria-checked="${p.id === "aster"}">` +
-      `<span class="face" style="background-image:url('${p.id === "aster" ? "site/aster.webp" : esc(p.picture)}')"></span>${esc(p.name)}</button>`).join("");
-    chooser.hidden = false;
-    document.getElementById("chooser-label").hidden = false;
-    const choose = id => {
-      const p = pets.find(x => x.id === id) || aster;
-      chooser.querySelectorAll("[data-pet]").forEach(b => b.setAttribute("aria-checked", b.dataset.pet === p.id));
-      window.codeCatSetPet && window.codeCatSetPet({ id: p.id, name: p.name, gender: p.gender, sheet: p.id === "aster" ? "site/aster.webp" : `site/pets/${p.id}.webp` });
-    };
-    chooser.addEventListener("click", e => { const b = e.target.closest("[data-pet]"); b && choose(b.dataset.pet); });
     list.addEventListener("click", e => {
       const b = e.target.closest(".play-with"); if (!b) return;
-      choose(b.dataset.pet);
+      window.codeCatSelect && window.codeCatSelect(b.dataset.pet);
       document.getElementById("stage").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
     });
 

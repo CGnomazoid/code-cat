@@ -6,7 +6,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: [docs/**, .github/workflows/pages.yml]
+    paths: [docs/**, Resources/assistant-icons/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +28,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The assistant icons live with the app; the site uses smaller copies of them.
+      - name: Copy the assistant icons
+        run: |
+          mkdir -p docs/assistant-icons
+          for f in Resources/assistant-icons/*.png; do
+            [ -e "$f" ] || continue
+            convert "$f" -resize 128x128 "docs/assistant-icons/$(basename "$f")" 2>/dev/null || cp "$f" docs/assistant-icons/
+          done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

@@ -30,5 +30,23 @@
     });
   });
   pick(root.dataset.brain || "claude", false);
+
+  // Real icons from Resources/assistant-icons, which the Website workflow copies to assistant-icons/ when it publishes.
+  // Any that are missing keep the drawn symbol. Icons that are a shape on a clear background get a white tile.
+  buttons.forEach(x => {
+    const tile = x.querySelector(".tile"), img = new Image();
+    img.alt = ""; img.decoding = "async";
+    img.onload = () => {
+      try {
+        const c = document.createElement("canvas"); c.width = c.height = 16;
+        const g = c.getContext("2d"); g.drawImage(img, 0, 0, 16, 16);
+        const d = g.getImageData(0, 0, 16, 16).data; let a = 0;
+        for (let i = 3; i < d.length; i += 4) a += d[i];
+        if (a / (d.length / 4) / 255 < 0.75) tile.classList.add("glyph");
+      } catch (e) {}
+      tile.classList.add("has-icon"); tile.prepend(img);
+    };
+    img.src = `assistant-icons/${x.dataset.brain}.png`;
+  });
   window.codeCatBrain = () => ABOUT[root.dataset.brain] || ABOUT.claude;
 }

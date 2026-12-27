@@ -1,19 +1,17 @@
-// The homepage demo: Aster drawn from the app's own frames (aster.webp, made by the 8 x 15 atlas below).
-// Everything here is pretend. No microphone, no music, no permissions. The purr only plays after "Sound" is turned on.
+// The playground at the top: every pet on screen at once, drawn from the app's own frames.
+// Each sheet is the same 8 x 15 atlas (tools/make-site-atlas.py): Aster's has her extra art, the others have stand-ins.
+// Pets blink, wander, fidget, follow your pointer (Aster), purr when petted, and can be picked up and dropped.
+// The buttons under it act on the pet you picked last. Everything is pretend: no microphone, no music, no permissions,
+// and the purr only plays after "Sound" is turned on. One animation loop drives them all.
 {
   const COLS = 8, ROWS = 15;
   const A = { idle: 0, wave: 1, jump: 2, sad: 3, runR: 4, runL: 5, lick: 6, yawn: 7, sleep: 8, petHead: 9, petChinBack: 10, bob: 11, gaze: 13 };
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const stage = document.getElementById("stage");
-  const actor = document.getElementById("actor");
-  const pet = document.getElementById("pet");
-  const bubble = document.getElementById("bubble");
-  const phone = document.getElementById("phone");
-  const bar = document.getElementById("bar");
-  const soundBtn = document.getElementById("sound");
-  const musicBtn = document.getElementById("music");
-  const said = document.getElementById("said");
+  const bubble = document.getElementById("bubble"), phone = document.getElementById("phone"), bar = document.getElementById("bar");
+  const soundBtn = document.getElementById("sound"), musicBtn = document.getElementById("music"), said = document.getElementById("said");
+  const who = document.getElementById("who"), tricks = document.getElementById("tricks");
 
   const thoughts = [
     "I had a plan. Then I had a nap. The nap was better.", "I've been sitting very still. I think it's going well.",
@@ -22,249 +20,322 @@
     "I don't beg. I stand near food with hope.", "I'm not small. I'm far away.", "They call it the floor. I call it the big bed.",
     "I was brave today. There was a bag.", "Today I found out I have elbows.", "I tasted the plant again. Still plant.",
     "I was in the way first.", "They think they picked me. That's sweet.", "Safari gets both hands. I get one. We should talk.",
-    "I'm not jealous of Safari. I'm just sitting closer.",
   ];
 
-  let mode = "idle", timer = 0, frame = [A.idle, 0], lastMove = performance.now(), gazeUntil = 0;
-  let purr = null, soundOn = false, hasGaze = true, petName = "Aster";
+  const pets = [];
+  let selected = null, musicOn = false, soundOn = false, purr = null, beat = 0;
+  const W = () => stage.clientWidth, H = () => stage.clientHeight;
+  const petSize = () => (W() < 560 ? 92 : W() < 900 ? 116 : 132);
+  const many = () => (W() < 560 ? 4 : 6);
+  const he = p => p.gender === "male";
 
-  // Shows one cell of the atlas. Bob and gaze run on into the next row.
-  function show(row, col) {
+  // ---------- drawing ----------
+  function show(p, row, col) {
     row += Math.floor(col / COLS); col %= COLS;
-    frame = [row, col];
-    const w = pet.clientWidth, h = pet.clientHeight;
-    pet.style.backgroundSize = `${w * COLS}px ${h * ROWS}px`;
-    pet.style.backgroundPosition = `${-col * w}px ${-row * h}px`;
+    const w = p.el.clientWidth, h = p.el.clientHeight;
+    if (p.r === row && p.c === col && p.w === w) return;
+    p.r = row; p.c = col; p.w = w;
+    p.el.style.backgroundSize = `${w * COLS}px ${h * ROWS}px`;
+    p.el.style.backgroundPosition = `${-col * w}px ${-row * h}px`;
   }
-  addEventListener("resize", () => show(...frame));
+  function place(p) { p.wrap.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(-p.lift).toFixed(1)}px, 0)`; }
+  const steps = (row, cols, ms) => cols.map(c => [row, c, ms]);
+  function play(p, list, done) { p.queue = list.slice(); p.qt = 0; p.done = done || null; if (list.length) show(p, list[0][0], list[0][1]); }
+  const busy = p => p.queue.length > 0;
 
-  function stop() { clearTimeout(timer); timer = 0; }
-  // Plays [row, col, ms] steps in order, then calls done.
-  function play(steps, done) {
-    stop();
-    let i = 0;
-    const next = () => {
-      if (i >= steps.length) { timer = 0; done && done(); return; }
-      const [r, c, ms] = steps[i++];
-      show(r, c);
-      timer = setTimeout(next, ms);
-    };
-    next();
+  // ---------- making a pet ----------
+  function add(def, x) {
+    const wrap = document.createElement("div"); wrap.className = "actor";
+    const el = document.createElement("div"); el.className = "pet"; el.tabIndex = 0; el.setAttribute("role", "button");
+    el.style.backgroundImage = `url('${def.sheet}')`;
+    const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = def.name;
+    wrap.append(el, tag); stage.appendChild(wrap);
+    const p = { ...def, wrap, el, x, lift: 0, vy: 0, queue: [], qt: 0, done: null, state: "idle", next: 1 + Math.random() * 4, rc: 0, target: 0, gazeUntil: 0, zt: 0 };
+    el.setAttribute("aria-label", `${p.name}. Click to pet ${he(p) ? "him" : "her"}. Drag to move ${he(p) ? "him" : "her"}.`);
+    show(p, A.idle, 0); place(p); bind(p);
+    pets.push(p);
+    return p;
   }
-  const run = (row, cols, ms) => cols.map(c => [row, c, ms]);
+  function spread() {
+    const n = pets.length, w = petSize();
+    pets.forEach((p, i) => { p.x = Math.max(0, Math.min(W() - w, (i + 0.5) / n * W() - w / 2 + (Math.random() - 0.5) * 20)); place(p); });
+  }
+  function resize() {
+    stage.style.setProperty("--w", petSize() + "px");
+    pets.forEach(p => { p.x = Math.max(0, Math.min(W() - petSize(), p.x)); p.w = -1; show(p, p.r, p.c); place(p); });
+  }
+  addEventListener("resize", resize);
 
-  // Sitting: blinks now and then, and licks a paw or yawns if left alone.
-  function idle() {
-    mode = "idle";
-    show(A.idle, 0);
-    const wait = 2600 + Math.random() * 2600;
-    timer = setTimeout(() => {
-      if (mode !== "idle") return;
-      const alone = performance.now() - lastMove > 9000;
-      if (alone && !still && Math.random() < 0.5) {
-        const lick = Math.random() < 0.5;
-        play(lick ? [...run(A.lick, [0, 1, 2], 140), ...run(A.lick, [3, 4, 3, 4, 3, 4], 180), ...run(A.lick, [5, 6, 7], 140)]
-                  : [...run(A.yawn, [0, 1, 2], 140), [A.yawn, 3, 260], [A.yawn, 4, 700], ...run(A.yawn, [5, 6, 7], 150)], idle);
-      } else {
-        play(run(A.idle, [1, 2, 3, 4, 5, 6], 110), idle);
+  // ---------- picking which pet the buttons talk to ----------
+  function select(p) {
+    if (selected === p) return;
+    selected?.wrap.classList.remove("selected");
+    selected = p; p.wrap.classList.add("selected");
+    who.textContent = p.name;
+    tricks.setAttribute("aria-label", `Things to try with ${p.name}`);
+    p.wrap.append(bubble, phone, bar);
+    bubble.hidden = true; bar.hidden = true; hidePhone();
+  }
+
+  // ---------- what a pet does by itself ----------
+  function idle(p) { if (musicOn && !still) { p.state = "music"; return; } p.state = "idle"; p.next = still ? Infinity : 2.5 + Math.random() * 4.5; show(p, A.idle, 0); }
+  function decide(p) {
+    const r = Math.random(), isAster = p.id === "aster";
+    p.next = 3 + Math.random() * 5;
+    if (r < 0.32) return play(p, steps(A.idle, [1, 2, 3, 4, 5, 6, 0], 110));
+    if (r < 0.62) { // wander to an open spot
+      const w = petSize(), room = W() - w;
+      let t = Math.random() * room;
+      for (let i = 0; i < 6 && pets.some(o => o !== p && Math.abs(o.x - t) < w * 0.7); i++) t = Math.random() * room;
+      p.target = t; p.state = "walk"; p.rc = 0;
+      return;
+    }
+    if (r < 0.8) return play(p, isAster
+      ? (Math.random() < 0.5
+        ? [...steps(A.lick, [0, 1, 2], 140), ...steps(A.lick, [3, 4, 3, 4, 3, 4], 180), ...steps(A.lick, [5, 6, 7], 140), [A.idle, 0, 10]]
+        : [...steps(A.yawn, [0, 1, 2], 140), [A.yawn, 3, 260], [A.yawn, 4, 700], ...steps(A.yawn, [5, 6, 7], 150), [A.idle, 0, 10]])
+      : [...steps(Math.random() < 0.5 ? A.lick : A.yawn, [0, 1, 2, 3, 4, 5, 6, 7], 160), [A.idle, 0, 10]]);
+    if (r < 0.9) return play(p, [...steps(A.wave, [0, 1, 2, 3, 2, 3, 2, 1, 0], 140)]);
+    // look over at a friend: a little hop toward them
+    const friend = pets.filter(o => o !== p)[Math.floor(Math.random() * (pets.length - 1))];
+    if (friend) play(p, [...steps(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 10]]);
+  }
+
+  // ---------- the loop ----------
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min(now - last, 60); last = now;
+    beat += dt;
+    for (const p of pets) {
+      // queued frames
+      if (busy(p)) {
+        p.qt += dt;
+        let moved = false;
+        while (p.queue.length && p.qt >= p.queue[0][2]) { p.qt -= p.queue[0][2]; p.queue.shift(); moved = true; }
+        if (!p.queue.length) { const d = p.done; p.done = null; d ? d() : (p.state === "idle" || p.state === "busy") && idle(p); }
+        else if (moved) show(p, p.queue[0][0], p.queue[0][1]);
+        if (busy(p)) continue;
       }
-    }, wait);
+      if (p.state === "walk") {
+        const speed = petSize() * 1.3 / 1000, go = Math.min(Math.abs(p.target - p.x), speed * dt);
+        const right = p.target > p.x;
+        p.x += right ? go : -go; place(p);
+        p.rc += dt / 80; show(p, right ? A.runR : A.runL, Math.floor(p.rc) % 8);
+        if (Math.abs(p.target - p.x) < 0.5) { idle(p); if (p.then) { const t = p.then; p.then = null; t(); } }
+      } else if (p.state === "falling") {
+        p.vy += 0.0032 * dt; p.lift = Math.max(0, p.lift - p.vy * dt); place(p);
+        if (p.lift === 0) { p.state = "busy"; play(p, [...steps(A.jump, [3, 4], 90), [A.idle, 0, 10]]); }
+      } else if (p.state === "music") {
+        show(p, A.bob, Math.floor(beat / (1150 / 16)) % 16);
+      } else if (p.state === "asleep") {
+        if (p.id !== "aster") show(p, A.sleep, Math.floor(beat / 220) % 8);
+        p.zt -= dt; if (p.zt <= 0) { puff(p, "zzz", "z"); p.zt = 1200; }
+      } else if (p.state === "idle") {
+        if (now < p.gazeUntil) continue;
+        if (p.gazeUntil) { p.gazeUntil = 0; show(p, A.idle, 0); }
+        p.next -= dt / 1000;
+        if (p.next <= 0) decide(p);
+      }
+    }
+    requestAnimationFrame(tick);
   }
 
-  // Busy with something you pressed: music, petting, naps and the rest stop each other.
-  function begin(m) {
-    stop();
-    if (mode === "music" && m !== "music") setMusic(false);
-    if (m !== "petting") stopPurr();
-    mode = m;
-  }
-
-  // Her eyes follow your pointer while she's sitting.
+  // Aster's eyes follow your pointer while she's sitting.
   addEventListener("pointermove", e => {
-    lastMove = performance.now();
-    if (mode !== "idle" || e.target === pet || !hasGaze) return;
-    const r = pet.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * 0.35;
-    const dx = e.clientX - cx, dy = e.clientY - cy;
-    if (Math.hypot(dx, dy) < r.width * 0.6) return;
-    const dir = (Math.round(Math.atan2(dx, -dy) / (2 * Math.PI) * 16) + 16) % 16;
-    stop();
-    show(A.gaze, dir);
-    gazeUntil = performance.now() + 1400;
-    timer = setTimeout(function back() {
-      if (mode !== "idle") return;
-      if (performance.now() < gazeUntil) { timer = setTimeout(back, 200); return; }
-      idle();
-    }, 1400);
-  });
+    const p = pets.find(q => q.id === "aster");
+    if (!p || p.state !== "idle" || busy(p) || e.target === p.el) return;
+    const r = p.el.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height * 0.35);
+    if (Math.hypot(dx, dy) < r.width * 0.6 || Math.hypot(dx, dy) > 700) return;
+    show(p, A.gaze, (Math.round(Math.atan2(dx, -dy) / (2 * Math.PI) * 16) + 16) % 16);
+    p.gazeUntil = performance.now() + 1300;
+  }, { passive: true });
 
-  // Petting: rub her head, cheeks, chin or back. Each little stretch of rubbing moves the hand along.
+  // ---------- petting and carrying ----------
   const zones = { head: [A.petHead, [0, 1, 4, 5]], cheek: [A.petHead, [2, 3, 6, 7]], chin: [A.petChinBack, [0, 1, 2, 3]], back: [A.petChinBack, [4, 5, 6, 7]] };
-  function zoneAt(e) {
-    const r = pet.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width - 0.5, fy = (e.clientY - r.top) / r.height;
-    if (fy < 0.4) return "head";
-    if (fy < 0.58) return Math.abs(fx) > 0.13 ? "cheek" : "chin";
-    return "back";
+  function zoneAt(p, e) {
+    const r = p.el.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width - 0.5, fy = (e.clientY - r.top) / r.height;
+    return fy < 0.4 ? "head" : fy < 0.58 ? (Math.abs(fx) > 0.13 ? "cheek" : "chin") : "back";
   }
-  let rub = null;
-  pet.addEventListener("pointerdown", e => {
-    e.preventDefault();
-    if (mode === "asleep") return wake();
-    begin("petting");
-    pet.setPointerCapture(e.pointerId);
-    rub = { x: e.clientX, y: e.clientY, travel: 0, step: 0, zone: zoneAt(e), moved: 0 };
-    const [row, cols] = zones[rub.zone];
-    show(row, cols[0]);
-    startPurr();
-  });
-  pet.addEventListener("pointermove", e => {
-    if (!rub) return;
-    const d = Math.hypot(e.clientX - rub.x, e.clientY - rub.y);
-    rub.x = e.clientX; rub.y = e.clientY; rub.travel += d; rub.moved += d;
-    const z = zoneAt(e);
-    if (z !== rub.zone) { rub.zone = z; rub.step = 0; }
-    if (rub.travel > 16) { rub.travel = 0; rub.step++; }
-    const [row, cols] = zones[rub.zone];
-    show(row, cols[rub.step % cols.length]);
-  });
-  const letGo = () => {
-    if (!rub) return;
-    const tap = rub.moved < 6, zone = rub.zone;
-    rub = null;
-    if (tap) return pat(zone);
-    afterPet();
-  };
-  pet.addEventListener("pointerup", letGo);
-  pet.addEventListener("pointercancel", letGo);
-  pet.addEventListener("keydown", e => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault();
-    if (mode === "asleep") return wake();
-    begin("petting"); startPurr(); pat("head");
-  });
-  // A tap is a few gentle strokes.
-  function pat(zone) {
-    const [row, cols] = zones[zone];
-    play([...cols.slice(0, 2), ...cols.slice(0, 2), ...cols.slice(0, 2)].map(c => [row, c, 260]), afterPet);
+  function bind(p) {
+    p.el.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      select(p);
+      p.el.setPointerCapture(e.pointerId);
+      const r = p.el.getBoundingClientRect();
+      p.rub = { x: e.clientX, y: e.clientY, travel: 0, step: 0, moved: 0, zone: zoneAt(p, e), box: r, carry: false, dx: e.clientX - r.left, dy: e.clientY - r.top, petting: false };
+    });
+    p.el.addEventListener("pointermove", e => {
+      const rub = p.rub; if (!rub) return;
+      const d = Math.hypot(e.clientX - rub.x, e.clientY - rub.y);
+      rub.x = e.clientX; rub.y = e.clientY; rub.moved += d; rub.travel += d;
+      const b = rub.box, outside = e.clientX < b.left - 16 || e.clientX > b.right + 16 || e.clientY < b.top - 16 || e.clientY > b.bottom + 16;
+      if (!rub.carry && outside && p.state !== "asleep") { rub.carry = true; stopPetting(p); p.queue = []; p.state = "held"; p.wrap.classList.add("held"); }
+      if (rub.carry) {
+        const s = stage.getBoundingClientRect(), w = p.el.clientWidth, h = p.el.clientHeight;
+        p.x = Math.max(-w * 0.2, Math.min(W() - w * 0.8, e.clientX - s.left - rub.dx));
+        p.lift = Math.max(0, Math.min(H() - h - 10, (s.bottom - 18) - (e.clientY - rub.dy + h)));
+        place(p); show(p, A.jump, 2);
+        return;
+      }
+      if (rub.moved < 6 || p.state === "asleep") return;
+      if (!rub.petting) startPetting(p);
+      const z = zoneAt(p, e);
+      if (z !== rub.zone) { rub.zone = z; rub.step = 0; }
+      if (rub.travel > 16) { rub.travel = 0; rub.step++; }
+      strokeFrame(p, rub.zone, rub.step);
+    });
+    const letGo = () => {
+      const rub = p.rub; if (!rub) return;
+      p.rub = null;
+      if (rub.carry) { p.wrap.classList.remove("held"); if (p.lift > 0) { p.state = "falling"; p.vy = 0; } else idle(p); return; }
+      if (p.state === "asleep") return wake(p);
+      if (rub.moved < 6) return pat(p, rub.zone);
+      stopPetting(p); p.state = "busy"; play(p, [[A.idle, 2, 500], [A.idle, 1, 120], [A.idle, 0, 10]]);
+    };
+    p.el.addEventListener("pointerup", letGo);
+    p.el.addEventListener("pointercancel", letGo);
+    p.el.addEventListener("keydown", e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault(); select(p);
+      if (p.state === "asleep") return wake(p);
+      pat(p, "head");
+    });
+    p.el.addEventListener("focus", () => select(p));
   }
-  function afterPet() { stopPurr(); play([[A.idle, 2, 500], [A.idle, 1, 120]], idle); }
+  // Aster has hand art; the others close their eyes and enjoy it.
+  function strokeFrame(p, zone, step) {
+    if (p.id === "aster") { const [row, cols] = zones[zone]; show(p, row, cols[step % cols.length]); }
+    else show(p, A.petHead, 0);
+  }
+  function pat(p, zone) {
+    stopMusicFor(p);
+    p.state = "busy"; startPetting(p);
+    const list = p.id === "aster" ? (([row, cols]) => [...cols.slice(0, 2), ...cols.slice(0, 2), ...cols.slice(0, 2)].map(c => [row, c, 260]))(zones[zone])
+                                  : [[A.petHead, 0, 1300], [A.jump, 3, 120]];
+    play(p, [...list, [A.idle, 2, 450], [A.idle, 0, 10]], () => { stopPetting(p); idle(p); });
+  }
 
-  // The purr: a little "purr" floats up, and the sound plays only if you turned it on.
-  let floatTimer = 0;
-  function startPurr() {
-    clearInterval(floatTimer);
-    puff("purr", "purr"); floatTimer = setInterval(() => puff("purr", Math.random() < 0.3 ? "♥" : "purr"), 850);
+  // The purr: little words float up, and the sound plays only if you turned it on.
+  function startPetting(p) {
+    if (p.rub) p.rub.petting = true;
+    p.state = p.state === "held" ? "held" : "busy";
+    p.queue = []; clearInterval(p.purrTimer);
+    puff(p, "purr", "purr");
+    p.purrTimer = setInterval(() => puff(p, "purr", Math.random() < 0.35 ? "♥" : "purr"), 800);
     if (soundOn) {
-      purr = purr || Object.assign(new Audio("site/purr.mp3"), { loop: true, volume: 0.6 });
+      purr = purr || Object.assign(new Audio("site/purr.mp3"), { loop: true, volume: 0.55 });
       purr.currentTime = 0; purr.play().catch(() => {});
     }
   }
-  function stopPurr() { clearInterval(floatTimer); floatTimer = 0; purr && purr.pause(); }
+  function stopPetting(p) { clearInterval(p.purrTimer); p.purrTimer = 0; if (!pets.some(q => q.purrTimer)) purr?.pause(); }
   soundBtn.addEventListener("click", () => {
     soundOn = !soundOn;
     soundBtn.setAttribute("aria-pressed", soundOn);
     soundBtn.querySelector("span").textContent = soundOn ? "Sound on" : "Sound off";
-    if (!soundOn) purr && purr.pause();
+    if (!soundOn) purr?.pause();
   });
 
-  // Little words and notes that float up from her and fade.
-  function puff(kind, text) {
-    const p = document.createElement("span");
-    p.className = "puff " + kind;
-    p.textContent = text;
-    p.style.left = 40 + Math.random() * 30 + "%";
-    actor.appendChild(p);
-    setTimeout(() => p.remove(), 1600);
+  function puff(p, kind, text) {
+    const s = document.createElement("span");
+    s.className = "puff " + kind; s.textContent = text;
+    s.style.left = 35 + Math.random() * 35 + "%";
+    p.wrap.appendChild(s);
+    setTimeout(() => s.remove(), 1600);
   }
 
-  // Music: she bobs to a pretend beat, the same head bob the app draws.
-  let bobTimer = 0, bobStep = 0, noteTimer = 0;
+  // ---------- the buttons ----------
+  // Music: everyone bobs to the same pretend beat, the head bob the app draws.
+  let noteTimer = 0;
   function setMusic(on) {
-    musicBtn.setAttribute("aria-pressed", on);
-    clearInterval(bobTimer); clearInterval(noteTimer);
-    if (!on) return;
-    bobStep = 0;
-    bobTimer = setInterval(() => show(A.bob, bobStep++ % 16), 1150 / 16);
-    noteTimer = setInterval(() => puff("note", Math.random() < 0.5 ? "♪" : "♫"), 575);
+    musicOn = on; musicBtn.setAttribute("aria-pressed", on);
+    clearInterval(noteTimer);
+    pets.forEach(p => {
+      if (on && (p.state === "idle" || p.state === "walk")) { p.queue = []; p.state = "music"; }
+      else if (!on && p.state === "music") idle(p);
+    });
+    if (on) { beat = 0; noteTimer = setInterval(() => { const ps = pets.filter(p => p.state === "music"); ps.length && puff(ps[Math.floor(Math.random() * ps.length)], "note", Math.random() < 0.5 ? "♪" : "♫"); }, 450); }
   }
-  musicBtn.addEventListener("click", () => {
-    if (mode === "music") { setMusic(false); idle(); return; }
-    begin("music"); hidePhone(); setMusic(true);
-  });
+  function stopMusicFor(p) { if (p.state === "music") p.state = "busy"; }
+  musicBtn.addEventListener("click", () => setMusic(!musicOn));
 
-  // A thought bubble, with one of her real lines.
   let bubbleTimer = 0;
   function say(text, ms = 4800) {
-    bubble.textContent = text;
-    said.textContent = text;
-    bubble.hidden = false;
-    clearTimeout(bubbleTimer);
-    bubbleTimer = setTimeout(() => (bubble.hidden = true), ms);
+    bubble.textContent = text; said.textContent = text; bubble.hidden = false;
+    // keep the bubble on screen near the edges
+    bubble.style.translate = "-50% 0";
+    const r = bubble.getBoundingClientRect(), over = Math.min(0, innerWidth - 8 - r.right) + Math.max(0, 8 - r.left);
+    if (over) bubble.style.translate = `calc(-50% + ${over}px) 0`;
+    clearTimeout(bubbleTimer); bubbleTimer = setTimeout(() => (bubble.hidden = true), ms);
   }
   let lastThought = -1;
-  function think() {
-    let i; do { i = Math.floor(Math.random() * thoughts.length); } while (i === lastThought);
-    lastThought = i;
-    say(thoughts[i]);
-  }
+  function think() { let i; do { i = Math.floor(Math.random() * thoughts.length); } while (i === lastThought); lastThought = i; say(thoughts[i]); }
 
-  // The phone by her paws while you're on a call.
   let phoneTimer = 0, phoneEnd = 0;
   function showPhone() {
-    phone.hidden = false;
-    let n = 0;
+    phone.hidden = false; let n = 0;
     clearInterval(phoneTimer); clearTimeout(phoneEnd);
     phoneTimer = setInterval(() => (phone.style.backgroundPositionX = `${-(n++ % 4) * 100 / 3}%`), still ? 600 : 220);
     phoneEnd = setTimeout(hidePhone, 6500);
   }
   function hidePhone() { clearInterval(phoneTimer); clearTimeout(phoneEnd); phone.hidden = true; }
 
-  // Coding agents: a jump when one finishes, a droop when it fails, a coral bar when it needs you.
   function status(text, kind, ms = 3200) {
-    bar.textContent = text;
-    bar.className = "bar " + kind;
-    bar.hidden = false;
-    clearTimeout(bar.t);
-    bar.t = setTimeout(() => (bar.hidden = true), ms);
+    bar.textContent = text; bar.className = "bar " + kind; bar.hidden = false;
+    clearTimeout(bar.t); bar.t = setTimeout(() => (bar.hidden = true), ms);
   }
 
-  // Napping: she curls up until you click her.
-  function nap() {
-    begin("asleep"); hidePhone();
-    play(run(A.sleep, [0, 1, 2, 3, 4, 5, 6, 7], 170), () => {
-      show(A.sleep, 7);
-      const z = () => { if (mode === "asleep") { puff("zzz", "z"); timer = setTimeout(z, 1100); } };
-      z();
-    });
+  function nap(p) {
+    stopMusicFor(p); p.state = "busy";
+    if (p.id === "aster") play(p, steps(A.sleep, [0, 1, 2, 3, 4, 5, 6, 7], 170), () => { p.state = "asleep"; p.zt = 0; show(p, A.sleep, 7); });
+    else { p.state = "asleep"; p.zt = 0; }
   }
-  function wake() {
-    begin("busy");
-    play([...run(A.sleep, [6, 4, 2, 1, 0], 90), ...run(A.yawn, [2, 3], 160), [A.yawn, 4, 500], ...run(A.yawn, [5, 6, 7], 120)], idle);
+  function wake(p) {
+    p.state = "busy";
+    play(p, p.id === "aster"
+      ? [...steps(A.sleep, [6, 4, 2, 1, 0], 90), ...steps(A.yawn, [2, 3], 160), [A.yawn, 4, 500], ...steps(A.yawn, [5, 6, 7], 120), [A.idle, 0, 10]]
+      : [...steps(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 10]]);
   }
+  // A pet asleep or bobbing stops for whatever you press next.
+  const ready = p => { if (p.state === "asleep") { wake(p); return false; } stopMusicFor(p); p.state = "busy"; return true; };
 
   const actions = {
-    think: () => { if (mode === "asleep") wake(); think(); },
-    call: () => { if (mode !== "music") { begin("busy"); play([[A.gaze, 6, 3000], [A.idle, 0, 3000]], idle); } showPhone(); },
-    done: () => { begin("busy"); status("Claude Code finished", "good"); play([...run(A.jump, [0, 1, 2, 3, 4], 100), ...run(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 300]], idle); },
-    failed: () => { begin("busy"); status("Claude Code failed", "bad"); play([...run(A.sad, [0, 1, 2, 3, 4, 5, 6, 7], 150), [A.sad, 7, 1400], [A.idle, 0, 200]], idle); },
-    needs: () => { begin("busy"); status("Claude Code needs you", "needs", 4200); play([...run(A.wave, [0, 1, 2, 3, 2, 3, 2, 1], 150), [A.idle, 0, 300]], idle); },
-    ask: () => { if (mode === "asleep") wake(); else { begin("busy"); play([...run(A.wave, [0, 1, 2, 3, 2, 1], 130), [A.idle, 0, 200]], idle); } say(window.codeCatBrain ? window.codeCatBrain() : "Opening Claude…", 3200); },
-    wave: () => { begin("busy"); play([...run(A.wave, [0, 1, 2, 3, 2, 3, 2, 1, 0], 140)], idle); },
-    nap,
+    ask: p => { if (ready(p)) play(p, [...steps(A.wave, [0, 1, 2, 3, 2, 1], 130), [A.idle, 0, 200]]); say(window.codeCatBrain ? window.codeCatBrain() : "Opening Claude…", 3200); },
+    think: p => { if (p.state === "asleep") wake(p); think(); },
+    call: p => { if (ready(p)) play(p, [[p.id === "aster" ? A.gaze : A.idle, p.id === "aster" ? 6 : 0, 3000], [A.idle, 0, 3000]]); showPhone(); },
+    done: p => { status("Claude Code finished", "good"); if (ready(p)) play(p, [...steps(A.jump, [0, 1, 2, 3, 4], 100), ...steps(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 300]]); },
+    failed: p => { status("Claude Code failed", "bad"); if (ready(p)) play(p, [...steps(A.sad, [0, 1, 2, 3, 4, 5, 6, 7], 150), [A.sad, 7, 1400], [A.idle, 0, 200]]); },
+    needs: p => { status("Claude Code needs you", "needs", 4200); if (ready(p)) play(p, [...steps(A.wave, [0, 1, 2, 3, 2, 3, 2, 1], 150), [A.idle, 0, 300]]); },
+    nap: p => (p.state === "asleep" ? wake(p) : nap(p)),
   };
-  document.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => actions[b.dataset.act]()));
+  document.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => selected && actions[b.dataset.act](selected)));
 
-  // Another pet to play with, from "Meet the pets". Only Aster has looking-around art, so the others don't follow the pointer.
-  const hint = stage.querySelector(".hint");
-  window.codeCatSetPet = p => {
-    begin("busy"); hidePhone(); bubble.hidden = true; bar.hidden = true;
-    pet.style.backgroundImage = `url('${p.sheet}')`;
-    hasGaze = p.id === "aster"; petName = p.name;
-    const he = p.gender === "male";
-    pet.setAttribute("aria-label", `${p.name}. Click or rub ${he ? "him" : "her"} to pet ${he ? "him" : "her"}.`);
-    hint.textContent = `Click ${he ? "him" : "her"}, or rub ${he ? "his" : "her"} head, cheeks, chin or back.`;
-    play([...run(A.wave, [0, 1, 2, 3, 2, 1], 140)], idle);
+  // "Play with" in Meet the pets: picks that pet here, swapping it in on small screens where not everyone fits.
+  window.codeCatSelect = id => {
+    let p = pets.find(q => q.id === id);
+    if (!p) {
+      const def = roster.find(d => d.id === id); if (!def) return;
+      const out = pets.filter(q => q.id !== "aster" && q !== selected).pop() || pets[pets.length - 1];
+      const x = out.x; out.wrap.remove(); pets.splice(pets.indexOf(out), 1);
+      p = add(def, x);
+    }
+    select(p);
+    if (ready(p)) play(p, [...steps(A.wave, [0, 1, 2, 3, 2, 1], 140), [A.idle, 0, 10]]);
   };
 
+  // ---------- start ----------
+  const roster = [{ id: "aster", name: "Aster", gender: "female", sheet: "site/aster.webp" }];
+  stage.style.setProperty("--w", petSize() + "px");
+  select(add(roster[0], (W() - petSize()) / 2));
   stage.classList.add("live");
-  idle();
+  requestAnimationFrame(tick);
+  fetch("pets/pets.json").then(r => (r.ok ? r.json() : {})).then(data => {
+    Object.entries(data || {}).forEach(([id, p]) => {
+      if (/^[a-z0-9-]+$/.test(id) && p.name) roster.push({ id, name: String(p.name), gender: p.gender === "male" ? "male" : "female", sheet: `site/pets/${id}.webp` });
+    });
+    roster.slice(1, many()).forEach(d => add(d, 0));
+    // Aster in the middle, the others around her.
+    const order = [...pets.slice(1)]; order.splice(Math.floor(order.length / 2), 0, pets[0]);
+    pets.length = 0; pets.push(...order);
+    spread();
+  }).catch(() => {});
 }
