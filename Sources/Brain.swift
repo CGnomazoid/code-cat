@@ -63,6 +63,16 @@ enum Brain: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Ones you've set up: apps you installed yourself, and anything you've picked before. Siri and Apple Intelligence come with every Mac,
+    /// so they only count once you've picked them.
+    func isSetUp(_ store: UserDefaults) -> Bool {
+        guard isReady(store) else { return false }
+        return switch self {
+        case .claude, .chatGPT, .ollama, .server: true
+        case .siri, .apple: (store.stringArray(forKey: "picked") ?? []).contains(rawValue)
+        }
+    }
+
     static func current(_ store: UserDefaults) -> Brain { store.string(forKey: "brain").flatMap(Brain.init) ?? .claude }
 }
 

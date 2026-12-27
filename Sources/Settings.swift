@@ -15,6 +15,7 @@ struct SettingsActions {
     var makePet: () -> Void
     var restartGuide: () -> Void
     var allowAccess: () -> Void
+    var allowScreen: () -> Void
     var dev: DevActions?
 }
 
@@ -113,6 +114,8 @@ private struct GeneralSettings: View {
     @AppStorage("thoughts") private var thoughts = true
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = true
+    @AppStorage("roam") private var roam = false
+    @State private var sees = Screenshot.isAllowed
     @State private var login = SMAppService.mainApp.status == .enabled
     @AppStorage("brain") private var brain = Brain.claude
     @State private var trusted = false
@@ -151,6 +154,18 @@ private struct GeneralSettings: View {
                 }
             }
             Section {
+                Toggle("Move out of the way", isOn: $roam)
+                if roam {
+                    ButtonRow("Screen Recording") {
+                        if sees { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                        else { Button("Allow…") { actions.allowScreen() } }
+                    }
+                }
+            } footer: {
+                Text(roam ? "Your pet also naps on top of windows that haven't moved in a while. It likes Claude and ChatGPT best.\n\nScreen Recording is optional: it lets your pet find empty spots inside windows too. The pictures are too small to read, and are never saved or sent. If you just allowed it, quit and open Code Cat again."
+                     : "When your pet covers a window, it can walk to an empty spot nearby, or nap on top of a window that hasn't moved in a while.")
+            }
+            Section {
                 ButtonRow("Accessibility for \((brain.app ?? .claude).name)") {
                     if trusted { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     else { Button("Allow…") { actions.allowAccess() } }
@@ -165,8 +180,8 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, calls, music, beat, summon, follow, purr, menuBar]) { actions.toggled() }
-        .task(id: brain) { while !Task.isCancelled { trusted = (brain.app ?? .claude).canPress; try? await Task.sleep(for: .seconds(1)) } }
+        .onChange(of: [notice, calls, music, beat, summon, follow, purr, menuBar, roam]) { actions.toggled() }
+        .task(id: brain) { while !Task.isCancelled { trusted = (brain.app ?? .claude).canPress; sees = Screenshot.isAllowed; try? await Task.sleep(for: .seconds(1)) } }
     }
 }
 

@@ -100,6 +100,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var ear: MusicEar?, earFor: [AudioObjectID]?
     var home: CGPoint?       // where she lives, while she's up on the welcome guide
     var beforePreview: Sprites?
+    var askLater = false     // for Screen Recording, after the guide
     var phoneArt: [CGImage] = []
     var phoneLook = ""
     var pretendCall: Calls.Kind?   // from the Dev tab
@@ -124,6 +125,17 @@ final class Pet: NSObject, NSWindowDelegate {
     var bannerUp = false
     var nextBannerCheck = 0.0
     var watch: (point: CGPoint, until: Double)?
+    var roaming = Roaming()          // moving out of the way
+    lazy var windowsNow: () -> [Space.Window] = { [weak self] in
+        guard let self else { return [] }
+        return Space.windows(ignoring: self.ownPanels)
+    }
+    var windowFrame: (Int) -> CGRect? = { Space.frame(of: $0) }
+    lazy var look: (@escaping (Space.Picture?) -> Void) -> Void = { [weak self] then in
+        guard let self, Screenshot.isAllowed, let screen = NSScreen.screens.first(where: { $0.visibleFrame == self.screenArea }) else { return then(nil) }
+        let mine = self.ownPanels
+        Task { then(await Space.picture(of: screen, without: mine)) }
+    }
     var testClock: Double?   // self-check only
     var lastMouse = NSEvent.mouseLocation
     var mouseMoved = -100.0
@@ -183,6 +195,7 @@ final class Pet: NSObject, NSWindowDelegate {
             self.carried = false
             if moved {
                 self.keepOnScreen(); self.savePosition()
+                self.roaming.placed = self.now
                 self.play(.jump)
             } else {
                 if self.openWaitingSession() { return }
@@ -291,7 +304,7 @@ final class Pet: NSObject, NSWindowDelegate {
     // MARK: Talking
 
     func compose() {
-        bar.canSwitch = Brain.allCases.contains { $0 != brain && $0.isReady(store) } // apps come and go
+        bar.canSwitch = Brain.allCases.contains { $0 != brain && $0.isSetUp(store) } // apps come and go
         setBar(.compose)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(bar.field)
@@ -319,11 +332,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func takeScreenshot() {
         guard Screenshot.isAllowed else {
             play(.sad)
-            // The first time, macOS asks. After that, only System Settings can change it.
-            if !CGRequestScreenCaptureAccess(), store.bool(forKey: "askedForScreen") {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-            }
-            store.set(true, forKey: "askedForScreen")
+            askForScreen()
             return say("To take screenshots, allow Code Cat to record your screen in System Settings. Then quit and open me again.")
         }
         setBar(.handle)
@@ -388,9 +397,9 @@ final class Pet: NSObject, NSWindowDelegate {
         if anim == .paw, loops { sit() }
     }
 
-    /// Tab in the text box: the next one that's ready to answer. What's typed stays.
+    /// Tab in the text box: the next one you've set up. What's typed stays. With only one, Tab does nothing.
     func switchBrain(_ step: Int) {
-        let all = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
+        let all = Brain.allCases.filter { $0 == brain || $0.isSetUp(store) }
         guard all.count > 1, let i = all.firstIndex(of: brain) else { return }
         store.set(all[(i + step + all.count) % all.count].rawValue, forKey: "brain")
         brainChanged()
@@ -400,6 +409,8 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func brainChanged() {
         brain = Brain.current(store)
+        let picked = store.stringArray(forKey: "picked") ?? []
+        if !picked.contains(brain.rawValue) { store.set(picked + [brain.rawValue], forKey: "picked") }
         nextClaudeCheck = 0
         AccessGuide.dismiss() // it may be about the last app
         bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
@@ -567,6 +578,7 @@ final class Pet: NSObject, NSWindowDelegate {
         updateCall(t)
         if petted { lastTick = t; return }
         updateRunning(t)
+        updateRoaming(t, mouse: mouse)
 
         if let a = anim {
             guard t >= nextFrame else { return }
@@ -577,7 +589,7 @@ final class Pet: NSObject, NSWindowDelegate {
             return
         }
 
-        if dozing, secondsAway() < 1 { return wake() }
+        if dozing, !isNapping, secondsAway() < 1 { return wake() }
         if var s = scene {
             guard t >= nextFrame else { return }
             s.at += 1
@@ -804,7 +816,7 @@ final class Pet: NSObject, NSWindowDelegate {
                      talkTo: { [weak self] in self?.store.set($0.rawValue, forKey: "brain"); self?.brainChanged() },
                      setUpServer: { [weak self] in self?.showSettings(tab: 1) },
                      resize: { [weak self] in self?.resize(to: $0) }, rename: { [weak self] in self?.rename($0) },
-                     preview: { [weak self] in self?.preview($0) }) { [weak self] in self?.usePet($0) }
+                     preview: { [weak self] in self?.preview($0) }, roam: { [weak self] in self?.setRoaming($0, seeing: $1) }) { [weak self] in self?.usePet($0) }
         if opening {
             setHidden(false)
             if home == nil { home = feet }
@@ -823,8 +835,15 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Carried or called away: from then on she's on her own again.
     func leaveGuide() { home = nil }
 
+    /// What was chosen in the guide. macOS asks about the screen once the guide is closed, because saying yes there can restart her.
+    func setRoaming(_ on: Bool, seeing: Bool) {
+        store.set(on, forKey: "roam")
+        askLater = on && seeing
+    }
+
     func guideClosed() {
         preview(nil)
+        if askLater { askLater = false; if testClock == nil, !Screenshot.isAllowed { askForScreen() } }
         guard home != nil else { return }
         home = nil
         // All done: off to the top right corner.
@@ -867,14 +886,14 @@ final class Pet: NSObject, NSWindowDelegate {
         settings.show(store: store, actions: SettingsActions(
             brainChanged: { [weak self] in self?.brainChanged() },
             resize: { [weak self] in self?.resize(to: $0) },
-            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0 },
+            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0; self?.roaming.nextLook = 0 },
             usePet: { [weak self] in self?.usePet($0) },
             petName: { [weak self] in self?.sprites.name ?? "" },
             rename: { [weak self] in self?.rename($0) },
             addPet: { [weak self] in self?.addPet() },
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
-            allowAccess: { [weak self] in self?.askForAccess() },
+            allowAccess: { [weak self] in self?.askForAccess() }, allowScreen: { [weak self] in self?.askForScreen() },
             dev: devActions), tab: tab)
     }
 

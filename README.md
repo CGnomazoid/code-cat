@@ -54,7 +54,7 @@ You can say no to all of these and still pet her and type to her.
 | **Accessibility** | Pressing Send and starting voice in Claude or ChatGPT, and typing into Siri. Your Mac will say she wants to control your computer. | Your message still shows up in Claude or ChatGPT, but you have to press Return yourself. No voice in those apps, and no typing to Siri. |
 | **Local network** | Using an AI model on another computer in your house, if you have one. | That model won't answer. |
 | **Microphone** | Dictation. | No dictation. |
-| **Screen Recording** | Screenshots, only when you click that button. | No screenshots. |
+| **Screen Recording** | Screenshots when you click that button, and finding empty spots inside windows if you let your pet move out of the way. | No screenshots. She can still move out of the way, but she only knows where your windows are, not what's in them. |
 
 For Accessibility, a little card pops up next to System Settings and shows you what to click. On macOS 27.3 or later you can allow just the app she's talking to instead of your whole Mac. Pick that one.
 
@@ -65,10 +65,11 @@ You can change any of these later in **System Settings › Privacy & Security**.
 ![The buttons under Aster, and her text box with a screenshot in it](docs/buttons.png)
 
 - **Pet her.** Click her, then rub her head, cheeks or body.
-- **Type to Claude.** Hover over her, click the pencil, type, press Return. Press Tab while typing to ask someone else, such as ChatGPT or Siri.
+- **Type to Claude.** Hover over her, click the pencil, type, press Return. If you've set up more than one AI, press Tab while typing to switch.
 - **Talk to Claude.** The microphone is dictation. The camera takes a screenshot: drag out an area, or press Space and click a window. The sound wave is voice chat.
 - **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
+- **Let her get out of your way.** If you turn it on, she walks to an empty spot when she's covering a window. See [Moving out of the way](#moving-out-of-the-way).
 - **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, gets a little phone when you're on a call, talking to an AI or using your microphone, and curls up to sleep if you're gone for five minutes.
 
 ## Make her yours
@@ -115,8 +116,19 @@ Hover over her and click the gear, or right-click her and pick **Settings…**. 
 - turn off purring, looking at notifications, the keyboard shortcut or the menu bar icon
 - open her when you log in
 - hide her when Claude is closed (or ChatGPT or Ollama, if that's who you picked)
+- let her move out of the way
 
 She won't run around if you have Reduce Motion or Low Power Mode on.
+
+### Moving out of the way
+
+This is off unless you say yes in the welcome guide or turn on **Settings… › General › Move out of the way**.
+
+When she's covering part of a window, she looks for an empty spot nearby and walks there. She waits a little between moves, gives you a moment after you've put her somewhere yourself, and stays on the same display. She won't move while you're petting her, typing to her or reading her answer, or while your cursor is on her.
+
+When things are quiet, she curls up on top of a window that hasn't moved in a while. Claude and ChatGPT are her favorites. Drag the window and she rides along.
+
+It works without any permission, but then she only knows where your windows are. That's fine if some of your desktop is showing. If you keep one window filling the screen, the best she can do is go to its edge. Allow **Screen Recording** and she can find empty spots inside windows too. You have to quit and reopen Code Cat after allowing it, and your Mac may check with you again now and then.
 
 ### Remove her
 
@@ -184,6 +196,7 @@ I don't have a server and I don't collect anything.
 - **Dictation** happens on your Mac. It might download Apple's speech model the first time.
 - **Accessibility** lets her read the front window of Claude, ChatGPT or Siri to find the right button or text box and check that your message is there. She doesn't save any of it.
 - **Screenshots** are only taken when you click the button, and only go to whoever you picked, with your message. For Claude, ChatGPT and Siri, the picture goes on your clipboard for a moment, then what was there is put back.
+- **Moving out of the way** is off until you turn it on. With Screen Recording allowed, she takes a picture of the screen she's on when she might be covering something, at most every couple of seconds and usually much less. It's a quarter of the size, too small to read. She checks it for empty areas, then it's gone. It's never saved and never leaves your Mac. Without that permission she only checks where windows are.
 - **Calls:** she checks which app is using the microphone, so her little phone can show a call, the AI you're talking to, or just a microphone when it could be anything, such as a website. She doesn't listen, and doesn't know who you're talking to.
 - **Notifications:** she can tell that one popped up, not what it says.
 - **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.

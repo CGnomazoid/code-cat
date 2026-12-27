@@ -281,8 +281,12 @@ extension Pet {
         _ = wait(2, mouse: spot) { bar.mode == .compose }
         expect("summon opens the text box", bar.mode == .compose && run == nil)
         do {
-            // Tab goes round everyone who's ready and comes back, and what's typed survives.
+            // Tab goes round everyone who's set up and comes back, and what's typed survives.
             let before = store.string(forKey: "brain"), first = brain
+            store.set([first.rawValue], forKey: "picked")
+            expect("Siri and Apple Intelligence wait until you pick them", [Brain.siri, .apple].allSatisfy { $0 == first || !$0.isSetUp(store) })
+            bar.canSwitch = false; shot("8-tab-alone")
+            store.set(Brain.allCases.map(\.rawValue), forKey: "picked"); compose()
             let ready = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
             func press(_ s: Selector) { _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: s) }
             bar.setText(""); shot("8-tab-hint")
@@ -296,7 +300,7 @@ extension Pet {
             press(#selector(NSResponder.insertBacktab(_:)))
             expect("shift-tab goes back one", brain == seen.last)
             expect("the draft survives switching", bar.field.stringValue.hasPrefix("What should I name") && bar.mode == .compose)
-            store.set(before, forKey: "brain"); brainChanged(); bar.setText("")
+            store.set(before, forKey: "brain"); brainChanged(); bar.setText(""); store.removeObject(forKey: "picked")
         }
         do {
             var sent: String?
@@ -320,6 +324,10 @@ extension Pet {
         }
         summon()
         expect("summon again closes it", bar.mode == .handle)
+        checkSpace(into: dir, expect) { [self] seconds, mouse, done in
+            let start = testClock!
+            while testClock! - start < seconds, !done() { testClock! += 1.0 / 30; tick(mouse: mouse) }
+        }
 
         // Other people's pets.
         let extra = URL(fileURLWithPath: dir).deletingLastPathComponent().appending(path: "pets")
@@ -346,6 +354,154 @@ extension Pet {
         expect("plain http only at home", ["http://localhost:1/v1", "http://192.168.1.5/v1", "http://mini.local/v1", "https://api.example.com/v1"].allSatisfy { (try? Server.url($0, "x")) != nil }
             && ["http://api.example.com/v1", "http://192.168.evil.com/v1", "http://10.0.0.1.evil.com", "ftp://localhost", "", "localhost:1234"].allSatisfy { (try? Server.url($0, "x")) == nil })
         exit(0)
+    }
+
+    /// Finding empty space, on made-up screens. Nothing here looks at the real one.
+    private func checkSpace(into dir: String, _ expect: (String, Bool) -> Void, _ wait: (Double, CGPoint, () -> Bool) -> Void) {
+        let screen = NSScreen.screens.first { $0.visibleFrame == screenArea }!.frame, area = screenArea
+        let was = (windowsNow, look, feet)
+        defer { (windowsNow, look) = (was.0, was.1); move(feet: was.2); store.set(false, forKey: "roam"); roaming = Roaming() }
+        let whole = Space.Window(frame: area, front: true)
+        enum Screen: String { case page, busy, dark, blank }
+        func draw(_ kind: Screen) -> Space.Picture {
+            let w = Int(screen.width / 4), h = Int(screen.height / 4)
+            let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            c.scaleBy(x: 0.25, y: 0.25)
+            c.setFillColor(NSColor(white: kind == .dark ? 0.12 : 1, alpha: 1).cgColor); c.fill(CGRect(origin: .zero, size: screen.size))
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+            // Text everywhere but the right third, or everywhere at all.
+            let words = String(repeating: "She sat by the window and watched the rain come down. ", count: 12) as NSString
+            let ink = NSColor(white: kind == .dark ? 0.75 : 0.15, alpha: 1), width = kind == .busy ? screen.width : screen.width * 0.66
+            if kind != .blank { for y in stride(from: 0, to: screen.height, by: 20) {
+                words.draw(in: CGRect(x: 0, y: y, width: width, height: 18), withAttributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: ink])
+            } }
+            NSGraphicsContext.restoreGraphicsState()
+            let i = c.makeImage()!
+            try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "space-\(kind.rawValue).png"))
+            return Space.Picture(i, frame: screen)!
+        }
+        let middle = CGPoint(x: area.midX, y: area.midY - catSize.height / 2), away = CGPoint(x: area.minX + 5, y: area.maxY - 5)
+        let her = covered(at: middle)
+        var pictures: [Screen: Space.Picture] = [:]
+        for kind in [Screen.page, .busy, .dark, .blank] { pictures[kind] = draw(kind) }
+        // Where the text really ends, since lines wrap early.
+        let page = pictures[.page]!
+        let lastInk = (0..<page.width).last { x in (0..<page.height).contains { page.bytes[($0 * page.width + x) * 4] < 200 } }!
+        let margin = screen.minX + CGFloat(lastInk + 1) * 4
+        func space(_ k: Screen?, _ w: [Space.Window]) -> Space { Space(area: area, windows: w, picture: k.flatMap { pictures[$0] }, her: her.size) }
+        for k in [Screen.page, .dark] {
+            let s = space(k, [whole]), to = s.better(than: her, avoiding: [])
+            expect(String(format: "\(k): leaves the text (%.2f) for the empty margin (%.2f)", s.score(her), to.map(s.score) ?? -1), to.map { $0.minX >= margin - 4 && $0.minX < margin + 40 && area.contains($0) } ?? false)
+            let there = to ?? her
+            expect("\(k): stays once she's there", s.better(than: there, avoiding: []) == nil)
+            let other = s.better(than: her, avoiding: [there])
+            expect("\(k): keeps off the cursor", other.map { !$0.intersects(there) } ?? false)
+        }
+        expect("a busy screen has nowhere better, so she stays", space(.busy, [whole]).better(than: her, avoiding: []) == nil)
+        expect("a blank window is fine to sit on", space(.blank, [whole]).better(than: her, avoiding: []) == nil)
+        let half = Space.Window(frame: CGRect(x: area.minX, y: area.minY, width: area.width * 0.6, height: area.height), front: true)
+        let blind = space(nil, [half]).better(than: her, avoiding: [])
+        expect("without a picture: steps to a window's side or the desktop", blind.map { $0.minX >= half.frame.maxX - her.width - 40 } ?? false)
+        expect("without a picture: bare desktop is fine", space(nil, []).better(than: her, avoiding: []) == nil)
+        let full = space(nil, [whole]).better(than: her, avoiding: [])
+        expect("without a picture: goes to the edge of a window that fills the screen", full.map { r in r.minX - area.minX < her.width + 24 || area.maxX - r.maxX < 40 || r.minY - area.minY < 40 } ?? false)
+        // A window with a strip of desktop above it too thin for her: she'd overlap its toolbar.
+        let low = Space.Window(frame: CGRect(x: area.minX, y: area.minY, width: area.width, height: area.height - her.height * 0.7), front: true)
+        let high = her.offsetBy(dx: 0, dy: low.frame.maxY - her.height * 0.3 - her.minY)
+        let calmer = space(nil, [low])
+        expect("without a picture: keeps off toolbars", calmer.score(high) > calmer.crowded && calmer.better(than: her, avoiding: []).map { $0.maxY < low.frame.maxY - 60 } ?? false)
+        let began = Date(); _ = space(.page, [whole]).better(than: her, avoiding: []); let ms = Date().timeIntervalSince(began) * 1000
+        expect(String(format: "deciding is quick (%.1f ms)", ms), ms < 60)
+
+        // The real thing, on the fake clock.
+        var looks = 0, kind = Screen.page
+        windowsNow = { [whole] }
+        look = { then in looks += 1; then(pictures[kind]) }
+        func ready() {
+            store.set(true, forKey: "roam"); roaming = Roaming(); looks = 0; kind = .page
+            stopRunning(); bar.apply(.handle); strokes = Petting(); pose = nil; dragging = false; carried = false; home = nil
+            secondsAway = { 0 }; calm = { false }; isCalm = false; waiting = [:]; move(feet: middle); sit(); lastMouse = away
+        }
+        func moves(within s: Double = 40, mouse: CGPoint? = nil) -> Bool { var ran = false; wait(s, mouse ?? away) { ran = ran || run != nil; return ran }; return ran }
+        ready()
+        let began2 = testClock!, went = moves(), after = testClock! - began2
+        wait(5, away) { run == nil }
+        expect(String(format: "walks to the margin by herself (after %.1fs, two looks)", after), went && looks == 2 && after < 8 && covered(at: feet).minX >= margin - 4 && store.string(forKey: "feet") == NSStringFromPoint(feet))
+        expect("then stays for ten minutes", !moves(within: 600))
+        ready(); _ = moves(); wait(5, away) { run == nil }; move(feet: middle); let again = testClock!
+        let second = moves(within: 200)
+        expect(String(format: "waits between moves (%.0fs)", testClock! - again), second && testClock! - again > 18)
+        ready(); kind = .busy
+        expect("doesn't wander when there's nowhere better", !moves(within: 120))
+        ready(); windowsNow = { [] }
+        expect("takes no pictures on the bare desktop", !moves() && looks == 0)
+        windowsNow = { [whole] }
+        let rules: [(String, () -> Void, () -> Void)] = [
+            ("switched off", { self.store.set(false, forKey: "roam") }, {}),
+            ("carried", { self.dragging = true; self.carried = true }, {}),
+            ("the text box is open", { self.bar.apply(.compose) }, {}),
+            ("a bubble is showing", { self.bubble.open() }, { self.bubble.close() }),
+            ("a thought is showing", { self.thought.open("Hm.", until: 1e12) }, { self.thought.close() }),
+            ("on the welcome guide", { self.home = middle }, { self.home = nil }),
+            ("you just put her there", { self.roaming.placed = self.now + 10 }, {}),
+            ("you're away", { self.secondsAway = { 200 } }, { self.secondsAway = { 0 } }),
+        ]
+        for (name, set, undo) in rules {
+            ready(); set()
+            let still = !moves(within: 45)
+            expect("stays put, and doesn't look, when \(name)", still && looks == 0 && feet == middle)
+            undo()
+        }
+        ready()
+        let cheek = CGPoint(x: middle.x, y: middle.y + catSize.height * 0.6)
+        expect("stays put when the cursor is on her", !moves(within: 45, mouse: cheek) && looks == 0)
+        ready(); strokes.begin(at: now)
+        var petted = 0, moved = false
+        for i in 0..<300 { strokes.begin(at: now); wait(0.1, CGPoint(x: cheek.x + CGFloat(i % 2) * 6, y: cheek.y)) { false }; petted += pose == nil ? 0 : 1; moved = moved || run != nil }
+        expect("stays put while petted", petted > 250 && !moved && looks == 0)
+        ready(); roaming.placed = now - Roaming.respect + 20
+        expect("moves again a while after you put her down", !moves(within: 15) && moves(within: 20))
+        ready(); store.set(false, forKey: "roam"); roaming.placed = now; findSpotNow()
+        expect("Find a Spot Now skips the waiting", run != nil && looks == 1)
+        ready(); calm = { true }; isCalm = true
+        var everRan = false; wait(20, away) { everRan = everRan || run != nil; return feet != middle }
+        expect("with Reduce Motion she fades to the new spot", !everRan && feet != middle); calm = { false }; isCalm = false; panel.alphaValue = 1
+
+        // Naps on window tops.
+        let w1 = Space.Window(frame: CGRect(x: area.minX + 100, y: area.minY + 60, width: 700, height: 300), id: 11, app: "com.apple.finder")
+        var claude = Space.Window(frame: CGRect(x: area.minX + 150, y: area.minY + 90, width: 800, height: 320), front: true, id: 12, app: DesktopApp.claude.bundleID)
+        let corner = CGPoint(x: area.maxX - 120, y: area.minY + barSpace)
+        func nap() { ready(); windowsNow = { [claude, w1] }; windowFrame = { $0 == 12 ? claude.frame : nil }; move(feet: corner) }
+        let real = windowFrame
+        nap(); wait(50, away) { false }
+        expect("doesn't nap on a window that only just stopped", roaming.perch == nil && feet == corner)
+        wait(60, away) { roaming.perch != nil }
+        expect("picks Claude's window over another one", roaming.perch?.window == 12 && feet.y == claude.frame.maxY && claude.frame.minX + 80 < feet.x && feet.x < claude.frame.maxX)
+        wait(60, away) { isNapping }; wait(20, away) { false }
+        expect("falls asleep there, and typing doesn't wake her", isNapping)
+        claude.frame = claude.frame.offsetBy(dx: 40, dy: 12); wait(1, away) { false }
+        expect("rides along when the window moves", feet.y == claude.frame.maxY && isNapping)
+        wait(1, CGPoint(x: feet.x, y: feet.y + catSize.height * 0.3)) { !dozing }
+        expect("wakes when you reach for her", !dozing && roaming.perch != nil)
+        bar.apply(.handle); wait(90, away) { isNapping }
+        expect("goes back to sleep", isNapping)
+        windowsNow = { [w1] }; windowFrame = { _ in nil }; wait(1, away) { false }
+        expect("gets up when the window closes", roaming.perch == nil && !dozing)
+        nap(); wait(110, away) { roaming.perch != nil }
+        let cover = Space.Window(frame: claude.frame.offsetBy(dx: 0, dy: 100), front: true, id: 13)
+        windowsNow = { [cover, claude, w1] }; wait(3, away) { roaming.perch == nil }
+        expect("gets down when something covers it", roaming.perch == nil)
+        nap(); wait(110, away) { roaming.perch != nil }; store.set(false, forKey: "roam"); wait(1, away) { false }
+        expect("switching it off ends the nap", roaming.perch == nil && !dozing)
+        windowFrame = real; windowsNow = { [whole] }; stopRunning()
+
+        // A picture that arrives after you've picked her up is ignored.
+        ready(); var late: ((Space.Picture?) -> Void)?
+        look = { late = $0 }; roaming.suspicious = true
+        wait(6, away) { late != nil }; roaming.suspicious = true; dragging = true; late?(pictures[.page]); dragging = false
+        expect("a late picture can't move her", late != nil && run == nil && feet == middle)
+        ready()
+        bar.apply(.handle); layoutBar(animated: false)
     }
 
     /// `--check-welcome DIR`: draws every page of the guide, and has a made-up version 3 pet arrive while it waits.
@@ -422,6 +578,17 @@ extension Pet {
             let inMenu = menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Sir Fluff" }
             let named = sprites.name; rename("")
             expect("a new name is used everywhere, and an empty one goes back to Aster", named == "Sir Fluff" && inMenu && sprites.name == "Aster" && (try? Sprites.astra().name) == "Aster")
+            for dark in [false, true] {
+                welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                welcome.model?.offerSpace(sprites); await shot("7-space-\(dark ? "dark" : "light")")
+                welcome.model?.page = .see; await shot("7-see-\(dark ? "dark" : "light")")
+            }
+            let long = try Sprites.astra(); long.name = String(repeating: "Mister Fluff ", count: 3).trimmingCharacters(in: .whitespaces)
+            welcome.model?.offerSpace(long); await shot("7-space-long")
+            setRoaming(true, seeing: true); let both = store.bool(forKey: "roam") && askLater
+            setRoaming(true, seeing: false); let some = store.bool(forKey: "roam") && !askLater
+            setRoaming(false, seeing: false)
+            expect("moving out of the way is only on after a yes, and only asks about the screen after another", both && some && !store.bool(forKey: "roam") && !askLater)
             leaveGuide(); welcome.close()
             self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()
             let was = feet

@@ -10,11 +10,12 @@ struct WelcomeActions {
     var setUpServer: () -> Void
     var resize: (Double) -> Void
     var rename: (String) -> Void
+    var roam: (_ on: Bool, _ seeing: Bool) -> Void
     var preview: (PetShelf.Entry?) -> Void   // shows a pet on the desktop before it's chosen
     var close: () -> Void
 }
 
-enum WelcomePage: Equatable { case name, talk, start, have, make, website, ready, phone }
+enum WelcomePage: Equatable { case name, talk, start, have, make, website, ready, space, see, phone }
 
 @MainActor
 final class WelcomeModel: ObservableObject {
@@ -28,12 +29,14 @@ final class WelcomeModel: ObservableObject {
     @Published var style = PetMaker.styles[0]
     @Published var pocket: PocketPet?              // for the iPhone page
     @Published var size = 1.5
+    private(set) var leaving: Sprites?            // who they ended up with, for the last pages
     var original = PetShelf.firstName             // what it's called before the guide changes it
     @Published var pick: Brain                    // sets the guide's colors too
     @Published private(set) var ready: Set<Brain> = []
     private(set) var brain: Brain                 // the one in use
     let hasApp: Bool
     private let isReady: (Brain) -> Bool
+    var canSee: () -> Bool = { Screenshot.isAllowed }
     private let place: URL
     private var known: Set<String>
 
@@ -62,6 +65,9 @@ final class WelcomeModel: ObservableObject {
         if keep { brain = pick } else { pick = brain }
         page = .start
     }
+
+    /// Once they have a pet: may it move out of the way?
+    func offerSpace(_ s: Sprites) { leaving = s; page = .space }
 
     /// The last page, for people who also want their pet on their iPhone. Skipped if it can't be made.
     func offerPhone(_ s: Sprites?) -> Bool {
@@ -111,6 +117,8 @@ struct WelcomeView: View {
                 case .make: make
                 case .website: website
                 case .ready: ready
+                case .space: space
+                case .see: see
                 case .phone: phone
                 }
             }
@@ -147,7 +155,7 @@ struct WelcomeView: View {
             default:
                 Button("Back") {
                     model.problem = nil
-                    model.page = model.page == .website ? .make : model.page == .start ? .talk : .start
+                    model.page = model.page == .website ? .make : model.page == .start ? .talk : model.page == .see ? .space : .start
                 }
                 .buttonStyle(GuideButton())
                 Spacer()
@@ -204,7 +212,7 @@ struct WelcomeView: View {
             VStack(spacing: 10) {
                 choice("wand.and.stars", "Make my pet", "Turn a photo into a pet with ChatGPT", main: true) { model.page = .make }
                 choice("tray.and.arrow.down.fill", "I already have a ChatGPT pet", "Find it on this Mac or add its file") { model.page = .have }
-                choice("heart.fill", "Keep this look for now", "You can do this later: right-click, then Pet") { if !model.offerPhone(current) { actions.close() } }
+                choice("heart.fill", "Keep this look for now", "You can do this later: right-click, then Pet") { model.offerSpace(current) }
             }
             .padding(.top, 20)
         }
@@ -291,12 +299,46 @@ struct WelcomeView: View {
             VStack(spacing: 0) {
                 headline("Here's \(called)!", "Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for \(PetShelf.firstName).", big: true)
                 sizes.padding(.top, 26).padding(.horizontal, 20)
-                Button { actions.usePet(e); actions.rename(called); s.name = called; if !model.offerPhone(s) { actions.close() } } label: { Text("Use \(called)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
+                Button { actions.usePet(e); actions.rename(called); s.name = called; model.offerSpace(s) } label: { Text("Use \(called)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
                     .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction).padding(.top, 26)
             }
             .padding(.horizontal, 32)
         }
     }
+
+    private var space: some View {
+        let who = model.leaving?.name ?? model.petName
+        return VStack(spacing: 0) {
+            Demo(.outOfTheWay, sprites: model.leaving ?? current).frame(width: 300, height: 170).padding(.bottom, 18)
+            headline("Should \(who) stay out of your way?", "If \(who) is covering a window, \(who) can walk to an empty spot nearby.\nIt may also nap on top of a window you haven't moved in a while.")
+            VStack(spacing: 10) {
+                choice("figure.walk", "Yes, move out of the way", "You can turn this off any time in Settings", main: true) {
+                    actions.roam(true, false)
+                    if model.canSee() { leave() } else { model.page = .see }
+                }
+                choice("mappin.and.ellipse", "No, stay where I put it", "\(who) only moves when you do the moving") { actions.roam(false, false); leave() }
+            }
+            .padding(.top, 22)
+        }
+        .padding(.horizontal, 52)
+    }
+
+    private var see: some View {
+        let who = model.leaving?.name ?? model.petName
+        return VStack(spacing: 0) {
+            IconTile(icon: "eye.fill", palette: palette, size: 60).padding(.bottom, 18)
+            headline("Can \(who) peek at your screen?", "This helps \(who) find empty spots inside your windows, not just around them.\nThe pictures are too small to read. They stay on this Mac and are never saved.")
+            VStack(spacing: 10) {
+                choice("eye.fill", "Yes, allow it", "Your Mac will ask about Screen Recording after this guide", main: true) { actions.roam(true, true); leave() }
+                choice("macwindow", "No, just go by where windows are", "This works best when some of your desktop is showing") { actions.roam(true, false); leave() }
+            }
+            .padding(.top, 22)
+            Text("If you allow it, your Mac may check with you again now and then.").font(.callout).foregroundStyle(.secondary).padding(.top, 14)
+        }
+        .padding(.horizontal, 52)
+    }
+
+    private func leave() { if !model.offerPhone(model.leaving ?? current) { actions.close() } }
 
     @ViewBuilder private var phone: some View {
         if let p = model.pocket {
@@ -567,7 +609,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     var onClose: () -> Void = {}
 
     func show(_ model: WelcomeModel? = nil, current: Sprites, in area: NSRect? = nil, talkTo: @escaping (Brain) -> Void = { _ in }, setUpServer: @escaping () -> Void = {},
-              resize: @escaping (Double) -> Void = { _ in }, rename: @escaping (String) -> Void = { _ in }, preview: @escaping (PetShelf.Entry?) -> Void = { _ in },
+              resize: @escaping (Double) -> Void = { _ in }, rename: @escaping (String) -> Void = { _ in }, preview: @escaping (PetShelf.Entry?) -> Void = { _ in }, roam: @escaping (Bool, Bool) -> Void = { _, _ in },
               usePet: @escaping (PetShelf.Entry?) -> Void) {
         if window?.isVisible != true || model != nil {
             let w = window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -579,7 +621,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             self.model = m
             self.talkTo = talkTo
             let host = NSHostingController(rootView: WelcomeView(
-                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, preview: preview, close: { [weak self] in self?.close() }), current: current))
+                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, roam: roam, preview: preview, close: { [weak self] in self?.close() }), current: current))
             host.sizingOptions = [] // or it adds the title bar's height
             w.contentViewController = host
             w.setContentSize(WelcomeView.size(for: m.size))

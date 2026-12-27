@@ -44,6 +44,7 @@ extension Pet {
         setHidden(false)
         leaveGuide()
         stopRunning()
+        roaming.moved = now // called over: she stays a while
         let m = NSEvent.mouseLocation
         let to = fit(CGPoint(x: m.x, y: m.y + 24), in: screenArea(at: m))
         let far = hypot(to.x - feet.x, to.y - feet.y)
