@@ -39,7 +39,7 @@ struct SettingsView: View {
     /// The sidebar's pages, in sidebar order. The numbers are the tabs that showSettings(tab:) opens, so they never change:
     /// Updates came later and got the next free one.
     enum Page: Int, CaseIterable, Hashable {
-        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, developer = 5
+        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, feedback = 7, developer = 5
 
         var name: String {
             switch self {
@@ -49,6 +49,7 @@ struct SettingsView: View {
             case .agents: "Coding Agents"
             case .updates: "Updates"
             case .advanced: "Advanced"
+            case .feedback: "Feedback"
             case .developer: "Developer"
             }
         }
@@ -61,6 +62,7 @@ struct SettingsView: View {
             case .agents: "terminal"
             case .updates: "arrow.triangle.2.circlepath"
             case .advanced: "switch.2"
+            case .feedback: "exclamationmark.bubble"
             case .developer: "hammer"
             }
         }
@@ -96,6 +98,7 @@ struct SettingsView: View {
                 case .agents: CodeSettings()
                 case .updates: Form { UpdateSettings(updates: actions.updates, update: actions.update) }.formStyle(.grouped)
                 case .advanced: AdvancedSettings(actions: actions)
+                case .feedback: FeedbackSettings(store: store)
                 case .developer: if let dev = actions.dev { DevSettings(actions: dev) }
                 case .general: GeneralSettings(actions: actions)
                 }
