@@ -87,7 +87,15 @@ final class Chat {
 
     init(brain: Brain, store: UserDefaults) { self.brain = brain; self.store = store }
 
-    func cancel() { task?.cancel(); task = nil }
+    func cancel() { task?.cancel(); task = nil; asking = nil }
+    private var asking: [String: Any]?   // the question being answered
+
+    /// Ends the answer early. The part that was given still counts as said.
+    func stop(at answer: String) {
+        if let asking { history = Array((history + [asking, ["role": "assistant", "content": answer]]).suffix(40)) }
+        cancel()
+    }
+    var turns: Int { history.count }
 
     /// `onText` gets the whole answer so far each time it grows.
     func ask(_ text: String, picture: CGImage? = nil, as petName: String, onText: @escaping (String) -> Void, onEnd: @escaping (Error?) -> Void) {
@@ -95,6 +103,7 @@ final class Chat {
         let key = "actLikeCat-\(brain.rawValue)"
         let inCharacter = store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault
         let system = inCharacter ? "You are \(petName), a small, warm, clever cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed." : nil
+        asking = message(text, picture)
         task = Task {
             do {
                 let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, onText)
@@ -102,6 +111,7 @@ final class Chat {
                 guard !answer.isEmpty else { throw PetProblem(errorDescription: "The model didn't say anything back.") }
                 history += [message(text, picture), ["role": "assistant", "content": answer]]
                 history = Array(history.suffix(40))
+                asking = nil
                 onEnd(nil)
             } catch { if !Task.isCancelled { onEnd(error) } }
         }

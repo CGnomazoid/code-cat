@@ -219,7 +219,7 @@ final class Pet: NSObject, NSWindowDelegate {
             guard let self else { return }
             self.bar.listening = false
             if let problem {
-                NSLog("Code Cat: dictation: \(problem)")
+                record.error("dictation: \(problem.localizedDescription, privacy: .public)")
                 self.bar.setHint(problem.localizedDescription)
                 self.play(.sad)
             }
@@ -235,7 +235,10 @@ final class Pet: NSObject, NSWindowDelegate {
         music.onChange = { [weak self] in self?.nextCallCheck = 0 }
         bar.onSwitch = { [weak self] in self?.switchBrain($0) }
         brainChanged()
-        bubble.model.close = { [weak self] in self?.closeBubble() }
+        bubble.model.close = { [weak self] in
+            guard let self else { return }
+            if self.bubble.model.busy, !self.bubble.model.answer.isEmpty { self.stopAnswer() } else { self.closeBubble() }
+        }
         panel.orderFrontRegardless()
         play(.wave)
 
@@ -316,16 +319,36 @@ final class Pet: NSObject, NSWindowDelegate {
         guard let app = brain.app else { return ask(text) }
         setBar(.handle)
         play(.waiting, loop: true)
-        offerAccessOnce("askedForSend")
         let borrowed = bar.picture.flatMap { Screenshot.borrowClipboard(for: $0) }
         app.send(text, pasting: borrowed != nil) { [weak self] outcome in
             guard let self else { return }
-            if outcome != .failed { self.bar.setText(""); self.bar.picture = nil } // keep the draft if the app never opened
-            self.finish(outcome)
-            if borrowed != nil, outcome == .openedOnly {
-                // Left on the clipboard for them to paste.
-                self.say("I couldn't send that one by myself. If your screenshot isn't in the chat, press ⌘V there to add it, then send.")
-            } else { borrowed?.giveBack() }
+            // Left on the clipboard for them to paste, if she couldn't.
+            var leave = false
+            if borrowed != nil, case .openedOnly = outcome { leave = true }
+            if !leave { borrowed?.giveBack() }
+            self.sent(outcome, to: app, picture: borrowed != nil)
+        }
+    }
+
+    /// What she does once a message is on its way, or isn't. She's only happy when it was really sent.
+    func sent(_ outcome: DesktopApp.Outcome, to app: DesktopApp, picture: Bool) {
+        // Claude and ChatGPT open with the message filled in. Siri can't, so the only copy is hers: keep it.
+        let unseen = outcome == .openedOnly(.noMessage) || outcome == .openedOnly(.noWindow)
+        let theyHaveIt = outcome == .done || (outcome != .failed && app.link != nil && !unseen)
+        if theyHaveIt { bar.setText(""); bar.picture = nil }
+        switch outcome {
+        case .done: play(.jump)
+        case .failed:
+            play(.sad)
+            say("I couldn't open \(app.name). Your message is still in my text box.")
+        case .openedOnly(let why):
+            play(theyHaveIt ? .wave : .sad)
+            if unseen, app.link != nil { say("I opened \(app.name), but couldn't tell if your message got there. I kept a copy in my text box.") }
+            else if !theyHaveIt { say("I couldn't type that into \(app.name). Your message is still in my text box, so you can copy it or try again.") }
+            else if picture { say("Your message is in \(app.name), but I couldn't send it. If your screenshot isn't there, press ⌘V to add it, then send.") }
+            else if why != .notAllowed { say("Your message is in \(app.name), but I couldn't press Send. Press Return there to send it.") }
+            // After the message is over there, so the two don't open on top of each other.
+            if why == .notAllowed { offerAccessOnce("askedForSend") }
         }
     }
 
@@ -337,9 +360,10 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         setBar(.handle)
         Task {
-            panel.alphaValue = 0 // out of the way of whatever is behind her
+            let mine = [panel, bubble.panel, thought.panel] + [playing?.toy.panel].compactMap { $0 }
+            mine.forEach { $0.alphaValue = 0 } // out of the way of whatever is behind her
             let shot = await Screenshot.take()
-            panel.alphaValue = 1
+            mine.forEach { $0.alphaValue = 1 }
             guard let shot else { return }
             bar.picture = shot
             compose()
@@ -390,6 +414,13 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     /// Closing the bubble ends the conversation.
+    /// Stop, partway through an answer: what's there stays, and so does the chat.
+    func stopAnswer() {
+        chat?.stop(at: bubble.model.answer)
+        bubble.model.busy = false
+        if anim == .paw, loops { sit() }
+    }
+
     func closeBubble() {
         chat?.cancel()
         chat = nil
@@ -436,7 +467,9 @@ final class Pet: NSObject, NSWindowDelegate {
     func startListening(file: URL? = nil) {
         let before = bar.field.stringValue.trimmingCharacters(in: .whitespaces)
         dictation.onText = { [weak self] heard in self?.bar.setText(before.isEmpty ? heard : before + " " + heard) }
+        bar.micIsOn = false
         bar.listening = true
+        dictation.onReady = { [weak self] in self?.bar.micIsOn = true }
         dictation.start(file: file)
     }
 
@@ -452,11 +485,22 @@ final class Pet: NSObject, NSWindowDelegate {
             return
         }
         guard let app = brain.app else { return finish(.failed) }
-        if !app.canPress { askForAccess() } // voice can't start without it
-        app.voice { [weak self] in self?.finish($0 == .openedOnly ? .failed : $0) }
+        guard app.canPress else { // voice can't start without it
+            sit()
+            say("To start voice in \(app.name) for you, I need Accessibility. Turn it on, then try again.")
+            return askForAccess()
+        }
+        app.voice { [weak self] in self?.finish($0, voiceIn: app.name) }
     }
 
-    func finish(_ o: DesktopApp.Outcome) { play(o == .failed ? .sad : .jump) }
+    func finish(_ o: DesktopApp.Outcome, voiceIn name: String = "Siri") {
+        play(o == .done ? .jump : .sad)
+        switch o {
+        case .done: break
+        case .failed: say("I couldn't open \(name).")
+        case .openedOnly: say("I couldn't find the voice button in \(name). It's open, so you can start voice there yourself.")
+        }
+    }
 
     func offerAccessOnce(_ key: String) {
         let key = "\(key)-\(brain.rawValue)"

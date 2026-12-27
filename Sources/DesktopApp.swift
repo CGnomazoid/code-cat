@@ -1,5 +1,9 @@
 import AppKit
 import ApplicationServices
+import OSLog
+
+/// What she did and where it stopped, never what you wrote. In Console, search for "local.codecat".
+let record = Logger(subsystem: "local.codecat", category: "steps")
 
 /// An AI app on this Mac that she hands messages to.
 /// Links open a new chat with the text filled in, but can't press Send or start voice,
@@ -26,7 +30,10 @@ struct DesktopApp: Sendable {
 
     static let maxPrompt = 14_336 // Claude's own limit for link text
 
-    enum Outcome { case done, openedOnly, failed }
+    /// `openedOnly` says how far she got.
+    enum Outcome: Equatable { case done, openedOnly(Stop), failed }
+    enum Stop: String { case notAllowed = "not allowed to press buttons", noWindow = "couldn't see the app's window", noMessage = "didn't find the message in its box"
+        case noPicture = "the picture didn't show up", noButton = "didn't find the button", notNew = "the new chat didn't load" }
 
     /// Whether she may press buttons in this app. From macOS 27.3 people can allow single apps.
     var canPress: Bool {
@@ -51,30 +58,30 @@ struct DesktopApp: Sendable {
             guard page.composerContains(prompt) else {
                 // No link to fill it in: type into the empty message box, then check it on the next look.
                 if link == nil, let box = page.fields.first(where: { $0.text.isEmpty }) { box.node.type(prompt) }
-                return false
+                return page.isEmpty ? .noWindow : .noMessage
             }
             if pasting {
                 guard let before = paste.before else {
-                    guard let box = page.composer(prompt) else { return false }
+                    guard let box = page.composer(prompt) else { return .noMessage }
                     AXUIElementSetAttributeValue(box.el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
                     paste.before = page.extras; paste.at = waited
                     Self.key(9, .maskCommand, pid) // command-V
-                    return false
+                    return .noPicture
                 }
-                guard page.extras > before, waited - paste.at > 1.5 else { return false }
+                guard page.extras > before, waited - paste.at > 1.5 else { return .noPicture }
             }
-            if link == nil { return Self.key(36, [], pid) } // return
-            guard let b = page.button(sendButtons), b.enabled else { return false }
-            return b.press()
+            if link == nil { return Self.key(36, [], pid) ? nil : .noButton } // return
+            guard let b = page.button(sendButtons), b.enabled else { return .noButton }
+            return b.press() ? nil : .noButton
         }
     }
 
     func voice(then: @escaping (Outcome) -> Void) {
         open(nil, then: then) { page, waited, _ in
             // Don't start voice in whatever chat was open before the new one loads.
-            guard (newChatPath != nil && page.path == newChatPath) || waited > 3 else { return false }
-            guard let b = page.button(voiceButtons), b.enabled else { return false }
-            return b.press()
+            guard (newChatPath != nil && page.path == newChatPath) || waited > 3 else { return page.isEmpty ? .noWindow : .notNew }
+            guard let b = page.button(voiceButtons), b.enabled else { return page.isEmpty ? .noWindow : .noButton }
+            return b.press() ? nil : .noButton
         }
     }
 
@@ -90,27 +97,36 @@ struct DesktopApp: Sendable {
         return true
     }
 
-    private func open(_ prompt: String?, then: @escaping (Outcome) -> Void, attempt: @escaping (Page, Double, pid_t) -> Bool) {
+    private func open(_ prompt: String?, then: @escaping (Outcome) -> Void, attempt: @escaping (Page, Double, pid_t) -> Stop?) {
+        let then: (Outcome) -> Void = { [name] o in
+            switch o {
+            case .done: record.info("\(name, privacy: .public): done")
+            case .openedOnly(let why): record.error("\(name, privacy: .public): opened, but \(why.rawValue, privacy: .public)")
+            case .failed: record.error("\(name, privacy: .public): didn't open")
+            }
+            then(o)
+        }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return then(.failed) }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         let opened: @Sendable (NSRunningApplication?, Error?) -> Void = { running, error in
             guard let running, error == nil else { return DispatchQueue.main.async { then(.failed) } }
-            guard canPress else { return DispatchQueue.main.async { then(.openedOnly) } }
+            guard canPress else { return DispatchQueue.main.async { then(.openedOnly(.notAllowed)) } }
             let pid = running.processIdentifier
             DispatchQueue.global(qos: .userInitiated).async {
                 let root = AXUIElementCreateApplication(pid)
                 AXUIElementSetMessagingTimeout(root, 1)
                 // Electron only builds its accessibility tree when asked.
-                AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+                let shown = AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+                if shown != .success, link != nil { record.notice("\(name, privacy: .public): wouldn't show its buttons (\(shown.rawValue))") }
                 defer { AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanFalse) }
                 let start = Date()
-                var ok = false
-                while !ok, Date().timeIntervalSince(start) < 15 {
+                var stuck: Stop? = .noWindow
+                while stuck != nil, Date().timeIntervalSince(start) < 15 {
                     Thread.sleep(forTimeInterval: 0.3)
-                    ok = attempt(Page(app: root), Date().timeIntervalSince(start), pid)
+                    stuck = attempt(Page(app: root), Date().timeIntervalSince(start), pid)
                 }
-                DispatchQueue.main.async { then(ok ? .done : .openedOnly) }
+                DispatchQueue.main.async { [stuck] in then(stuck.map { .openedOnly($0) } ?? .done) }
             }
         }
         if let link, let url = URL(string: link(prompt)) {
@@ -149,6 +165,7 @@ struct DesktopApp: Sendable {
         private(set) var images = 0
         /// Goes up when a picture is added to the message: its thumbnail and remove button.
         var extras: Int { buttons.count + images }
+        var isEmpty: Bool { buttons.isEmpty && fields.isEmpty }
 
         init(app: AXUIElement) {
             let top = Node(el: app)

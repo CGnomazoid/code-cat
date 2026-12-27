@@ -272,6 +272,7 @@ extension Pet {
         expect("her buttons are all one height", icons.count == 5 && icons.allSatisfy { $0.size.height == 18 })
         expect("hides along with whoever she talks to", Brain.claude.companion == DesktopApp.claude.bundleID && Brain.chatGPT.companion == DesktopApp.chatGPT.bundleID
             && Brain.ollama.companion != nil && [.siri, .apple, .server].allSatisfy { (b: Brain) in b.companion == nil && !b.companionIsClosed })
+        act("licking", sprites.lick(times: 4)) // even in the middle of a wash
         noticeBanner(in: NSScreen.screens[0].frame, now)
         _ = wait(1, mouse: spot)
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
@@ -324,6 +325,29 @@ extension Pet {
         }
         summon()
         expect("summon again closes it", bar.mode == .handle)
+        do { // What she does after sending, for every way it can end.
+            func after(_ o: DesktopApp.Outcome, _ app: DesktopApp, picture: Bool = false) -> (mood: Anim?, draft: Bool, said: String?) {
+                closeBubble(); sit(); bar.setText("Buy milk")
+                sent(o, to: app, picture: picture)
+                defer { closeBubble(); bar.setText("") }
+                return (anim, bar.field.stringValue == "Buy milk", bubble.isOpen ? bubble.model.answer : nil)
+            }
+            let ok = after(.done, .claude), lost = after(.openedOnly(.noButton), .claude), pic = after(.openedOnly(.noPicture), .claude, picture: true)
+            let siri = after(.openedOnly(.noMessage), .siri), shut = after(.failed, .claude), unseen = after(.openedOnly(.noWindow), .claude)
+            expect("only jumps for joy when it was really sent", ok.mood == .jump && [lost, pic, siri, shut, unseen].allSatisfy { $0.mood != .jump })
+            expect("says what to do when it wasn't", ok.said == nil && lost.said?.contains("Return") == true && pic.said?.contains("⌘V") == true && siri.said != nil && shut.said != nil)
+            expect("keeps your message unless the app has it", !ok.draft && !lost.draft && siri.draft && shut.draft && unseen.draft)
+            finish(.openedOnly(.noButton), voiceIn: "Claude")
+            expect("says why voice didn't start", anim == .sad && bubble.model.answer.contains("voice")); closeBubble()
+            chat = Chat(brain: .server, store: store); bubble.model.answer = "Half an ans"; bubble.model.busy = true; bubble.open()
+            bubble.model.close()
+            expect("Stop keeps the answer so far", bubble.isOpen && !bubble.model.busy && bubble.model.answer == "Half an ans" && chat != nil)
+            bubble.model.close(); expect("then Close closes it", !bubble.isOpen && chat == nil); bubble.model.answer = ""
+            bar.micIsOn = false; bar.listening = true; let early = bar.field.placeholderAttributedString?.string
+            bar.micIsOn = true; let on = bar.field.placeholderAttributedString?.string; bar.listening = false
+            expect("only says Listening once the microphone is on", early == "Getting ready…" && on == "Listening…")
+            sit()
+        }
         checkSpace(into: dir, expect) { [self] seconds, mouse, done in
             let start = testClock!
             while testClock! - start < seconds, !done() { testClock! += 1.0 / 30; tick(mouse: mouse) }

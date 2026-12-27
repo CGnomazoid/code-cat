@@ -126,7 +126,8 @@ final class BeatFinder {
                 if s > fit.sum { fit = (length, back, s) }
             }
         }
-        guard fit.sum > 5 * x.reduce(0, +) / Float(c) else { return nil }
+        // Plain hiss gets up to 6.6 by luck; made-up songs get 26 or more.
+        guard fit.sum > 8 * x.reduce(0, +) / Float(c) else { return nil }
         // A sound is noticed one step after it starts, on average half of one.
         return Beat(length: fit.length * Self.step, at: end - (Double(n) / Double(hop) + fit.back + 0.5) * Self.step)
     }
