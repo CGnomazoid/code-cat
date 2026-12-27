@@ -6,3 +6,4 @@ HANDOFF.md
 *.dSYM/
 .build/
 __pycache__/
+docs/assistant-icons/

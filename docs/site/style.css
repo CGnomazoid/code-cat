@@ -59,27 +59,54 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
 .meta { color: var(--muted); font-size: .92rem; margin: .5rem 0 0; }
 
 /* The demo stage. Aster is drawn from aster.webp, 8 columns x 15 rows of the app's own frames; demo.js picks the frame. */
-.stage {
+/* The playground: every pet on screen, positioned by demo.js. --w is set by the script from the screen width. */
+.playground {
+  --w: 132px;
   position: relative;
-  max-width: 44rem;
-  margin: 2.4rem auto 0;
-  padding-top: 6.5rem;
-  border-bottom: 2px solid var(--line);
+  max-width: 68rem;
+  height: calc(var(--w) * 208 / 192 + 150px);
+  margin: 1.6rem auto 0;
   user-select: none;
   -webkit-user-select: none;
+  touch-action: pan-y;
 }
-.actor { position: relative; width: var(--w); margin: 0 auto; --w: 176px; }
-@media (max-width: 520px) { .actor { --w: 140px; } }
+.floor {
+  position: absolute;
+  left: 0; right: 0; bottom: 10px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--fill) 16%, transparent), transparent 70%);
+  pointer-events: none;
+}
+.actor { position: absolute; left: 0; bottom: 18px; width: var(--w); will-change: transform; z-index: 1; }
+.actor.selected { z-index: 3; }
+.actor.held { z-index: 6; }
+.actor::after { /* a soft shadow under each pet */
+  content: ""; position: absolute; left: 18%; right: 18%; bottom: -4px; height: 10px; border-radius: 50%;
+  background: rgba(60, 35, 20, .16); filter: blur(3px); z-index: -1;
+}
+.actor.held::after { opacity: .4; }
 .pet {
   width: var(--w);
   height: calc(var(--w) * 208 / 192);
   background: url(aster.webp) 0 0 / calc(var(--w) * 8) calc(var(--w) * 208 / 192 * 15) no-repeat;
   cursor: grab;
   touch-action: none;
+  transition: filter .2s ease;
 }
+.pet:hover { filter: drop-shadow(0 6px 10px rgba(60, 35, 20, .18)); }
 .pet:active { cursor: grabbing; }
-.pet:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.hint { color: var(--muted); font-size: .9rem; margin: .5rem 0 .6rem; }
+.pet:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; border-radius: 16px; }
+.tag {
+  position: absolute; left: 50%; top: 100%; translate: -50% 6px;
+  padding: .05rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600;
+  background: var(--card); color: var(--muted); border: 1px solid var(--line);
+  opacity: 0; transition: opacity .2s ease; pointer-events: none; white-space: nowrap;
+}
+.actor:hover .tag, .actor.selected .tag { opacity: 1; }
+.actor.selected .tag { color: var(--tint); border-color: color-mix(in srgb, var(--tint) 45%, var(--line)); }
+.hint { color: var(--muted); font-size: .92rem; margin: 1.6rem 0 .2rem; }
+.hint b { color: var(--tint); }
 
 .bubble {
   position: absolute;
@@ -253,13 +280,7 @@ footer p { margin: .3rem 0; }
 .play-with { white-space: nowrap; margin-top: .8rem; font: inherit; font-size: .88rem; min-height: 40px; padding: .35rem .9rem; border-radius: 999px; border: 1.5px solid var(--tint); background: transparent; color: var(--tint); cursor: pointer; }
 .play-with:hover { background: color-mix(in srgb, var(--tint) 10%, transparent); }
 .play-with:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
-.small-label { margin-top: 1.2rem; font-size: .9rem; }
-.chooser { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; max-width: 46rem; margin: 0 auto; }
-.chooser button { font: inherit; font-size: .88rem; display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; padding: .2rem .8rem .2rem .25rem; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
-.chooser button[aria-checked="true"] { border: 2px solid var(--tint); }
-.chooser button:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
-.chooser .face { width: 36px; height: 39px; background-repeat: no-repeat; background-size: 36px 39px; }
-.chooser [data-pet="aster"] .face { background-size: 288px 585px; }
+
 .pets img { width: 120px; margin: 0 auto .4rem; }
 .pets h3 { margin: 0; }
 .pets .kind { color: var(--accent-dark); font-size: .85rem; margin: .1rem 0 .3rem; }
@@ -417,3 +438,55 @@ footer p { margin: .3rem 0; }
 .napper:focus-visible { outline: 3px solid #fff; outline-offset: 2px; border-radius: 12px; }
 @media (max-width: 520px) { .napper { width: 84px; height: calc(84px * 208 / 192); background-size: 672px 1365px; } }
 .desk .puff.zzz { position: absolute; z-index: 1000; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+
+/* ---------- Polish: depth, motion as you scroll, livelier type ---------- */
+.hero h1 {
+  font-size: clamp(3rem, 8.5vw, 5rem);
+  letter-spacing: -.035em;
+  background: linear-gradient(100deg, var(--ink) 30%, color-mix(in srgb, var(--fill) 80%, var(--ink)) 70%, var(--ink));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.pitch { font-size: clamp(1.1rem, 2.4vw, 1.35rem); }
+h2 { font-size: clamp(1.6rem, 3.6vw, 2.2rem); letter-spacing: -.02em; }
+section { padding: 3.6rem 0; }
+.download { position: relative; overflow: hidden; }
+.download::after { /* a light that sweeps across on hover */
+  content: ""; position: absolute; inset: 0; translate: -120% 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .35) 50%, transparent 70%);
+  transition: translate .7s ease;
+}
+.download:hover::after { translate: 120% 0; }
+.features li {
+  position: relative;
+  padding: 1.3rem 1.3rem 1.2rem;
+  transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease, background-color .45s ease;
+}
+.features li:hover {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--tint) 40%, var(--line));
+  box-shadow: 0 14px 30px color-mix(in srgb, var(--fill) 14%, transparent), 0 2px 6px rgba(0, 0, 0, .05);
+}
+.feat-pet { display: block; width: 72px; height: 78px; margin: -.3rem 0 .4rem -.4rem; background: url(aster.webp) 0 0 / 576px 1170px no-repeat; }
+.note, .pets li { transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease, background-color .45s ease; }
+.pets li:hover { transform: translateY(-4px); box-shadow: 0 14px 30px color-mix(in srgb, var(--fill) 14%, transparent); border-color: color-mix(in srgb, var(--tint) 40%, var(--line)); }
+.tricks button { transition: transform .15s ease, border-color .2s ease, background-color .2s ease; }
+.tricks button:hover { transform: translateY(-2px); }
+.tricks button:active { transform: translateY(1px); }
+.brains button { transition: transform .15s ease, border-color .2s ease, background-color .45s ease; }
+.brains button:hover { transform: translateY(-2px); }
+.desk { transition: box-shadow .3s ease; }
+.desk:hover { box-shadow: 0 24px 50px rgba(40, 25, 15, .22), inset 0 0 0 1px rgba(0, 0, 0, .06); }
+
+/* Things fade up as they scroll into view (polish.js adds .reveal and then .in). */
+.js .reveal { opacity: 0; transform: translateY(22px); transition: opacity .7s ease, transform .7s cubic-bezier(.2, .7, .2, 1); transition-delay: var(--delay, 0s); }
+.js .reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .js .reveal { opacity: 1; transform: none; transition: none; }
+  .features li:hover, .pets li:hover, .tricks button:hover, .brains button:hover { transform: none; }
+  .download::after { display: none; }
+}
+.tile.has-icon { background: none; overflow: hidden; }
+.tile.has-icon svg { display: none; }
+.tile.has-icon img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.tile.has-icon.glyph { background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1); }
+.tile.has-icon.glyph img { width: 74%; height: 74%; object-fit: contain; }
