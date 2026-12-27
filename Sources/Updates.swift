@@ -545,18 +545,19 @@ extension Pet {
         let notes = store.stringArray(forKey: "updateNotes") ?? []
         // Only what's turned on in Advanced is worth asking for again. Read now, before a lost one turns itself off.
         let using = Set(Advanced.Feature.allCases.filter { Advanced.isOn($0, store) }.compactMap(\.allowedName))
-        // Once, for people who had an older copy: the update flow was rebuilt, so this was their last hard update.
-        let sorry = !store.bool(forKey: "updateFlowNote") && (before != nil || store.bool(forKey: "welcomed"))
-        store.set(true, forKey: "updateFlowNote") // new installs never need it
+        // The release's own note (Resources/whats-new.txt, written by release.sh), once per version,
+        // for people who had an older copy. New installs never see it.
+        let note = Self.whatsNew.flatMap { store.string(forKey: "whatsNewShown") != "\(updates.mine)" && (before != nil || store.bool(forKey: "welcomed")) ? $0 : nil }
+        store.set("\(updates.mine)", forKey: "whatsNewShown")
         store.set("\(updates.mine)", forKey: "ranVersion")
         store.removeObject(forKey: "updateNotes")
         guard let before, before < updates.mine else {
-            if sorry {
+            if let note {
                 Task {
                     try? await Task.sleep(for: .seconds(2))
                     guard !welcome.isOpen, bar.mode != .compose else { return }
                     play(.wave)
-                    say(Self.rebuilt)
+                    say(note)
                 }
             }
             return
@@ -567,15 +568,21 @@ extension Pet {
             let have = Self.allowedNow(brain: brain)
             if had.contains("login"), !have.contains("login") { try? SMAppService.mainApp.register() } // they had it on
             guard !welcome.isOpen, bar.mode != .compose else { return }
-            greet(lost: had.filter { !have.contains($0) && (using.contains($0) || ["key", "login"].contains($0)) }, had: had, notes: notes, sorry: sorry)
+            greet(lost: had.filter { !have.contains($0) && (using.contains($0) || ["key", "login"].contains($0)) }, had: had, notes: notes, note: note)
         }
     }
 
     /// Says she's new, and kindly explains what the Mac wants to be asked again.
-    static let rebuilt = "Sorry you had to do all that again, we rebuilt our update flow so next time an update will be a single click!"
+    /// What this release wants to tell people, if it says anything. Plain text, kept short.
+    static var whatsNew: String? {
+        guard let u = Bundle.main.url(forResource: "whats-new", withExtension: "txt"),
+              let t = try? String(contentsOf: u, encoding: .utf8) else { return nil }
+        let s = String(t.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        return s.isEmpty ? nil : s
+    }
 
-    func greet(lost: [String], had: [String], notes: [String], sorry: Bool = false) {
-        var s = (sorry ? Self.rebuilt + "\n\n" : "") + "All done! I'm version \(updates.mine) now.", offers: [BubbleText.Offer] = []
+    func greet(lost: [String], had: [String], notes: [String], note: String? = nil) {
+        var s = "All done! I'm version \(updates.mine) now.", offers: [BubbleText.Offer] = []
         let words = [("press", "press Send and start voice for you"), ("screen", "see the screen"), ("microphone", "hear you when you dictate")].filter { lost.contains($0.0) }.map(\.1)
         if words.isEmpty { s += news(notes) } else {
             s += "\n\nYour Mac treats every new version of me as a different app, so I need your OK again to \(words.formatted(.list(type: .and).locale(Locale(identifier: "en")))). Nothing went wrong, and your settings are all still here."
@@ -589,6 +596,7 @@ extension Pet {
         if had.contains("key"), brain == .server {
             s += "\n\nYour Mac may also ask for your password before I can read the key you saved for your server. If you'd rather not, say no and type the key in again in Settings."
         }
+        if let note { s += "\n\n" + note } // the release's own words, last
         say(s, offers: offers)
     }
 
