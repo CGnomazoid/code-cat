@@ -103,7 +103,7 @@ struct WelcomeView: View {
                 case .phone: phone
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(model.page).transition(.opacity)
             footer
         }
@@ -148,13 +148,12 @@ struct WelcomeView: View {
 
     private var talk: some View {
         VStack(spacing: 0) {
-            Stage(sprites: current, height: 116).padding(.top, 8)
+            Stage(sprites: current, height: 124)
             headline("Who should \(current.name) talk to?", "When you ask \(current.name) something, this is who answers.\nYou can change it any time in Settings.").padding(.top, 16)
-            BrainCards(pick: $model.pick, ready: model.ready)
-            .padding(.top, 20)
+            BrainCards(pick: $model.pick, ready: model.ready).padding(.top, 22)
+            ServerLink(pick: $model.pick).padding(.top, 14)
             about(model.pick).padding(.top, 14)
-            Spacer(minLength: 0)
-            ServerLink(pick: $model.pick)
+                .frame(height: 66, alignment: .top) // the same for everyone, so picking never moves the page
         }
         .padding(.horizontal, 36)
     }
@@ -176,7 +175,7 @@ struct WelcomeView: View {
 
     private var start: some View {
         VStack(spacing: 0) {
-            if let astra { Stage(sprites: astra, height: 168).padding(.top, 14) }
+            if let astra { Stage(sprites: astra, height: 168) }
             headline("Meet Astra. Now let's get yours.", "Astra is a real cat, and she's just here to get you started.\nYour Code Cat can be your own cat, your dog, or anything you like.").padding(.top, 22)
             VStack(spacing: 10) {
                 choice("wand.and.stars", "Make my pet", "Turn a photo into a pet with ChatGPT", main: true) { model.page = .make }
@@ -208,7 +207,7 @@ struct WelcomeView: View {
             }
             .font(.callout).padding(.horizontal, 4)
         }
-        .padding(.horizontal, 32).padding(.top, 12)
+        .padding(.horizontal, 32)
     }
 
     private var make: some View {
@@ -264,7 +263,7 @@ struct WelcomeView: View {
     @ViewBuilder private var ready: some View {
         if let e = model.fresh, let s = try? PetShelf.open(e) {
             VStack(spacing: 0) {
-                Stage(sprites: s, height: 250).padding(.top, 52)
+                Stage(sprites: s, height: 250)
                 headline("Here's \(e.name)!", "Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for Astra.", big: true).padding(.top, 30)
                 Button { actions.usePet(e); if !model.offerPhone(s) { actions.close() } } label: { Text("Use \(e.name)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
                     .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction).padding(.top, 26)
@@ -288,7 +287,6 @@ struct WelcomeView: View {
                         .lineLimit(1).frame(maxWidth: 122, alignment: .leading).padding(20)
                 }.clipShape(.rect(cornerRadius: 34, style: .continuous))
                 .shadow(color: .black.opacity(0.2), radius: 14, y: 7)
-                .padding(.top, 14)
                 .accessibilityElement().accessibilityLabel("A widget with \(p.name) in it")
                 headline("Take \(p.name) with you?", "Optional: Claude can put \(p.name) on your iPhone's Home Screen. Tap to pet, and the mood changes through the day.\(p.isPixels ? " The widget is pixel art, so your pet's picture doesn't have to go on the web." : "")").padding(.top, 22)
                 VStack(spacing: 12) {
@@ -317,7 +315,14 @@ struct WelcomeView: View {
     // MARK: Pieces
 
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView { VStack(alignment: .leading, spacing: 14, content: content).padding(.horizontal, 32).padding(.top, 12).padding(.bottom, 24) }
+        let inside = content()
+        return GeometryReader { room in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) { inside }.padding(.horizontal, 32).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: room.size.height) // short pages sit in the middle
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
             .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22) } }
     }
 
