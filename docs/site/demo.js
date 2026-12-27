@@ -11,7 +11,6 @@
   const bubble = document.getElementById("bubble");
   const phone = document.getElementById("phone");
   const bar = document.getElementById("bar");
-  const yarn = document.getElementById("yarn");
   const soundBtn = document.getElementById("sound");
   const musicBtn = document.getElementById("music");
   const said = document.getElementById("said");
@@ -26,7 +25,7 @@
     "I'm not jealous of Safari. I'm just sitting closer.",
   ];
 
-  let mode = "idle", timer = 0, x = 0, frame = [A.idle, 0], lastMove = performance.now(), gazeUntil = 0;
+  let mode = "idle", timer = 0, frame = [A.idle, 0], lastMove = performance.now(), gazeUntil = 0;
   let purr = null, soundOn = false, hasGaze = true, petName = "Aster";
 
   // Shows one cell of the atlas. Bob and gaze run on into the next row.
@@ -72,13 +71,9 @@
     }, wait);
   }
 
-  // Busy with something you pressed: music, petting, yarn and the rest stop each other.
+  // Busy with something you pressed: music, petting, naps and the rest stop each other.
   function begin(m) {
     stop();
-    if (mode === "yarn") { // called away mid-chase: back to her spot
-      x = 0; actor.style.transform = "";
-      yarn.getAnimations().forEach(a => a.cancel()); yarn.hidden = true;
-    }
     if (mode === "music" && m !== "music") setMusic(false);
     if (m !== "petting") stopPurr();
     mode = m;
@@ -232,51 +227,6 @@
     bar.t = setTimeout(() => (bar.hidden = true), ms);
   }
 
-  // Yarn: she runs after it, then trots back to her spot.
-  function moveTo(target, done) {
-    if (still) { x = target; actor.style.transform = `translateX(${x}px)`; return done(); }
-    const row = target > x ? A.runR : A.runL;
-    let c = 0, last = performance.now();
-    const speed = Math.max(stage.clientWidth * 0.55, 260); // px per second
-    show(row, 0);
-    const step = now => {
-      if (mode !== "yarn") return;
-      const dt = (now - last) / 1000; last = now;
-      const dir = Math.sign(target - x), go = Math.min(Math.abs(target - x), speed * dt);
-      x += dir * go;
-      actor.style.transform = `translateX(${x}px)`;
-      c += dt / 0.08;
-      show(row, Math.floor(c) % 8);
-      if (Math.abs(target - x) < 0.5) return done();
-      requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }
-  function throwYarn() {
-    begin("yarn"); hidePhone();
-    const half = stage.clientWidth / 2, room = Math.max(half - pet.clientWidth * 0.55, 60);
-    const side = Math.random() < 0.5 ? -1 : 1, to = side * room * (0.75 + Math.random() * 0.25);
-    yarn.hidden = false;
-    const from = x + side * pet.clientWidth * 0.25;
-    yarn.animate([
-      { transform: `translate(${from}px, -${pet.clientHeight * 0.55}px) rotate(0deg)` },
-      { transform: `translate(${(from + to) / 2}px, -${pet.clientHeight * 0.95}px) rotate(${side * 220}deg)`, offset: 0.4 },
-      { transform: `translate(${to}px, 0) rotate(${side * 520}deg)`, offset: 0.75 },
-      { transform: `translate(${to + side * 10}px, 0) rotate(${side * 600}deg)` },
-    ], { duration: still ? 1 : 1100, easing: "ease-out", fill: "forwards" });
-    play([[A.idle, 0, 250], [A.gaze, side > 0 ? 5 : 11, 450]], () => {
-      const near = to - side * pet.clientWidth * 0.35;
-      moveTo(near, () => {
-        play([...run(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 400], ...run(A.wave, [1, 2, 3, 2], 140), [A.idle, 0, 500]], () => {
-          yarn.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: "forwards" }).onfinish = () => {
-            yarn.hidden = true; yarn.getAnimations().forEach(a => a.cancel());
-          };
-          moveTo(0, idle);
-        });
-      });
-    });
-  }
-
   // Napping: she curls up until you click her.
   function nap() {
     begin("asleep"); hidePhone();
@@ -292,7 +242,6 @@
   }
 
   const actions = {
-    yarn: throwYarn,
     think: () => { if (mode === "asleep") wake(); think(); },
     call: () => { if (mode !== "music") { begin("busy"); play([[A.gaze, 6, 3000], [A.idle, 0, 3000]], idle); } showPhone(); },
     done: () => { begin("busy"); status("Claude Code finished", "good"); play([...run(A.jump, [0, 1, 2, 3, 4], 100), ...run(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 300]], idle); },

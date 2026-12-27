@@ -27,13 +27,15 @@
   }
   const run = (row, cols, ms) => cols.map(c => [row, c, ms]);
 
+  // The highest a window's top edge may go: room for her whole sprite sitting on it, under the menu bar.
+  const minTop = () => 26 + ch() * 0.86 + 10;
   // Windows start where their data-x / data-y say, as shares of the desk.
   function layout() {
     const W = desk.clientWidth, H = desk.clientHeight;
     wins.forEach(w => {
       w.style.width = Math.min(+w.dataset.w * W, +w.dataset.max || 9999) + "px";
       w.style.left = Math.min(+w.dataset.x * W, W - w.offsetWidth - 8) + "px";
-      w.style.top = Math.min(+w.dataset.y * H, H - w.offsetHeight - 30) + "px";
+      w.style.top = Math.max(minTop(), Math.min(+w.dataset.y * H, H - w.offsetHeight - 30)) + "px";
     });
   }
   layout();
@@ -77,7 +79,7 @@
         const t = Math.min((now - t0 - 180) / dur, 1);
         if (t < 0) return requestAnimationFrame(step);
         const tx = perchX(w), ty = perchY(w);
-        x = x0 + (tx - x0) * t; y = y0 + (ty - y0) * t - Math.sin(Math.PI * t) * 70; put();
+        x = x0 + (tx - x0) * t; y = Math.max(26, y0 + (ty - y0) * t - Math.sin(Math.PI * t) * 70); put();
         show(A.jump, t < 0.5 ? 2 : 3);
         if (t < 1) return requestAnimationFrame(step);
         on = w; state = "perched"; show(A.jump, 4);
@@ -126,7 +128,7 @@
       const sx = e.clientX - w.offsetLeft, sy = e.clientY - w.offsetTop;
       const move = ev => {
         w.style.left = Math.max(-w.offsetWidth * 0.5, Math.min(desk.clientWidth - w.offsetWidth * 0.5, ev.clientX - sx)) + "px";
-        w.style.top = Math.max(ch() * 0.9 + 26, Math.min(desk.clientHeight - 40, ev.clientY - sy)) + "px";
+        w.style.top = Math.max(minTop(), Math.min(desk.clientHeight - 40, ev.clientY - sy)) + "px";
       };
       const up = () => { bar.removeEventListener("pointermove", move); bar.removeEventListener("pointerup", up); bar.removeEventListener("pointercancel", up); };
       bar.addEventListener("pointermove", move); bar.addEventListener("pointerup", up); bar.addEventListener("pointercancel", up);
@@ -145,7 +147,8 @@
       moved += Math.hypot(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY;
       if (moved < 5) return;
       state = "carried"; on = null;
-      x = ev.clientX - r.left - sx; y = ev.clientY - r.top - sy; put(); show(A.jump, 2);
+      x = Math.max(-cw() * 0.3, Math.min(desk.clientWidth - cw() * 0.7, ev.clientX - r.left - sx));
+      y = Math.max(26, Math.min(floorY(), ev.clientY - r.top - sy)); put(); show(A.jump, 2);
     };
     const up = () => {
       cat.removeEventListener("pointermove", move); cat.removeEventListener("pointerup", up); cat.removeEventListener("pointercancel", up);
