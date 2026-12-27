@@ -74,7 +74,8 @@ if [[ -z "$ID" ]]; then
   [[ -z "$CODECAT_NO_DEV_CERT" ]] && ID=$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')
   HOW="ad hoc"; [[ -n "$ID" ]] && HOW="with your Apple Development certificate"
   say "WARNING: no \"$WANT\" certificate in your keychain, so this build is signed $HOW"
-  say "         and macOS may ask for Code Cat's permissions again. See \"Signing\" in README.md."
+  say "         and macOS may ask for Code Cat's permissions again. To sign it, double-click your"
+  say "         Code Cat Signing .p12 (from your password manager) to add it to Keychain, then build again."
   ID=${ID:--}
 fi
 run codesign --force --sign "$ID" "$APP"
