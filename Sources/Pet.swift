@@ -347,6 +347,30 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func send(_ text: String) {
         guard let app = brain.app else { return ask(text) }
+        // Without the newer Siri app: the words go on the clipboard and Siri opens, as it does on every Mac.
+        if brain == .siri, !app.isInstalled {
+            setBar(.handle)
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString(text, forType: .string)
+            guard let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.siri.launcher") else {
+                play(.sad)
+                return say("I couldn't find Siri on this Mac. Your message is still in my text box.")
+            }
+            NSWorkspace.shared.openApplication(at: u, configuration: .init()) { [weak self] opened, _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if opened == nil {
+                        self.play(.sad)
+                        return self.say("Siri didn't open. It may be turned off in System Settings > Apple Intelligence & Siri. Your message is still in my text box.")
+                    }
+                    self.bar.setText(""); self.bar.picture = nil
+                    self.play(.wave)
+                    self.say("Siri is open and your message is copied. If Siri is listening, say it, or press ⌘V where you can type to Siri.")
+                }
+            }
+            return
+        }
         // No app: the words go on the clipboard and the website opens to a new chat, for them to paste.
         if !app.isInstalled, let web = app.website {
             setBar(.handle)

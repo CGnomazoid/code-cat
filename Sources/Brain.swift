@@ -43,7 +43,7 @@ enum Brain: String, CaseIterable, Identifiable {
     var iconApps: [String] {
         switch self {
         case .claude, .chatGPT: app.map { [$0.bundleID] } ?? []
-        case .siri: [DesktopApp.siri.bundleID, "com.apple.Siri"]
+        case .siri: ["com.apple.Siri", "com.apple.siri.launcher", DesktopApp.siri.bundleID]
         case .ollama: [Self.ollamaApp]
         case .apple, .server: []
         }
@@ -67,8 +67,7 @@ enum Brain: String, CaseIterable, Identifiable {
     /// Whether it can answer without any setting up, so Tab never lands on a dead end.
     func isReady(_ store: UserDefaults) -> Bool {
         switch self {
-        case .claude, .chatGPT: true // the app, or the website
-        case .siri: app?.isInstalled == true
+        case .claude, .chatGPT, .siri: true // the app or the website; Siri comes with every Mac
         case .apple: SystemLanguageModel.default.isAvailable
         case .ollama: NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.ollamaApp) != nil
         case .server: !(store.string(forKey: "serverURL") ?? "").isEmpty && !(store.string(forKey: "serverModel") ?? "").isEmpty

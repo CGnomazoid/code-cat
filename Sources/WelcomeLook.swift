@@ -160,6 +160,8 @@ enum BrainArt {
         if let u = Bundle.main.url(forResource: b.rawValue, withExtension: "png", subdirectory: "assistant-icons") {
             return kept(u.path) { NSImage(contentsOf: u) }
         }
+        let siri = "/System/Applications/Siri.app"
+        if b == .siri, FileManager.default.fileExists(atPath: siri) { return kept(siri) { NSWorkspace.shared.icon(forFile: siri) } }
         for id in b.iconApps {
             if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return kept(u.path) { NSWorkspace.shared.icon(forFile: u.path) } }
         }
