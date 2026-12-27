@@ -88,7 +88,7 @@ jobs:
               || { echo "::error::Code Cat.app isn't signed with Code Cat Signing."; codesign -dv --verbose=2 "$app"; exit 1; }
           fi
           [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$VERSION" ]]
-          [[ -L "$disk/Applications" && -s "$disk/.DS_Store" ]]
+          [[ -L "$disk/Applications" && -s "$disk/.DS_Store" && -s "$disk/.VolumeIcon.icns" ]]
           hdiutil detach -quiet "$disk"
 
       - name: Publish
