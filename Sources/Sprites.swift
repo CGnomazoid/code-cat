@@ -101,7 +101,7 @@ final class Sprites {
         return (cells, filled)
     }
 
-    /// Darkens each pose along its edges, more at the lower right, so it looks rounded.
+    /// Darkens each pose slightly along its edges, more at the lower right, so it looks rounded.
     /// Done once here, so it costs nothing while she moves.
     private static func round(_ c: CGContext) {
         guard let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return }
@@ -112,14 +112,14 @@ final class Sprites {
             soft.withUnsafeMutableBytes { s in
                 var from = vImage_Buffer(data: a.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w)
                 var to = vImage_Buffer(data: s.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w)
-                return vImageTentConvolve_Planar8(&from, &to, nil, 0, 0, 31, 31, 0, vImage_Flags(kvImageEdgeExtend))
+                return vImageTentConvolve_Planar8(&from, &to, nil, 0, 0, 19, 19, 0, vImage_Flags(kvImageEdgeExtend))
             }
         }
         guard ok == kvImageNoError else { return }
         for y in 0..<h {
             for x in 0..<w where alpha[y * w + x] > 0 {
-                let near = 255 - Int(soft[min(y + 6, h - 1) * w + min(x + 5, w - 1)])
-                let i = y * row + x * 4, keep = 255 - near * 75 / 100
+                let near = 255 - Int(soft[min(y + 3, h - 1) * w + min(x + 2, w - 1)])
+                let i = y * row + x * 4, keep = 255 - near * 45 / 100
                 for k in 0..<3 { px[i + k] = UInt8(Int(px[i + k]) * keep / 255) }
             }
         }

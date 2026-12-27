@@ -17,6 +17,7 @@ struct DevActions {
     var play: (Anim) -> Void
     var moment: (String) -> Void
     var hear: (String) -> Void
+    var think: () -> Void
     var facts: () -> String
 }
 
@@ -54,6 +55,7 @@ struct DevSettings: View {
                     }
                     .fixedSize()
                 }
+                row("Thought", "Needs the switch in General. Works on battery and during calls.") { Button("Think Now") { actions.think() } }
                 row("Claude Code") {
                     Button("Finished") { actions.hear("done") }
                     Button("Failed") { actions.hear("failed") }
@@ -120,6 +122,7 @@ extension Pet {
                 }
             },
             hear: { [weak self] in self?.hear(URL(string: "code-cat://\($0)?id=dev")!) },
+            think: { [weak self] in self?.think(anyway: true) },
             facts: { [weak self] in
                 guard let self else { return "" }
                 let i = Bundle.main.infoDictionary ?? [:]

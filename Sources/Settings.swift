@@ -108,6 +108,7 @@ private struct GeneralSettings: View {
     @AppStorage("notice") private var notice = true
     @AppStorage("summon") private var summon = true
     @AppStorage("calls") private var calls = true
+    @AppStorage("thoughts") private var thoughts = true
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = true
     @State private var login = SMAppService.mainApp.status == .enabled
@@ -133,6 +134,12 @@ private struct GeneralSettings: View {
                 Toggle("Look at notifications when they arrive", isOn: $notice)
                 Toggle("Show a phone when the microphone is in use", isOn: $calls)
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
+                if Thoughts.isOffered {
+                    Toggle(isOn: $thoughts) {
+                        Text("Show little thoughts now and then")
+                        Text("Written on this Mac by Apple Intelligence, only while plugged in.")
+                    }
+                }
             }
             Section {
                 ButtonRow("Accessibility for \((brain.app ?? .claude).name)") {

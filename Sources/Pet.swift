@@ -98,6 +98,12 @@ final class Pet: NSObject, NSWindowDelegate {
     var phoneArt: [CGImage] = []
     var phoneLook = ""
     var pretendCall: Calls.Kind?   // from the Dev tab
+    let thought = ThoughtBubble()
+    var nextThought = 0.0, thinking = false, recentThoughts: [String] = []
+    var pluggedIn: () -> Bool = Thoughts.isPluggedIn
+    var onThink: (_ name: String, _ isCat: Bool, _ front: String?, _ open: [String], _ recent: [String]) async -> String? = {
+        await Thoughts.think(name: $0, isCat: $1, front: $2, open: $3, hour: Calendar.current.component(.hour, from: .now), recent: $4)
+    }
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
     var waiting: [String: (since: Double, inApp: Bool, tab: String?)] = [:]  // Claude Code sessions that need an answer
@@ -148,7 +154,7 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.layer?.addSublayer(sprite)
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true, "thoughts": true])
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -537,6 +543,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let t = now
         checkClaude(t)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
+        updateThought(t)
         if hidden { return }
         if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting

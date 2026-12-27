@@ -424,6 +424,58 @@ extension Pet {
         exit(0)
     }
 
+    /// `--check-thoughts DIR [COUNT]`: has the Mac's model write that many, and draws the bubble on every side, light and dark.
+    func checkThoughts(into dir: String, _ count: Int) async {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        expect("weak thoughts are thrown out", !["The screen glows softly today.", "Hi.", "I sat on nothing. It worked.", "As an AI, I can't think that.", "Same as before, right?"].contains { Thoughts.isGood($0, not: ["same as before, right?"]) }
+            && Thoughts.isGood("They stare at the screen. Not at me.", not: []))
+        var asked = 0
+        onThink = { _, _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
+        onCall = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
+        func tryNow() async -> Bool { // whether she'd think at the next chance
+            thought.close(); nextThought = 1; asked = 0
+            updateThought(now)
+            for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
+            return asked > 0 && thought.isOpen
+        }
+        guard Thoughts.isOffered else { let t = await tryNow(); expect("releases have no thoughts", !t); exit(0) }
+        let yes = await tryNow(); expect("thinks when plugged in", yes)
+        for (what, off, on) in [("on battery", { self.pluggedIn = { false } }, { self.pluggedIn = { true } }),
+                                ("when switched off", { self.store.set(false, forKey: "thoughts") }, { self.store.set(true, forKey: "thoughts") }),
+                                ("on a call", { self.phoneFor = .call }, { self.phoneFor = nil }),
+                                ("when you're away", { self.secondsAway = { 500 } }, { self.secondsAway = { 0 } }),
+                                ("in the welcome guide", { self.home = .zero }, { self.home = nil }),
+                                ("while asleep", { self.dozing = true }, { self.dozing = false })] as [(String, () -> Void, () -> Void)] {
+            off(); let t = await tryNow(); on()
+            expect("no thoughts \(what)", !t)
+        }
+        _ = await tryNow(); store.set(false, forKey: "thoughts"); updateThought(now)
+        expect("switching it off closes her thought", !thought.isOpen); store.set(true, forKey: "thoughts")
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            thought.panel.appearance = NSAppearance(named: look)
+            for (side, feet) in [("above", CGPoint(x: screenArea.midX, y: screenArea.midY)), ("left", CGPoint(x: screenArea.maxX - 80, y: screenArea.maxY - catSize.height)), ("right", CGPoint(x: screenArea.minX + 80, y: screenArea.maxY - catSize.height))] {
+                thought.open("An hour of typing and still not one single treat.", until: now + 9)
+                move(feet: feet)
+                thought.place(feet: self.feet, cat: catSize, in: screenArea)
+                expect("bubble \(side) stays on screen", screenArea.insetBy(dx: -1, dy: -1).contains(thought.panel.frame) && "\(thought.model.side)" == side)
+                try? await Task.sleep(for: .milliseconds(600))
+                if let v = thought.panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "t-\(side)-\(look == .aqua ? "light" : "dark").png"))
+                }
+            }
+        }
+        thought.close()
+        let apps = ["Claude", "Safari", "Xcode", "Music", "Messages", "Mail", "Notes", "TouchDesigner", "Terminal"]
+        var seen: [String] = []
+        for i in 0..<count {
+            let s = await Thoughts.think(name: "Aster", isCat: true, front: apps[i % apps.count], open: apps, hour: (8 + i * 3) % 24, recent: seen)
+            print("thought:", s ?? "(none)")
+            if let s { seen.append(s) }
+        }
+        exit(0)
+    }
+
     /// `--check-talk DIR BRAIN [SERVER MODEL]`: asks a real model two linked questions, and draws the bubble and settings.
     func checkTalking(into dir: String, _ args: [String]) async {
         func shot(_ v: NSView?, _ name: String) {
