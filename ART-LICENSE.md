@@ -1,10 +1,10 @@
 # Artwork
 
-Astra, the default cat, is based on a real kitten. Her artwork is not covered by the MIT License:
+Aster, the default cat, is based on a real kitten. Her artwork is not covered by the MIT License:
 
 - `Resources/spritesheet.png`
 - `Resources/petting.png`
-- `Resources/phone.png`
+- `Resources/phone*.png`
 - `Resources/moments.png`
 - `Resources/turns.png`
 - `Resources/AppIcon.icns`
@@ -13,6 +13,6 @@ Astra, the default cat, is based on a real kitten. Her artwork is not covered by
 
 It is shared under [Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/). You can share and adapt it with credit, but not for commercial purposes.
 
-The photo of the real Astra in `docs/cat-to-pet.gif` is only here to show how she was made. Please don't reuse it.
+The photo of the real cat in `docs/cat-to-pet.gif` is only here to show how she was made. Please don't reuse it.
 
 If you sell something built on this code, replace the artwork.

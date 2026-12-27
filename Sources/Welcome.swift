@@ -2,16 +2,19 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Asks who your pet should talk to, then helps people swap Astra for their own pet: one they already have, or a new one made in ChatGPT.
+/// Asks what to call your pet and who it should talk to, then helps people swap Aster for their own pet: one they already have, or a new one made in ChatGPT.
 @MainActor
 struct WelcomeActions {
     var usePet: (PetShelf.Entry?) -> Void
     var talkTo: (Brain) -> Void
     var setUpServer: () -> Void
+    var resize: (Double) -> Void
+    var rename: (String) -> Void
+    var preview: (PetShelf.Entry?) -> Void   // shows a pet on the desktop before it's chosen
     var close: () -> Void
 }
 
-enum WelcomePage: Equatable { case talk, start, have, make, website, ready, phone }
+enum WelcomePage: Equatable { case name, talk, start, have, make, website, ready, phone }
 
 @MainActor
 final class WelcomeModel: ObservableObject {
@@ -24,6 +27,8 @@ final class WelcomeModel: ObservableObject {
     @Published var details = ""
     @Published var style = PetMaker.styles[0]
     @Published var pocket: PocketPet?              // for the iPhone page
+    @Published var size = 1.5
+    var original = PetShelf.firstName             // what it's called before the guide changes it
     @Published var pick: Brain                    // sets the guide's colors too
     @Published private(set) var ready: Set<Brain> = []
     private(set) var brain: Brain                 // the one in use
@@ -32,7 +37,7 @@ final class WelcomeModel: ObservableObject {
     private let place: URL
     private var known: Set<String>
 
-    init(page: WelcomePage = .talk, brain: Brain = .claude, place: URL = PetShelf.chatGPT, hasApp: Bool = DesktopApp.chatGPT.isInstalled,
+    init(page: WelcomePage = .name, brain: Brain = .claude, place: URL = PetShelf.chatGPT, hasApp: Bool = DesktopApp.chatGPT.isInstalled,
          isReady: @escaping (Brain) -> Bool = { $0.isReady(.standard) }) {
         self.page = page; self.brain = brain; pick = brain; self.isReady = isReady; self.place = place; self.hasApp = hasApp
         known = Set(PetShelf.fromChatGPT(in: place).map(\.sheet.path))
@@ -49,7 +54,7 @@ final class WelcomeModel: ObservableObject {
         // A file that's still being saved won't open yet; the next look gets it.
         guard let new = now.first(where: { !known.contains($0.sheet.path) }), (try? PetShelf.open(new)) != nil else { return }
         known.insert(new.sheet.path)
-        if page != .talk, page != .start { show(new) }
+        if page != .name, page != .talk, page != .start { show(new) }
     }
 
     /// Leaves the first page, with the new choice or without it.
@@ -64,6 +69,10 @@ final class WelcomeModel: ObservableObject {
         if pocket != nil { page = .phone }
         return pocket != nil
     }
+
+    var petName: String { let n = PetShelf.tidy(name); return n.isEmpty ? original : n }
+    /// A name typed here goes to whichever pet they end up with.
+    func name(for e: PetShelf.Entry) -> String { petName == original ? e.name : petName }
 
     func show(_ e: PetShelf.Entry) { fresh = e; problem = nil; page = .ready }
 
@@ -82,11 +91,12 @@ final class WelcomeModel: ObservableObject {
 struct WelcomeView: View {
     @ObservedObject var model: WelcomeModel
     let actions: WelcomeActions
-    let astra: Sprites?
     let current: Sprites
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
-    static let size = CGSize(width: 580, height: 660)
+    /// From the bottom of the window up to where she stands. Only the part above it changes with her size.
+    static let floor: CGFloat = 574
+    static func size(for scale: Double) -> CGSize { CGSize(width: 580, height: floor + 104 * scale + 40) }
 
     private var palette: Palette { Palette(model.pick, dark: scheme == .dark) }
 
@@ -94,6 +104,7 @@ struct WelcomeView: View {
         VStack(spacing: 0) {
             Group {
                 switch model.page {
+                case .name: NamePage(name: $model.name, original: model.original, done: named)
                 case .talk: talk
                 case .start: start
                 case .have: have
@@ -103,26 +114,31 @@ struct WelcomeView: View {
                 case .phone: phone
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(model.page).transition(.opacity)
             footer
         }
-        .padding(.top, 30) // room for the window's close button
-        .frame(width: Self.size.width, height: Self.size.height)
-        .background { Backdrop() }
+        .frame(height: Self.floor - 38) // she stands above this, with her buttons in between
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .background { ZStack(alignment: .bottom) { Backdrop(); Spotlight(size: model.size) } }
         .environment(\.palette, palette).tint(palette.accent)
         .animation(still ? nil : .easeInOut(duration: 0.45), value: model.pick)
         .animation(still ? nil : .easeInOut(duration: 0.22), value: model.page)
         .ignoresSafeArea()
+        .onChange(of: model.page == .ready ? model.fresh?.sheet : nil) { _, new in actions.preview(new == nil ? nil : model.fresh) }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(2)); model.look() } }
     }
 
     private var footer: some View {
         HStack(spacing: 10) {
             switch model.page {
-            case .talk:
-                Button("Skip") { model.chosen(keep: false) }.buttonStyle(GuideButton())
+            case .name:
                 Spacer()
+                Button("Continue", action: named).buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction)
+            case .talk:
+                Button("Back") { model.page = .name }.buttonStyle(GuideButton())
+                Spacer()
+                Button("Skip") { model.chosen(keep: false) }.buttonStyle(GuideButton())
                 Button("Continue with \(model.pick == .server ? "Your Server" : model.pick.name)") { actions.talkTo(model.pick); model.chosen(keep: true) }
                     .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction)
             case .phone:
@@ -144,47 +160,23 @@ struct WelcomeView: View {
         .padding(.horizontal, 24).padding(.vertical, 16)
     }
 
+    private func named() {
+        guard model.page == .name else { return }
+        actions.rename(model.petName)
+        model.page = .talk
+    }
+
     // MARK: Pages
 
     private var talk: some View {
         VStack(spacing: 0) {
-            Stage(sprites: current, height: 116).padding(.top, 8)
-            headline("Who should \(current.name) talk to?", "When you ask \(current.name) something, this is who answers.\nYou can change it any time in Settings.").padding(.top, 16)
-            VStack(spacing: 10) {
-                HStack(spacing: 10) { card(.claude); card(.chatGPT) }
-                HStack(spacing: 10) { card(.siri); card(.apple); card(.ollama) }
-            }
-            .padding(.top, 20)
+            headline("Who should \(model.petName) talk to?", "When you ask \(model.petName) something, this is who answers.\nYou can change it any time in Settings.")
+            BrainCards(pick: $model.pick, ready: model.ready).padding(.top, 22)
+            ServerLink(pick: $model.pick).padding(.top, 14)
             about(model.pick).padding(.top, 14)
-            Spacer(minLength: 0)
-            Button { model.pick = .server } label: {
-                Label("Use another server", systemImage: model.pick == .server ? "checkmark.circle.fill" : "server.rack")
-                    .font(.callout).foregroundStyle(model.pick == .server ? palette.accent : .secondary)
-            }
-            .buttonStyle(.plain).accessibilityAddTraits(model.pick == .server ? .isSelected : [])
+                .frame(height: 66, alignment: .top) // the same for everyone, so picking never moves the page
         }
         .padding(.horizontal, 36)
-    }
-
-    private func card(_ b: Brain) -> some View {
-        let chosen = model.pick == b, ready = model.ready.contains(b)
-        return Button { model.pick = b } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    IconTile(icon: b.icon, palette: Palette(b, dark: scheme == .dark)).opacity(ready || chosen ? 1 : 0.55)
-                    Spacer()
-                    if chosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.accent) }
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(b.name).font(.headline).lineLimit(1).minimumScaleFactor(0.85)
-                    if ready { Text(b.short).font(.callout).foregroundStyle(.secondary) }
-                    else { Label(b.notReady, systemImage: "exclamationmark.circle").labelIconToTitleSpacing(4).font(.callout).foregroundStyle(.secondary) }
-                }
-            }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(CardButton(chosen: chosen))
-        .accessibilityLabel("\(b.name), \(ready ? b.short : b.notReady)").accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     /// What the chosen one does, and how to get it if it's missing.
@@ -193,7 +185,7 @@ struct WelcomeView: View {
             Text(b.about).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if !model.ready.contains(b) {
                 HStack(spacing: 10) {
-                    Text(missing(b)).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                    Text(b.missing).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
                     if let u = b.download { Button("Get \(b.name)") { NSWorkspace.shared.open(u) }.buttonStyle(GuideButton()) }
                     if b == .server { Button("Set It Up…") { actions.talkTo(b); model.chosen(keep: true); model.page = .talk; actions.setUpServer() }.buttonStyle(GuideButton()) }
                 }
@@ -202,25 +194,18 @@ struct WelcomeView: View {
         .font(.callout).frame(maxWidth: .infinity)
     }
 
-    private func missing(_ b: Brain) -> String {
-        switch b {
-        case .claude, .chatGPT, .ollama: "\(b.name) isn't on this Mac yet."
-        case .siri: "The Siri app isn't on this Mac. It comes with newer versions of macOS."
-        case .apple: "Turn on Apple Intelligence in System Settings, if your Mac has it."
-        case .server: "It needs an address and a model first."
-        }
-    }
-
     private var start: some View {
         VStack(spacing: 0) {
-            if let astra { Stage(sprites: astra, height: 168).padding(.top, 14) }
-            headline("Meet Astra. Now let's get yours.", "Astra is a real cat, and she's just here to get you started.\nYour Code Cat can be your own cat, your dog, or anything you like.").padding(.top, 22)
+            headline("What should \(model.petName) look like?", current.hasPettingArt
+                     ? "This is a real cat, here to get you started. \(model.petName) can look\nlike your own cat, your dog, or anything you like."
+                     : "Pick a size, and keep this look or swap it for a new one.")
+            sizes.padding(.top, 20)
             VStack(spacing: 10) {
                 choice("wand.and.stars", "Make my pet", "Turn a photo into a pet with ChatGPT", main: true) { model.page = .make }
                 choice("tray.and.arrow.down.fill", "I already have a ChatGPT pet", "Find it on this Mac or add its file") { model.page = .have }
-                choice("heart.fill", "Keep \(current.name) for now", "You can do this later: right-click, then Pet") { if !model.offerPhone(current) { actions.close() } }
+                choice("heart.fill", "Keep this look for now", "You can do this later: right-click, then Pet") { if !model.offerPhone(current) { actions.close() } }
             }
-            .padding(.top, 26)
+            .padding(.top, 20)
         }
         .padding(.horizontal, 52)
     }
@@ -245,7 +230,7 @@ struct WelcomeView: View {
             }
             .font(.callout).padding(.horizontal, 4)
         }
-        .padding(.horizontal, 32).padding(.top, 12)
+        .padding(.horizontal, 32)
     }
 
     private var make: some View {
@@ -300,10 +285,11 @@ struct WelcomeView: View {
 
     @ViewBuilder private var ready: some View {
         if let e = model.fresh, let s = try? PetShelf.open(e) {
+            let called = model.name(for: e)
             VStack(spacing: 0) {
-                Stage(sprites: s, height: 250).padding(.top, 52)
-                headline("Here's \(e.name)!", "Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for Astra.", big: true).padding(.top, 30)
-                Button { actions.usePet(e); if !model.offerPhone(s) { actions.close() } } label: { Text("Use \(e.name)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
+                headline("Here's \(called)!", "Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for \(PetShelf.firstName).", big: true)
+                sizes.padding(.top, 26).padding(.horizontal, 20)
+                Button { actions.usePet(e); actions.rename(called); s.name = called; if !model.offerPhone(s) { actions.close() } } label: { Text("Use \(called)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
                     .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction).padding(.top, 26)
             }
             .padding(.horizontal, 32)
@@ -325,9 +311,9 @@ struct WelcomeView: View {
                         .lineLimit(1).frame(maxWidth: 122, alignment: .leading).padding(20)
                 }.clipShape(.rect(cornerRadius: 34, style: .continuous))
                 .shadow(color: .black.opacity(0.2), radius: 14, y: 7)
-                .padding(.top, 14)
+                .scaleEffect(0.72).frame(width: 117, height: 117)
                 .accessibilityElement().accessibilityLabel("A widget with \(p.name) in it")
-                headline("Take \(p.name) with you?", "Optional: Claude can put \(p.name) on your iPhone's Home Screen. Tap to pet, and the mood changes through the day.\(p.isPixels ? " The widget is pixel art, so your pet's picture doesn't have to go on the web." : "")").padding(.top, 22)
+                headline("Take \(p.name) with you?", "Optional: Claude can put \(p.name) on your iPhone's Home Screen. Tap to pet, and the mood changes through the day.\(p.isPixels ? " The widget is pixel art, so your pet's picture doesn't have to go on the web." : "")").padding(.top, 18)
                 VStack(spacing: 12) {
                     step(1, "Ask Claude to make it") {
                         Text("Claude opens with the request filled in. Press Return to send it.")
@@ -353,14 +339,37 @@ struct WelcomeView: View {
 
     // MARK: Pieces
 
+    /// Changes her on the spot, up above the window.
+    private var sizes: some View {
+        HStack(spacing: 6) {
+            ForEach([("Small", 0.75), ("Medium", 1.0), ("Large", 1.5), ("Extra Large", 2.0)], id: \.1) { name, s in
+                let on = model.size == s
+                Button { model.size = s; actions.resize(s) } label: {
+                    Text(name).font(.callout.weight(on ? .semibold : .regular)).foregroundStyle(on ? .white : .primary)
+                        .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        .background { if on { Capsule().fill(palette.gradient) } else { Capsule().fill(.primary.opacity(0.07)) } }
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain).accessibilityLabel("\(name) size").accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView { VStack(alignment: .leading, spacing: 14, content: content).padding(.horizontal, 32).padding(.top, 12).padding(.bottom, 24) }
-            .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22) } }
+        let inside = content()
+        return GeometryReader { room in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) { inside }.padding(.horizontal, 32).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: room.size.height) // short pages sit in the middle
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+            .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12); Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22) } }
     }
 
     private var about: some View {
         step(1, "Tell it about your pet") {
-            TextField("Name", text: $model.name, prompt: Text("Name, such as Mochi").foregroundStyle(.tertiary)).labelsHidden()
+            TextField("Name", text: $model.name, prompt: Text("Your pet's name").foregroundStyle(.tertiary)).labelsHidden()
             TextField("Details", text: $model.details, prompt: Text("Anything the photo doesn't show, such as a white tail tip").foregroundStyle(.tertiary), axis: .vertical)
                 .labelsHidden().lineLimit(2...3)
             HStack(spacing: 6) {
@@ -498,6 +507,31 @@ private struct PetCard: View {
     }
 }
 
+/// The first page.
+private struct NamePage: View {
+    @Binding var name: String
+    let original: String
+    let done: () -> Void
+    @FocusState private var typing: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("What do you want to call your pet?").font(.system(size: 27, weight: .bold, design: .rounded)).accessibilityAddTraits(.isHeader)
+            TextField("Name", text: $name, prompt: Text(original).foregroundStyle(.tertiary)).labelsHidden()
+                .textFieldStyle(.plain).font(.system(size: 24, weight: .semibold, design: .rounded)).multilineTextAlignment(.center)
+                .focused($typing).onSubmit(done)
+                .padding(.horizontal, 16).padding(.vertical, 12).frame(width: 320)
+                .background(Color(nsColor: .textBackgroundColor).opacity(0.75), in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(typing ? palette.accent : .primary.opacity(0.14), lineWidth: typing ? 2 : 1) }
+                .padding(.top, 24)
+            Text("You can change it any time in Settings.").foregroundStyle(.primary.opacity(0.7)).padding(.top, 14)
+        }
+        .padding(.horizontal, 36)
+        .task { typing = true }
+    }
+}
+
 private struct PromptBox: View {
     let text: String
     let height: CGFloat
@@ -523,12 +557,15 @@ private struct CopyButton: View {
 }
 
 @MainActor
-final class WelcomeWindow {
+final class WelcomeWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private(set) var model: WelcomeModel?
     private(set) var talkTo: (Brain) -> Void = { _ in }
+    var onMove: () -> Void = {}
+    var onClose: () -> Void = {}
 
-    func show(_ model: WelcomeModel? = nil, current: Sprites, talkTo: @escaping (Brain) -> Void = { _ in }, setUpServer: @escaping () -> Void = {},
+    func show(_ model: WelcomeModel? = nil, current: Sprites, in area: NSRect? = nil, talkTo: @escaping (Brain) -> Void = { _ in }, setUpServer: @escaping () -> Void = {},
+              resize: @escaping (Double) -> Void = { _ in }, rename: @escaping (String) -> Void = { _ in }, preview: @escaping (PetShelf.Entry?) -> Void = { _ in },
               usePet: @escaping (PetShelf.Entry?) -> Void) {
         if window?.isVisible != true || model != nil {
             let w = window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -540,17 +577,33 @@ final class WelcomeWindow {
             self.model = m
             self.talkTo = talkTo
             let host = NSHostingController(rootView: WelcomeView(
-                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, close: { [weak self] in self?.close() }), astra: try? Sprites.astra(), current: current))
+                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, preview: preview, close: { [weak self] in self?.close() }), current: current))
             host.sizingOptions = [] // or it adds the title bar's height
             w.contentViewController = host
-            w.setContentSize(WelcomeView.size)
+            w.setContentSize(WelcomeView.size(for: m.size))
             w.center()
+            if let a = area {
+                w.setFrameOrigin(NSPoint(x: a.midX - w.frame.width / 2, y: max(a.minY, a.midY - w.frame.height / 2)))
+            }
+            w.delegate = self
             window = w
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// Makes room for her new size. The top edge moves; the rest stays put unless it would leave the screen.
+    func fit(_ scale: Double, in a: NSRect) {
+        guard isOpen, let w = window else { return }
+        model?.size = scale
+        var f = w.frame
+        f.size = WelcomeView.size(for: scale)
+        f.origin.y = max(a.minY, min(f.minY, a.maxY - f.height))
+        w.setFrame(f, display: true)
+    }
+    func windowDidMove(_ n: Notification) { onMove() }
+    func windowWillClose(_ n: Notification) { onClose() }
+    var frame: NSRect? { isOpen ? window?.frame : nil }
     var isOpen: Bool { window?.isVisible == true }
     var content: NSView? { window?.contentView }
     func close() { window?.close(); window?.contentViewController = nil; model = nil }

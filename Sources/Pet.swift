@@ -91,7 +91,19 @@ final class Pet: NSObject, NSWindowDelegate {
     struct Scene { let name: String; let strip: Sprites.Strip; let loopFrom: Int?; var at = 0 }
     let phone = CALayer()            // in front of her while you're on a call
     var nextCallCheck = 0.0
-    var onCall: () -> Bool = Calls.isOnCall
+    var onCall: () -> Calls.Kind? = Calls.now
+    var phoneFor: Calls.Kind?
+    var home: CGPoint?       // where she lives, while she's up on the welcome guide
+    var beforePreview: Sprites?
+    var phoneArt: [CGImage] = []
+    var phoneLook = ""
+    var pretendCall: Calls.Kind?   // from the Dev tab
+    let thought = ThoughtBubble()
+    var nextThought = 0.0, thinking = false, recentThoughts: [String] = []
+    var pluggedIn: () -> Bool = Thoughts.isPluggedIn
+    var onThink: (_ name: String, _ isCat: Bool, _ front: String?, _ open: [String], _ recent: [String]) async -> String? = {
+        await Thoughts.think(name: $0, isCat: $1, front: $2, open: $3, hour: Calendar.current.component(.hour, from: .now), recent: $4)
+    }
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
     var waiting: [String: (since: Double, inApp: Bool, tab: String?)] = [:]  // Claude Code sessions that need an answer
@@ -118,7 +130,7 @@ final class Pet: NSObject, NSWindowDelegate {
     init(sprites: Sprites) {
         self.sprites = sprites
         let saved = store.double(forKey: "scale")
-        scale = saved > 0 ? saved : 1
+        scale = saved > 0 ? saved : 1.5
         panel = PetPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
 
@@ -140,8 +152,9 @@ final class Pet: NSObject, NSWindowDelegate {
         sprite.shadowColor = .black // follows the outline of whichever pet is drawn
         sprite.shadowOpacity = 0.35
         cat.layer?.addSublayer(sprite)
+        if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true, "thoughts": true])
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -152,6 +165,7 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.onDrag = { [weak self] dx in
             guard let self else { return }
             self.carried = true
+            self.leaveGuide()
             guard dx != 0 else { return }
             let a: Anim = dx > 0 ? .runRight : .runLeft
             if self.anim != a { self.play(a, loop: true) }
@@ -170,6 +184,7 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
         bar.onCompose = { [weak self] in self?.compose() }
+        bar.onSettings = { [weak self] in self?.setBar(.handle); self?.openSettings() }
         bar.onResize = { [weak self] in self?.layoutBar(animated: false) }
         bar.onScreenshot = { [weak self] in self?.takeScreenshot() }
         bar.onVoice = { [weak self] in self?.talk() }
@@ -240,7 +255,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func move(feet p: CGPoint) { panel.setFrameOrigin(CGPoint(x: p.x - windowWidth / 2, y: p.y - barSpace)) }
 
-    func savePosition() { store.set(NSStringFromPoint(feet), forKey: "feet") }
+    func savePosition() { store.set(NSStringFromPoint(home ?? feet), forKey: "feet") }
 
     func layoutBar(animated: Bool) {
         let s = bar.size(bar.mode), a = screenArea
@@ -377,6 +392,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func brainChanged() {
         brain = Brain.current(store)
+        nextClaudeCheck = 0
         AccessGuide.dismiss() // it may be about the last app
         bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
         bar.hasVoice = brain.hasVoice
@@ -527,6 +543,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let t = now
         checkClaude(t)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
+        updateThought(t)
         if hidden { return }
         if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
@@ -696,6 +713,10 @@ final class Pet: NSObject, NSWindowDelegate {
             add("Call \(sprites.name) Here", #selector(callHere), to: m)
             m.addItem(.separator())
         }
+        if canAskForThought {
+            add("Any Thoughts?", #selector(askForThought), to: m)
+            m.addItem(.separator())
+        }
         let brains = NSMenu()
         for b in Brain.allCases {
             add(b.name, #selector(chooseBrain(_:)), b == brain, to: brains)
@@ -704,11 +725,11 @@ final class Pet: NSObject, NSWindowDelegate {
         m.addItem(withTitle: "Talk To", action: nil, keyEquivalent: "").submenu = brains
         let pets = NSMenu()
         let chosen = store.string(forKey: "pet")
-        add("Astra", #selector(choosePet(_:)), chosen == nil, to: pets)
+        add(PetShelf.name(nil, in: store), #selector(choosePet(_:)), chosen == nil, to: pets)
         for (heading, list) in [("", PetShelf.added()), ("From ChatGPT", PetShelf.fromChatGPT())] where !list.isEmpty {
             if !heading.isEmpty { pets.addItem(.sectionHeader(title: heading)) }
             for e in list {
-                add(e.name, #selector(choosePet(_:)), chosen == e.sheet.path, to: pets)
+                add(PetShelf.name(e, in: store), #selector(choosePet(_:)), chosen == e.sheet.path, to: pets)
                 pets.items.last?.representedObject = e
             }
         }
@@ -729,17 +750,22 @@ final class Pet: NSObject, NSWindowDelegate {
         scale = size
         store.set(size, forKey: "scale")
         place(feet: p)
+        welcome.fit(size, in: screenArea)
+        sitOnGuide()
         savePosition()
         play(.wave)
     }
+    @objc func askForThought() { think(anyway: true) }
     @objc func chooseBrain(_ i: NSMenuItem) {
         store.set(i.representedObject as? String, forKey: "brain")
         brainChanged()
     }
     func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
-    @objc func openWelcome() {
+    @objc func openWelcome() { welcome.isOpen ? showWelcome(nil) : restartWelcome() }
+    func restartWelcome() {
         store.set(true, forKey: "welcomed")
-        showWelcome(welcome.isOpen ? nil : WelcomeModel(brain: brain, isReady: { [store] in $0.isReady(store) }))
+        preview(nil)
+        showWelcome(WelcomeModel(brain: brain, isReady: { [store] in $0.isReady(store) }))
     }
     @objc func openPhone() {
         let m = WelcomeModel(brain: brain)
@@ -747,9 +773,66 @@ final class Pet: NSObject, NSWindowDelegate {
         showWelcome(m)
     }
     func showWelcome(_ m: WelcomeModel?) {
-        welcome.show(m, current: sprites,
+        let opening = !welcome.isOpen || m != nil
+        m?.size = scale
+        if let m, m.name.isEmpty { m.name = sprites.name; m.original = sprites.name }
+        welcome.onMove = { [weak self] in self?.sitOnGuide() }
+        welcome.onClose = { [weak self] in self?.guideClosed() }
+        welcome.show(m, current: sprites, in: screenArea,
                      talkTo: { [weak self] in self?.store.set($0.rawValue, forKey: "brain"); self?.brainChanged() },
-                     setUpServer: { [weak self] in self?.showSettings(tab: 1) }) { [weak self] in self?.usePet($0) }
+                     setUpServer: { [weak self] in self?.showSettings(tab: 1) },
+                     resize: { [weak self] in self?.resize(to: $0) }, rename: { [weak self] in self?.rename($0) },
+                     preview: { [weak self] in self?.preview($0) }) { [weak self] in self?.usePet($0) }
+        if opening {
+            setHidden(false)
+            if home == nil { home = feet }
+            sitOnGuide()
+            play(.wave)
+        }
+    }
+
+    /// She stands in the top of the guide's window, as if she were part of it.
+    func sitOnGuide() {
+        guard home != nil, let w = welcome.frame else { return }
+        stopRunning()
+        move(feet: CGPoint(x: w.midX, y: w.minY + WelcomeView.floor))
+        keepOnScreen()
+    }
+    /// Carried or called away: from then on she's on her own again.
+    func leaveGuide() { home = nil }
+
+    func guideClosed() {
+        preview(nil)
+        guard home != nil else { return }
+        home = nil
+        // All done: off to the top right corner.
+        let a = screenArea, to = fit(CGPoint(x: a.maxX - catSize.width / 2 - 16, y: a.maxY - catSize.height - 12), in: a)
+        let far = hypot(to.x - feet.x, to.y - feet.y)
+        if isCalm || hidden || far < 40 { place(feet: to); return savePosition() }
+        stopRunning(); sit()
+        run = Run(to: { to }, speed: max(700, far / 1.2), until: now + 2) { [weak self] _ in
+            self?.place(feet: to); self?.savePosition()
+        }
+    }
+
+    /// An empty name brings back the one it came with.
+    func rename(_ raw: String) {
+        let path = store.string(forKey: "pet")
+        PetShelf.setName(PetShelf.tidy(raw), path, in: store)
+        sprites.name = PetShelf.name(path.flatMap { p in (PetShelf.added() + PetShelf.fromChatGPT()).first { $0.sheet.path == p } }, in: store)
+        cat.setAccessibilityLabel(sprites.name)
+    }
+
+    /// Shows a new pet in her place until it's chosen, or not.
+    func preview(_ e: PetShelf.Entry?) {
+        if let e, let s = try? PetShelf.open(e) {
+            if beforePreview == nil { beforePreview = sprites }
+            sprites = s
+        } else if let old = beforePreview {
+            sprites = old; beforePreview = nil
+        } else { return }
+        stopRunning()
+        play(.wave)
     }
     /// The first time, unless they've already brought their own pet.
     func welcomeOnce() {
@@ -764,9 +847,13 @@ final class Pet: NSObject, NSWindowDelegate {
             resize: { [weak self] in self?.resize(to: $0) },
             toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0 },
             usePet: { [weak self] in self?.usePet($0) },
+            petName: { [weak self] in self?.sprites.name ?? "" },
+            rename: { [weak self] in self?.rename($0) },
             addPet: { [weak self] in self?.addPet() },
             makePet: { [weak self] in self?.openWelcome() },
-            allowAccess: { [weak self] in self?.askForAccess() }), tab: tab)
+            restartGuide: { [weak self] in self?.restartWelcome() },
+            allowAccess: { [weak self] in self?.askForAccess() },
+            dev: devActions), tab: tab)
     }
 
     @objc func choosePet(_ i: NSMenuItem) { usePet(i.representedObject as? PetShelf.Entry) }
@@ -787,7 +874,10 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func usePet(_ entry: PetShelf.Entry?) {
         do {
-            sprites = try entry.map(PetShelf.open) ?? Sprites.astra()
+            let new = try entry.map(PetShelf.open) ?? Sprites.astra()
+            new.name = PetShelf.name(entry, in: store)
+            sprites = new
+            beforePreview = nil
             store.set(entry?.sheet.path, forKey: "pet")
             cat.setAccessibilityLabel(sprites.name)
             stopRunning()

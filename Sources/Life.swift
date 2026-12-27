@@ -42,6 +42,7 @@ extension Pet {
         if bar.mode == .compose { return setBar(.handle) }
         guard !dragging else { return }
         setHidden(false)
+        leaveGuide()
         stopRunning()
         let m = NSEvent.mouseLocation
         let to = fit(CGPoint(x: m.x, y: m.y + 24), in: screenArea(at: m))
@@ -109,13 +110,12 @@ extension Pet {
         return URL(string: "claude://code/needs-input" + (next.value.tab.map { "?session=\($0)" } ?? ""))
     }
 
-    /// Every couple of seconds: is Claude open, and has the Mac asked for less motion?
+    /// Every couple of seconds: is the app she goes with open, and has the Mac asked for less motion?
     func checkClaude(_ t: Double) {
         guard t > nextClaudeCheck else { return }
         nextClaudeCheck = t + 2
         isCalm = calm()
-        let open = DesktopApp.claude.isRunning
-        setHidden(store.bool(forKey: "follow") && !open && testClock == nil && bar.mode != .compose && !bubble.isOpen)
+        setHidden(store.bool(forKey: "follow") && brain.companionIsClosed && !welcome.isOpen && testClock == nil && bar.mode != .compose && !bubble.isOpen)
     }
 
     func setHidden(_ h: Bool) {

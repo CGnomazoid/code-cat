@@ -38,6 +38,17 @@ enum Brain: String, CaseIterable, Identifiable {
         }
     }
 
+    private static let ollamaApp = "com.electron.ollama"
+    /// The app she can come and go with. Siri is only open for a moment, and the others have no app.
+    var companion: String? {
+        switch self {
+        case .claude, .chatGPT: app?.bundleID
+        case .ollama: Self.ollamaApp
+        case .siri, .apple, .server: nil
+        }
+    }
+    var companionIsClosed: Bool { companion.map { NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } ?? false }
+
     var hasVoice: Bool { app != nil }
     /// Models people set up themselves often have their own personality, so she stays out of the way there.
     var actsLikeCatByDefault: Bool { self != .ollama }
@@ -47,7 +58,7 @@ enum Brain: String, CaseIterable, Identifiable {
         switch self {
         case .claude, .siri, .chatGPT: app?.isInstalled == true
         case .apple: SystemLanguageModel.default.isAvailable
-        case .ollama: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.electron.ollama") != nil
+        case .ollama: NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.ollamaApp) != nil
         case .server: !(store.string(forKey: "serverURL") ?? "").isEmpty && !(store.string(forKey: "serverModel") ?? "").isEmpty
         }
     }

@@ -78,7 +78,7 @@ extension Pet {
         }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         secondsAway = { 0 }
-        onCall = { false }
+        onCall = { nil }
         calm = { false }
         strokes = Petting(); bare(.handle)
         let area = screenArea, start = fit(CGPoint(x: area.maxX - 200, y: area.minY + 80), in: area)
@@ -164,18 +164,41 @@ extension Pet {
         let bar1 = menuBar.isShown, items = NSMenu()
         menuBar.menuNeedsUpdate(items)
         store.set(false, forKey: "menuBar"); updateMenuBar()
-        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call Astra Here" && items.items.last?.title == "Quit Code Cat" && menu().items.first?.title == "Talk To")
+        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call \(sprites.name) Here" && items.items.last?.title == "Quit Code Cat" && menu().items.contains { $0.title == "Talk To" })
         store.set(true, forKey: "calls")
-        sit(); onCall = { true }; nextCallCheck = 0
+        sit(); onCall = { .call }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
-        let rang = !phone.isHidden && anim == .jump && Calls.phone.count == 4 && phone.contents != nil
+        let rang = !phone.isHidden && anim == .jump && phoneArt.count == 4 && phone.contents != nil
         _ = wait(3, mouse: spot); shot("phone")
-        onCall = { false }
+        onCall = { .ai(DesktopApp.claude.bundleID) }
+        _ = wait(3, mouse: spot); shot("phone-claude")
+        expect("talking to an AI puts its icon on the phone", phoneArt.count == 4 && phoneFor == .ai(DesktopApp.claude.bundleID))
+        onCall = { .ai(DesktopApp.chatGPT.bundleID) }
+        _ = wait(3, mouse: spot); shot("phone-chatgpt")
+        onCall = { .other }
+        var looks: Set<String> = []
+        for n in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = NSAppearance(named: n)
+            for (name, k) in [("call", Calls.Kind.call), ("claude", .ai(DesktopApp.claude.bundleID)), ("mic", .other)] {
+                onCall = { k }
+                _ = wait(3, mouse: spot); shot("phone-\(name)-\(n == .aqua ? "light" : "dark")")
+                looks.insert(phoneLook + "\(k)")
+            }
+        }
+        NSApp.appearance = nil
+        expect("the phone follows light and dark mode", looks.count == 6 && phoneArt.count == 4)
+        onCall = { nil }
         _ = wait(3, mouse: spot)
         expect("a phone comes up during a call, then goes", rang && phone.isHidden)
-        expect("only calls count", Calls.isCall("com.apple.FaceTime") && Calls.isCall("com.google.Chrome.helper") && Calls.isCall("com.microsoft.teams2")
-            && !Calls.isCall("local.codecat") && !Calls.isCall("com.apple.VoiceMemos") && !Calls.isCall("com.google.ChromeRemoteDesktop"))
+        expect("knows calls, AIs and everything else apart", ["com.apple.FaceTime", "us.zoom.xos", "com.microsoft.teams2"].allSatisfy { Calls.kind(of: $0) == .call }
+            && ["local.codecat", "com.apple.CoreSpeech"].allSatisfy { Calls.kind(of: $0) == nil }
+            && ["com.apple.VoiceMemos", "com.google.Chrome.helper", "com.apple.WebKit.GPU", ""].allSatisfy { Calls.kind(of: $0) == .other }
+            && Calls.kind(of: "com.anthropic.claudefordesktop.helper") == .ai("com.anthropic.claudefordesktop"))
         print("using the microphone now:", Calls.listeners())
+        let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
+        expect("her buttons are all one height", icons.count == 5 && icons.allSatisfy { $0.size.height == 18 })
+        expect("hides along with whoever she talks to", Brain.claude.companion == DesktopApp.claude.bundleID && Brain.chatGPT.companion == DesktopApp.chatGPT.bundleID
+            && Brain.ollama.companion != nil && [.siri, .apple, .server].allSatisfy { (b: Brain) in b.companion == nil && !b.companionIsClosed })
         noticeBanner(in: NSScreen.screens[0].frame, now)
         _ = wait(1, mouse: spot)
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
@@ -258,7 +281,7 @@ extension Pet {
         let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: place) }
         func hatch(_ id: String, _ name: String) throws {
-            // Astra's frames in ChatGPT's version 3 layout.
+            // Aster's frames in ChatGPT's version 3 layout.
             let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,
                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             func put(_ i: CGImage, _ row: Int, _ col: Int) { c.draw(i, in: CGRect(x: col * 192, y: 3536 - (row + 1) * 208, width: 192, height: 208)) }
@@ -280,9 +303,9 @@ extension Pet {
         do {
             // Who to talk to: every palette in light and dark, with some of them missing.
             let first = store.string(forKey: "brain")
-            let asks = WelcomeModel(brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
+            let asks = WelcomeModel(page: .talk, brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
             showWelcome(asks)
-            expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size)
+            expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size(for: scale))
             for dark in [false, true] {
                 welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 for b in Brain.allCases {
@@ -293,6 +316,61 @@ extension Pet {
                     expect("\(b.name) reads well in \(dark ? "dark" : "light") (\(String(format: "%.1f", least)))", least >= 4.5)
                 }
             }
+            // Settings wears the same colors.
+            welcome.close()
+            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true)] {
+                store.set(b.rawValue, forKey: "brain"); brainChanged()
+                showSettings(tab: tab)
+                settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                try? await Task.sleep(for: .milliseconds(700))
+                if tab == 0 { settings.content?.subviews.first?.scrollToBottom() }
+                if let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-\(tab)-\(b.rawValue).png"))
+                }
+                settings.close()
+            }
+            store.set(first, forKey: "brain"); brainChanged()
+            let kept = ["welcomed", "scale", "purr"].map { ($0, store.object(forKey: $0)) }
+            store.set(2.0, forKey: "scale"); store.set(true, forKey: "welcomed"); store.set("x", forKey: "pet"); store.set(false, forKey: "purr")
+            forgetSignUp()
+            expect("resetting sign-up forgets only that", !store.bool(forKey: "welcomed") && store.object(forKey: "scale") == nil && store.string(forKey: "pet") == nil && !store.bool(forKey: "purr"))
+            for (k, v) in kept { store.set(v, forKey: k) }
+            expect("the Dev tab is only in builds from a branch", (devActions != nil) == (Dev.build != nil))
+            print("build:", Dev.build ?? "release")
+            store.set(first, forKey: "brain"); brainChanged()
+            openWelcome(); welcome.model?.page = .make
+            openWelcome(); let stays = welcome.model?.page == .make
+            restartWelcome()
+            expect("Start Over goes back to the first page", stays && welcome.model?.page == .name)
+            await shot("0-name")
+            welcome.model?.name = "  Sir  Fluff "; rename(welcome.model!.petName); welcome.model?.page = .start; await shot("1-start-named")
+            let inMenu = menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Sir Fluff" }
+            let named = sprites.name; rename("")
+            expect("a new name is used everywhere, and an empty one goes back to Aster", named == "Sir Fluff" && inMenu && sprites.name == "Aster" && (try? Sprites.astra().name) == "Aster")
+            leaveGuide(); welcome.close()
+            self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()
+            let was = feet
+            openWelcome()
+            func above() -> Bool { welcome.frame.map { abs(feet.x - $0.midX) < 1 && abs(feet.y - $0.minY - WelcomeView.floor) < 1 } ?? false }
+            let seated = above()
+            if let w = welcome.content?.window { w.setFrameOrigin(NSPoint(x: w.frame.minX - 60, y: w.frame.minY - 5)) }
+            expect("stands in the guide's window and moves with it", seated && above())
+            let sizeBefore = scale
+            var fits = true
+            for s in [0.75, 1.0, 1.5, 2.0] { resize(to: s); let her = cat.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY); fits = fits && above() && screenArea.contains(her) && welcome.frame!.contains(her); await shot("9-size-\(s)") }
+            expect("the window grows and shrinks to fit her, and her own spot is kept", fits && store.string(forKey: "feet") == NSStringFromPoint(was))
+            resize(to: sizeBefore)
+            try hatch("pip", "Pip")
+            let pip = PetShelf.fromChatGPT(in: place).first!, mine = sprites.name
+            welcome.model?.show(pip); try? await Task.sleep(for: .milliseconds(400))
+            let shown = sprites.name
+            welcome.model?.page = .start; try? await Task.sleep(for: .milliseconds(400))
+            expect("a new pet is shown before it's chosen, and only then", shown == "Pip" && sprites.name == mine)
+            try? FileManager.default.removeItem(at: place)
+            isCalm = true; welcome.close()
+            expect("goes to the top right when the guide closes", screenArea.maxX - feet.x < catSize.width && screenArea.maxY - feet.y < catSize.height + 20 && home == nil && store.string(forKey: "feet") == NSStringFromPoint(feet))
+            showWelcome(asks)
             asks.pick = .siri; asks.chosen(keep: false)
             expect("skipping keeps the one in use", asks.page == .start && asks.pick == .claude && store.string(forKey: "brain") == first)
             welcome.talkTo(.chatGPT)
@@ -323,7 +401,7 @@ extension Pet {
             await shot("6-have-two")
             expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
             two.page = .make; await shot("7-make-no-app")
-            // The iPhone widget, for Astra and for someone's own pet. Run the code through Claude's widget checker too.
+            // The iPhone widget, for Aster and for someone's own pet. Run the code through Claude's widget checker too.
             for (who, pet) in [("astra", sprites), ("pixels", m)] {
                 expect("\(who) gets a widget", two.offerPhone(pet) && two.page == .phone)
                 await shot("8-phone-\(who)")
@@ -343,6 +421,67 @@ extension Pet {
         let back = URLComponents(url: PetMaker.link(odd), resolvingAgainstBaseURL: false)?.queryItems?.first
         expect("the link carries the whole prompt", back?.name == "prompt" && back?.value == odd && odd.contains("Mo chi"))
         expect("menu offers the guide", menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Make or Find Your Pet…" })
+        exit(0)
+    }
+
+    /// `--check-thoughts DIR [COUNT]`: has the Mac's model write that many, and draws the bubble on every side, light and dark.
+    func checkThoughts(into dir: String, _ count: Int) async {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        expect("weak thoughts are thrown out", !["The screen glows softly today.", "Hi.", "I sat on nothing. It worked.", "As an AI, I can't think that.", "Same as before, right?"].contains { Thoughts.isGood($0, not: ["same as before, right?"]) }
+            && Thoughts.isGood("They stare at the screen. Not at me.", not: []))
+        var asked = 0
+        onThink = { _, _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
+        onCall = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
+        func tryNow() async -> Bool { // whether she'd think at the next chance
+            thought.close(); nextThought = 1; asked = 0
+            updateThought(now)
+            for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
+            return asked > 0 && thought.isOpen
+        }
+        guard Thoughts.isOffered else { let t = await tryNow(); expect("releases have no thoughts", !t); exit(0) }
+        let yes = await tryNow(); expect("thinks when plugged in", yes)
+        for (what, off, on) in [("on battery", { self.pluggedIn = { false } }, { self.pluggedIn = { true } }),
+                                ("when switched off", { self.store.set(false, forKey: "thoughts") }, { self.store.set(true, forKey: "thoughts") }),
+                                ("on a call", { self.phoneFor = .call }, { self.phoneFor = nil }),
+                                ("when you're away", { self.secondsAway = { 500 } }, { self.secondsAway = { 0 } }),
+                                ("in the welcome guide", { self.home = .zero }, { self.home = nil }),
+                                ("while asleep", { self.dozing = true }, { self.dozing = false })] as [(String, () -> Void, () -> Void)] {
+            off(); let t = await tryNow(); on()
+            expect("no thoughts \(what)", !t)
+        }
+        // Asking from her menu, on battery, on a call and asleep.
+        thought.close(); pluggedIn = { false }; phoneFor = .call; dozing = true; onThink = { _, _, _, _, _ in nil }
+        let item = menu().items.first
+        if let a = item?.action, item?.title == "Any Thoughts?" { NSApp.sendAction(a, to: item?.target, from: item) }
+        for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
+        expect("\"Any Thoughts?\" always gets an answer", thought.isOpen && thought.model.text == Thoughts.blank)
+        store.set(false, forKey: "thoughts")
+        expect("no \"Any Thoughts?\" when switched off", !menu().items.contains { $0.title == "Any Thoughts?" })
+        store.set(true, forKey: "thoughts"); pluggedIn = { true }; phoneFor = nil; onThink = { _, _, _, _, _ in "They stare at the screen. Not at me." }
+        _ = await tryNow(); store.set(false, forKey: "thoughts"); updateThought(now)
+        expect("switching it off closes her thought", !thought.isOpen); store.set(true, forKey: "thoughts")
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            thought.panel.appearance = NSAppearance(named: look)
+            for (side, feet) in [("above", CGPoint(x: screenArea.midX, y: screenArea.midY)), ("left", CGPoint(x: screenArea.maxX - 80, y: screenArea.maxY - catSize.height)), ("right", CGPoint(x: screenArea.minX + 80, y: screenArea.maxY - catSize.height))] {
+                thought.open("An hour of typing and still not one single treat.", until: now + 9)
+                move(feet: feet)
+                thought.place(feet: self.feet, cat: catSize, in: screenArea)
+                expect("bubble \(side) stays on screen", screenArea.insetBy(dx: -1, dy: -1).contains(thought.panel.frame) && "\(thought.model.side)" == side)
+                try? await Task.sleep(for: .milliseconds(600))
+                if let v = thought.panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "t-\(side)-\(look == .aqua ? "light" : "dark").png"))
+                }
+            }
+        }
+        thought.close()
+        let apps = ["Claude", "Safari", "Xcode", "Music", "Messages", "Mail", "Notes", "TouchDesigner", "Terminal"]
+        var seen: [String] = []
+        for i in 0..<count {
+            let s = await Thoughts.think(name: "Aster", isCat: true, front: apps[i % apps.count], open: apps, hour: (8 + i * 3) % 24, recent: seen)
+            print("thought:", s ?? "(none)")
+            if let s { seen.append(s) }
+        }
         exit(0)
     }
 
@@ -382,5 +521,13 @@ extension Pet {
             try? await Task.sleep(for: .milliseconds(200))
         }
         exit(0)
+    }
+}
+
+private extension NSView {
+    /// So the picture shows the end of a long page.
+    func scrollToBottom() {
+        if let s = self as? NSScrollView, let d = s.documentView { d.scroll(NSPoint(x: 0, y: d.isFlipped ? d.bounds.height : 0)); return }
+        subviews.forEach { $0.scrollToBottom() }
     }
 }

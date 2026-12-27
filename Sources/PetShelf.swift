@@ -7,6 +7,20 @@ enum PetShelf {
     static let folder = URL.applicationSupportDirectory.appending(path: "Code Cat/Pets", directoryHint: .isDirectory)
     static let chatGPT = URL.homeDirectory.appending(path: ".codex/pets", directoryHint: .isDirectory)
 
+    static let firstName = "Aster"   // the cat that comes with the app
+
+    /// What someone calls a pet: the name they gave it, or the one it came with. No entry means the first cat.
+    static func name(_ e: Entry?, in store: UserDefaults) -> String {
+        (store.dictionary(forKey: "petNames")?[e?.sheet.path ?? ""] as? String) ?? e?.name ?? firstName
+    }
+    static func setName(_ n: String, _ path: String?, in store: UserDefaults) {
+        var all = store.dictionary(forKey: "petNames") ?? [:]
+        all[path ?? ""] = n.isEmpty ? nil : n
+        store.set(all, forKey: "petNames")
+    }
+    /// One short line.
+    static func tidy(_ n: String) -> String { String(n.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(24)) }
+
     static func added() -> [Entry] {
         contents(folder).filter { ["png", "webp"].contains($0.pathExtension.lowercased()) }
             .map { Entry(name: $0.deletingPathExtension().lastPathComponent, sheet: $0) }

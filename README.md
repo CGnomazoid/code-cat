@@ -4,7 +4,7 @@ A pet that lives on your Mac, purrs when you stroke it, and knows Claude.
 
 ![A photo of a real tabby kitten, an arrow, and the animated desktop pet based on her, looking around and being petted](docs/cat-to-pet.gif)
 
-**This is just an example.** On the left is my real cat, Astra. On the right is the pet I made from her photo. She comes with the app so you have someone to start with, but **your Code Cat can be your own cat**, or any other pet you make in ChatGPT. [Here's how to add yours](#bring-your-own-pet).
+**This is just an example.** On the left is my real cat. On the right is Aster, the pet I made from her photo. She comes with the app so you have someone to start with, but **your Code Cat can be your own cat**, or any other pet you make in ChatGPT. [Here's how to add yours](#bring-your-own-pet).
 
 Your pet sits on your screen while you work. Hover over it to type or talk to Claude.
 
@@ -39,7 +39,7 @@ You only have to do this once per download. If the button isn't there, try openi
 
 ### Where did the cat go?
 
-Bottom right of your screen. It'll be Astra until you add your own pet, so I'm saying "her" from here on.
+Bottom right of your screen. It'll be Aster until you add your own pet, so I'm saying "her" from here on.
 
 There's also a little cat in the menu bar. Click it to call her over, open settings or quit. You can hide it in settings.
 
@@ -62,14 +62,14 @@ You can change any of these later in **System Settings › Privacy & Security**.
 
 ## First things to try
 
-![The buttons under Astra, and her text box with a screenshot in it](docs/buttons.png)
+![The buttons under Aster, and her text box with a screenshot in it](docs/buttons.png)
 
 - **Pet her.** Click her, then rub her head, cheeks or body.
 - **Type to Claude.** Hover over her, click the pencil, type, press Return. Press Tab while typing to ask someone else, such as ChatGPT or Siri.
 - **Talk to Claude.** The microphone is dictation. The camera takes a screenshot: drag out an area, or press Space and click a window. The sound wave is voice chat.
 - **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
-- **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, gets a little phone when you're on a call, and curls up to sleep if you're gone for five minutes.
+- **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, gets a little phone when you're on a call, talking to an AI or using your microphone, and curls up to sleep if you're gone for five minutes.
 
 ## Make her yours
 
@@ -82,13 +82,13 @@ The first time you open Code Cat, a guide helps you do this. To see it again, ri
 
 This works best with the ChatGPT app for Mac. There's also a prompt for the ChatGPT website, but it may take a few tries.
 
-Your pet will purr and close its eyes when you pet it, but the hand only shows up for Astra. Pick **Astra** if you want her back.
+Your pet will purr and close its eyes when you pet it, but the hand only shows up for Aster. Pick **Aster** if you want her back.
 
 ### Put your pet on your iPhone
 
 The guide can also have Claude make a Home Screen widget of your pet. It's optional. You need the Claude app on an iPhone with iOS 26.4 or later. To do it later, right-click your pet and choose **Pet › Put on Your iPhone…**
 
-Astra uses her real pictures. Your own pet is drawn as pixel art, so its pictures don't have to be put on the web.
+Aster uses her real pictures. Your own pet is drawn as pixel art, so its pictures don't have to be put on the web.
 
 ### Choose who she talks to
 
@@ -107,12 +107,14 @@ If you don't know what the last two are, you don't need them. If you do, set the
 
 ### Settings
 
-Right-click her and pick **Settings…**. You can:
+Hover over her and click the gear, or right-click her and pick **Settings…**. You can:
 
-- change her size
+- pick who she talks to
+- change her name or size
+- start the welcome guide over
 - turn off purring, looking at notifications, the keyboard shortcut or the menu bar icon
 - open her when you log in
-- hide her when Claude is closed
+- hide her when Claude is closed (or ChatGPT or Ollama, if that's who you picked)
 
 She won't run around if you have Reduce Motion or Low Power Mode on.
 
@@ -182,7 +184,7 @@ I don't have a server and I don't collect anything.
 - **Dictation** happens on your Mac. It might download Apple's speech model the first time.
 - **Accessibility** lets her read the front window of Claude, ChatGPT or Siri to find the right button or text box and check that your message is there. She doesn't save any of it.
 - **Screenshots** are only taken when you click the button, and only go to whoever you picked, with your message. For Claude, ChatGPT and Siri, the picture goes on your clipboard for a moment, then what was there is put back.
-- **Calls:** she checks which app is using the microphone, so she can show a little phone while you're on a call. She doesn't listen, and doesn't know who you're talking to.
+- **Calls:** she checks which app is using the microphone, so her little phone can show a call, the AI you're talking to, or just a microphone when it could be anything, such as a website. She doesn't listen, and doesn't know who you're talking to.
 - **Notifications:** she can tell that one popped up, not what it says.
 - **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.
 
@@ -195,4 +197,4 @@ I don't have a server and I don't collect anything.
 
 ## License
 
-The code is [MIT](LICENSE). The art of Astra is [CC BY-NC 4.0](ART-LICENSE.md), so you can share it and change it if you credit me, but not to make money.
+The code is [MIT](LICENSE). The art of Aster is [CC BY-NC 4.0](ART-LICENSE.md), so you can share it and change it if you credit me, but not to make money.

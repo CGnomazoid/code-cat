@@ -64,6 +64,14 @@ extension Brain {
         }
     }
     var notReady: String { app != nil || self == .ollama ? "Not installed" : self == .apple ? "Not turned on" : "Not set up" }
+    var missing: String {
+        switch self {
+        case .claude, .chatGPT, .ollama: "\(name) isn't on this Mac yet."
+        case .siri: "The Siri app isn't on this Mac. It comes with newer versions of macOS."
+        case .apple: "Turn on Apple Intelligence in System Settings, if your Mac has it."
+        case .server: "It needs an address and a model first."
+        }
+    }
     /// Where to get it.
     var download: URL? {
         switch self {
@@ -93,26 +101,22 @@ struct Backdrop: View {
     }
 }
 
-/// Your pet on a softly lit disc.
-struct Stage: View {
-    let sprites: Sprites
-    let height: CGFloat
+/// Where your pet stands: a lit disc and a bit of floor. The pet itself is the real one, in front of the window.
+struct Spotlight: View {
+    let size: Double
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        PetPreview(sprites: sprites, height: height)
-            .background(alignment: .bottom) {
-                ZStack(alignment: .bottom) {
-                    Circle().fill(LinearGradient(colors: [Palette.color(palette.second).opacity(0.5), Palette.color(palette.glow).opacity(0.5)], startPoint: .top, endPoint: .bottom))
-                        .overlay { Circle().strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.6), lineWidth: 1.5) }
-                        .frame(width: height * 1.08, height: height * 1.08)
-                    Ellipse().fill(.black.opacity(0.22)).frame(width: height * 0.5, height: height * 0.07).blur(radius: height * 0.025)
-                        .offset(y: -height * 0.03)
-                }
-                .offset(y: height * 0.06)
-            }
-            .padding(.bottom, height * 0.06)
+        let floor = WelcomeView.floor, disc = 112 * size + 10
+        ZStack(alignment: .bottom) {
+            Circle().fill(LinearGradient(colors: [Palette.color(palette.second).opacity(0.5), Palette.color(palette.glow).opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                .overlay { Circle().strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.6), lineWidth: 1.5) }
+                .frame(width: disc, height: disc).offset(y: 8 * size - floor)
+            Ellipse().fill(.black.opacity(0.22)).frame(width: 56 * size, height: 8 * size).blur(radius: 2.5 * size)
+                .offset(y: 3 * size - floor)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -189,5 +193,56 @@ struct GuideField: TextFieldStyle {
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(Color(nsColor: .textBackgroundColor).opacity(0.75), in: .rect(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(typing ? palette.accent : .primary.opacity(0.14), lineWidth: typing ? 2 : 1) }
+    }
+}
+
+/// Everyone your pet can talk to, for the guide and for Settings.
+struct BrainCards: View {
+    @Binding var pick: Brain
+    let ready: Set<Brain>
+    var small = false
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) { card(.claude); card(.chatGPT) }
+            HStack(spacing: 10) { card(.siri); card(.apple); card(.ollama) }
+        }
+    }
+
+    private func card(_ b: Brain) -> some View {
+        let chosen = pick == b, able = ready.contains(b)
+        return Button { pick = b } label: {
+            VStack(alignment: .leading, spacing: small ? 6 : 8) {
+                HStack(alignment: .top) {
+                    IconTile(icon: b.icon, palette: Palette(b, dark: scheme == .dark), size: small ? 28 : 36).opacity(able || chosen ? 1 : 0.55)
+                    Spacer()
+                    if chosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.accent) }
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(b.name).font(.headline).lineLimit(1).minimumScaleFactor(0.85)
+                    Group {
+                        if able { Text(b.short) } else { Label(b.notReady, systemImage: "exclamationmark.circle").labelIconToTitleSpacing(4) }
+                    }
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .padding(small ? 10 : 12).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(CardButton(chosen: chosen))
+        .accessibilityLabel("\(b.name), \(able ? b.short : b.notReady)").accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+struct ServerLink: View {
+    @Binding var pick: Brain
+    @Environment(\.palette) private var palette
+    var body: some View {
+        Button { pick = .server } label: {
+            Label("Use another server", systemImage: pick == .server ? "checkmark.circle.fill" : "server.rack")
+                .font(.callout).foregroundStyle(pick == .server ? palette.accent : .secondary).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(pick == .server ? .isSelected : [])
     }
 }

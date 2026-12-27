@@ -20,7 +20,7 @@ struct PocketPet {
         name = short.isEmpty ? "My pet" : short
         let art: String
         if s.hasPettingArt {
-            // Astra's real pictures are public already.
+            // Aster's real pictures are public already.
             art = """
             const ART = "https://raw.githubusercontent.com/CGnomazoid/code-cat/main/widget/astra-";
             const SHAPE = 216 / 208;

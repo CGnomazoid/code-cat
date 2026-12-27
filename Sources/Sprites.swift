@@ -12,10 +12,10 @@ enum Anim: Int, CaseIterable {
 
 struct PetProblem: LocalizedError { let errorDescription: String? }
 
-/// One pet's artwork: Astra's, or any ChatGPT-style pet sheet.
+/// One pet's artwork: Aster's, or any ChatGPT-style pet sheet.
 final class Sprites {
     static let cell = CGSize(width: 192, height: 208)
-    let name: String
+    var name: String
     private var frames: [[CGImage]] = []
     private var counts: [Int] = []
     private var petting: [[CGImage]] = []
@@ -34,9 +34,9 @@ final class Sprites {
     static func astra() throws -> Sprites {
         guard let main = Bundle.main.url(forResource: "spritesheet", withExtension: "png"),
               let pets = Bundle.main.url(forResource: "petting", withExtension: "png") else {
-            throw PetProblem(errorDescription: "Astra's artwork is missing from the app")
+            throw PetProblem(errorDescription: "Aster's artwork is missing from the app")
         }
-        let s = try Sprites(sheet: main, name: "Astra")
+        let s = try Sprites(sheet: main, name: PetShelf.firstName)
         s.petting = try Self.cut(pets, rows: [4]).cells
         if let t = Bundle.main.url(forResource: "turns", withExtension: "png") {
             let (cells, filled) = try Self.cut(t, rows: [4])
@@ -125,7 +125,7 @@ final class Sprites {
         }
     }
 
-    // MARK: Astra's extra moments, each frame with how long it stays
+    // MARK: Aster's extra moments, each frame with how long it stays
 
     typealias Strip = [(image: CGImage, time: Double)]
 

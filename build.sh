@@ -32,6 +32,11 @@ P
 # Releases set VERSION and BUILD; builds made here stay 1.0 (1).
 plutil -replace CFBundleShortVersionString -string "${VERSION:-1.0}" "$A/Info.plist"
 plutil -replace CFBundleVersion -string "${BUILD:-1}" "$A/Info.plist"
+# Turns on the Dev tab. Never in releases or on main.
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+if [[ -z "$VERSION" && -n "$BRANCH" && "$BRANCH" != main && "$BRANCH" != HEAD ]]; then
+  plutil -insert CodeCatBranch -string "$BRANCH $(git rev-parse --short HEAD)" "$A/Info.plist"
+fi
 # A real certificate keeps the Accessibility permission across rebuilds; ad-hoc signing would lose it.
 ID=${SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')}
 codesign --force --sign "${ID:--}" "$APP"
