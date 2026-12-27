@@ -44,6 +44,7 @@ extension Pet {
         setHidden(false)
         leaveGuide()
         stopRunning()
+        roaming.moved = now // called over: she stays a while
         let m = NSEvent.mouseLocation
         let to = fit(CGPoint(x: m.x, y: m.y + 24), in: screenArea(at: m))
         let far = hypot(to.x - feet.x, to.y - feet.y)
@@ -140,7 +141,8 @@ extension Pet {
     /// Banners slide in at the top right. She looks over; what they say is never read.
     func noticeBanner(in w: CGRect, _ t: Double) {
         watch = (CGPoint(x: w.maxX - 180, y: w.maxY - 60), t + 3)
-        if dozing || (anim != nil && !loops && pose == nil) { sit() }
+        guard !isNapping else { return } // she sleeps through these on her window
+        if dozing || scene != nil || (anim != nil && !loops && pose == nil) { sit() }
     }
 
     /// Notification Center's window is only on screen while it's showing something.

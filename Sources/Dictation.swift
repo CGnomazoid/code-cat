@@ -7,6 +7,8 @@ final class Dictation {
     /// Everything heard so far, replaced as the engine refines it.
     var onText: (String) -> Void = { _ in }
     var onStop: (Error?) -> Void = { _ in }
+    /// The microphone is on: what's said from now on counts.
+    var onReady: () -> Void = {}
     private(set) var listening = false
 
     private var engine: AVAudioEngine?
@@ -55,6 +57,7 @@ final class Dictation {
         let (stream, feed) = AsyncStream<AnalyzerInput>.makeStream()
         input = feed
         if let file { try Self.play(file, as: format, into: feed) } else { try listen(as: format, into: feed) }
+        onReady()
         try await analyzer.start(inputSequence: stream)
         if file != nil { try await analyzer.finalizeAndFinishThroughEndOfInput() }
 

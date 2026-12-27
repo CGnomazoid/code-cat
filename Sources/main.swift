@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
-        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts")
+        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts") ?? args.firstIndex(of: "--check-demos")
         do {
             let saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil
             let custom = saved.flatMap(PetShelf.saved)
@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if args[i] == "--check-talk" { return await pet!.checkTalking(into: args[i + 1], Array(args.dropFirst(i + 2))) }
                 if args[i] == "--check-welcome" { return await pet!.checkWelcome(into: args[i + 1]) }
                 if args[i] == "--check-thoughts" { return await pet!.checkThoughts(into: args[i + 1], Int(args.last!) ?? 12) }
+                if args[i] == "--check-demos" { pet!.checkDemos(into: args[i + 1], gif: true); exit(0) }
                 await pet?.selfCheck(into: args[i + 1], audio: i + 2 < args.count ? args[i + 2] : nil)
             }
         } else {

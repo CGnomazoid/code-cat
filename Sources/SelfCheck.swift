@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 extension Pet {
     // MARK: Self-check (./build.sh check) - draws each state to PNG files, never touches Claude
@@ -78,7 +79,7 @@ extension Pet {
         }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         secondsAway = { 0 }
-        onCall = { nil }
+        onCall = { nil }; onMusic = { nil }
         calm = { false }
         strokes = Petting(); bare(.handle)
         let area = screenArea, start = fit(CGPoint(x: area.maxX - 200, y: area.minY + 80), in: area)
@@ -87,6 +88,76 @@ extension Pet {
         var ran = false
         for i in 0..<900 { _ = wait(1, mouse: CGPoint(x: spot.x + CGFloat(i % 40), y: spot.y)) { ran = ran || run != nil; return false } }
         expect("stays put for 15 minutes of mouse use", !ran && feet == start)
+        // Toys: she chases, bats, gives up, and goes back to where she was. Pictures are taken along the way.
+        do {
+            let toyArea = screenArea
+            var film: [NSImage] = []
+            func still() {
+                let w = CGSize(width: 520, height: 260), at = CGPoint(x: min(max(feet.x - 260, toyArea.minX), toyArea.maxX - 520), y: toyArea.minY)
+                let catAt = CGRect(x: feet.x - catSize.width / 2 - at.x, y: feet.y - at.y, width: catSize.width, height: catSize.height)
+                guard let c = CGContext(data: nil, width: 520, height: 260, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+                c.setFillColor(NSColor(white: film.count % 2 == 0 ? 0.86 : 0.8, alpha: 1).cgColor); c.fill(CGRect(origin: .zero, size: w))
+                if let i = sprite.contents { c.draw(i as! CGImage, in: catAt) }
+                if let t = playing?.toy {
+                    c.interpolationQuality = .none
+                    if let i = t.shown { c.draw(i, in: t.panel.frame.offsetBy(dx: -at.x, dy: -at.y)) }
+                }
+                if let i = c.makeImage() { film.append(NSImage(cgImage: i, size: w)) }
+            }
+            func save(_ name: String) {
+                let sheet = NSImage(size: CGSize(width: 520 * 4, height: 260 * CGFloat((film.count + 3) / 4)), flipped: false) { r in
+                    for (n, i) in film.enumerated() { i.draw(in: CGRect(x: CGFloat(n % 4) * 520, y: r.height - 260 * CGFloat(n / 4 + 1), width: 520, height: 260)) }
+                    return true
+                }
+                if let t = sheet.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name).png")) }
+                film = []
+            }
+            expect("toy pictures", ToyArt.yarn.count == ToyArt.turns && ToyArt.fish.count == 3 && ToyArt.heart != nil)
+            var b = Ball(at: CGPoint(x: 500, y: 700), speed: CGVector(dx: 2400, dy: 1500), radius: 25), inside = true
+            let box = CGRect(x: 0, y: 0, width: 1000, height: 800)
+            for _ in 0..<1200 { b.step(1.0 / 60, in: box); inside = inside && box.contains(b.at) }
+            expect("a hard throw stays on screen and stops", inside && b.isStill)
+            let spotBefore = feet
+            throwYarn()
+            expect("yarn comes out", playing?.toy.kind == .yarn && menu().items.contains { $0.title == "Play" })
+            var pats = 0, ranFor = 0.0
+            for n in 0..<240 where playing != nil {
+                _ = wait(0.1, mouse: spot)
+                if n % 5 == 0, film.count < 16 { still() }
+                pats = max(pats, playing?.pats ?? 0); if run != nil { ranFor += 0.1 }
+                if playing?.bored == true { break }
+            }
+            save("yarn")
+            expect("she chases the yarn and bats it", ranFor > 0.5 && pats == 4)
+            if let toy = playing?.toy { // your throw, leftward
+                let far: CGFloat = toy.ball.at.x > toyArea.midX ? -1 : 1
+                toy.hold(at: toy.ball.at, time: 1, fresh: true)
+                for i in 1...5 { toy.hold(at: CGPoint(x: toy.ball.at.x + far * 14, y: toy.ball.at.y + 8), time: 1 + Double(i) * 0.012) }
+                _ = wait(0.3, mouse: spot)
+                expect("she waits while you hold it", run == nil && toy.held)
+                toy.letGo(time: 1.065)
+                expect("it keeps your throw", toy.ball.speed.dx * far > 600 && toy.ball.speed.dy > 300)
+                _ = wait(1.5, mouse: spot) { run != nil }
+                expect("throwing it again gets her going", run != nil && playing?.bored == false)
+            }
+            _ = wait(60, mouse: spot) { playing == nil && goingHome == nil && run == nil }
+            expect("she gets bored, tidies up and goes back to her spot", playing == nil && feet == spotBefore)
+            _ = wait(2, mouse: spot)
+            giveTreat()
+            for n in 0..<60 where playing != nil { _ = wait(0.1, mouse: spot); if n % 3 == 0, film.count < 12 { still() } }
+            save("treat")
+            _ = wait(12, mouse: spot) { goingHome == nil && run == nil && anim == nil }
+            expect("eats the treat and goes back", playing == nil && treats.count == 1 && feet == spotBefore)
+            throwYarn(); _ = wait(1, mouse: spot)
+            bar.apply(.compose); _ = wait(0.1, mouse: spot)
+            expect("the toy goes away when you type to her", playing == nil && feet == spotBefore)
+            bar.apply(.handle); calm = { true }; isCalm = true
+            throwYarn(); var everRan = false
+            _ = wait(40, mouse: spot) { everRan = everRan || run != nil; return playing == nil }
+            expect("no running with Reduce Motion", !everRan)
+            calm = { false }; isCalm = false; endPlay(goHome: false); goingHome = nil; treats = []; watch = nil
+            thought.close(); move(feet: spotBefore); sit()
+        }
         secondsAway = { 400 }
         _ = wait(60, mouse: spot) { dozing }
         expect("dozes when you're away", dozing)
@@ -195,10 +266,13 @@ extension Pet {
             && ["com.apple.VoiceMemos", "com.google.Chrome.helper", "com.apple.WebKit.GPU", ""].allSatisfy { Calls.kind(of: $0) == .other }
             && Calls.kind(of: "com.anthropic.claudefordesktop.helper") == .ai("com.anthropic.claudefordesktop"))
         print("using the microphone now:", Calls.listeners())
+        print("playing sound now:", Calls.sounds().filter(\.isPlaying).map(\.bundle))
+        checkMusic(dir, spot: spot, wait: { _ = wait($0, mouse: spot) }, shot: shot, expect: expect)
         let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
         expect("her buttons are all one height", icons.count == 5 && icons.allSatisfy { $0.size.height == 18 })
         expect("hides along with whoever she talks to", Brain.claude.companion == DesktopApp.claude.bundleID && Brain.chatGPT.companion == DesktopApp.chatGPT.bundleID
             && Brain.ollama.companion != nil && [.siri, .apple, .server].allSatisfy { (b: Brain) in b.companion == nil && !b.companionIsClosed })
+        act("licking", sprites.lick(times: 4)) // even in the middle of a wash
         noticeBanner(in: NSScreen.screens[0].frame, now)
         _ = wait(1, mouse: spot)
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
@@ -208,8 +282,12 @@ extension Pet {
         _ = wait(2, mouse: spot) { bar.mode == .compose }
         expect("summon opens the text box", bar.mode == .compose && run == nil)
         do {
-            // Tab goes round everyone who's ready and comes back, and what's typed survives.
+            // Tab goes round everyone who's set up and comes back, and what's typed survives.
             let before = store.string(forKey: "brain"), first = brain
+            store.set([first.rawValue], forKey: "picked")
+            expect("Siri and Apple Intelligence wait until you pick them", [Brain.siri, .apple].allSatisfy { $0 == first || !$0.isSetUp(store) })
+            bar.canSwitch = false; shot("8-tab-alone")
+            store.set(Brain.allCases.map(\.rawValue), forKey: "picked"); compose()
             let ready = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
             func press(_ s: Selector) { _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: s) }
             bar.setText(""); shot("8-tab-hint")
@@ -223,7 +301,7 @@ extension Pet {
             press(#selector(NSResponder.insertBacktab(_:)))
             expect("shift-tab goes back one", brain == seen.last)
             expect("the draft survives switching", bar.field.stringValue.hasPrefix("What should I name") && bar.mode == .compose)
-            store.set(before, forKey: "brain"); brainChanged(); bar.setText("")
+            store.set(before, forKey: "brain"); brainChanged(); bar.setText(""); store.removeObject(forKey: "picked")
         }
         do {
             var sent: String?
@@ -247,6 +325,33 @@ extension Pet {
         }
         summon()
         expect("summon again closes it", bar.mode == .handle)
+        do { // What she does after sending, for every way it can end.
+            func after(_ o: DesktopApp.Outcome, _ app: DesktopApp, picture: Bool = false) -> (mood: Anim?, draft: Bool, said: String?) {
+                closeBubble(); sit(); bar.setText("Buy milk")
+                sent(o, to: app, picture: picture)
+                defer { closeBubble(); bar.setText("") }
+                return (anim, bar.field.stringValue == "Buy milk", bubble.isOpen ? bubble.model.answer : nil)
+            }
+            let ok = after(.done, .claude), lost = after(.openedOnly(.noButton), .claude), pic = after(.openedOnly(.noPicture), .claude, picture: true)
+            let siri = after(.openedOnly(.noMessage), .siri), shut = after(.failed, .claude), unseen = after(.openedOnly(.noWindow), .claude)
+            expect("only jumps for joy when it was really sent", ok.mood == .jump && [lost, pic, siri, shut, unseen].allSatisfy { $0.mood != .jump })
+            expect("says what to do when it wasn't", ok.said == nil && lost.said?.contains("Return") == true && pic.said?.contains("⌘V") == true && siri.said != nil && shut.said != nil)
+            expect("keeps your message unless the app has it", !ok.draft && !lost.draft && siri.draft && shut.draft && unseen.draft)
+            finish(.openedOnly(.noButton), voiceIn: "Claude")
+            expect("says why voice didn't start", anim == .sad && bubble.model.answer.contains("voice")); closeBubble()
+            chat = Chat(brain: .server, store: store); bubble.model.answer = "Half an ans"; bubble.model.busy = true; bubble.open()
+            bubble.model.close()
+            expect("Stop keeps the answer so far", bubble.isOpen && !bubble.model.busy && bubble.model.answer == "Half an ans" && chat != nil)
+            bubble.model.close(); expect("then Close closes it", !bubble.isOpen && chat == nil); bubble.model.answer = ""
+            bar.micIsOn = false; bar.listening = true; let early = bar.field.placeholderAttributedString?.string
+            bar.micIsOn = true; let on = bar.field.placeholderAttributedString?.string; bar.listening = false
+            expect("only says Listening once the microphone is on", early == "Getting ready…" && on == "Listening…")
+            sit()
+        }
+        checkSpace(into: dir, expect) { [self] seconds, mouse, done in
+            let start = testClock!
+            while testClock! - start < seconds, !done() { testClock! += 1.0 / 30; tick(mouse: mouse) }
+        }
 
         // Other people's pets.
         let extra = URL(fileURLWithPath: dir).deletingLastPathComponent().appending(path: "pets")
@@ -275,16 +380,174 @@ extension Pet {
         exit(0)
     }
 
+    /// Finding empty space, on made-up screens. Nothing here looks at the real one.
+    private func checkSpace(into dir: String, _ expect: (String, Bool) -> Void, _ wait: (Double, CGPoint, () -> Bool) -> Void) {
+        let screen = NSScreen.screens.first { $0.visibleFrame == screenArea }!.frame, area = screenArea
+        let was = (windowsNow, look, feet)
+        defer { (windowsNow, look) = (was.0, was.1); move(feet: was.2); store.set(false, forKey: "roam"); roaming = Roaming() }
+        let whole = Space.Window(frame: area, front: true)
+        enum Screen: String { case page, busy, dark, blank }
+        func draw(_ kind: Screen) -> Space.Picture {
+            let w = Int(screen.width / 4), h = Int(screen.height / 4)
+            let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            c.scaleBy(x: 0.25, y: 0.25)
+            c.setFillColor(NSColor(white: kind == .dark ? 0.12 : 1, alpha: 1).cgColor); c.fill(CGRect(origin: .zero, size: screen.size))
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+            // Text everywhere but the right third, or everywhere at all.
+            let words = String(repeating: "She sat by the window and watched the rain come down. ", count: 12) as NSString
+            let ink = NSColor(white: kind == .dark ? 0.75 : 0.15, alpha: 1), width = kind == .busy ? screen.width : screen.width * 0.66
+            if kind != .blank { for y in stride(from: 0, to: screen.height, by: 20) {
+                words.draw(in: CGRect(x: 0, y: y, width: width, height: 18), withAttributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: ink])
+            } }
+            NSGraphicsContext.restoreGraphicsState()
+            let i = c.makeImage()!
+            try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "space-\(kind.rawValue).png"))
+            return Space.Picture(i, frame: screen)!
+        }
+        let middle = CGPoint(x: area.midX.rounded(), y: (area.midY - catSize.height / 2).rounded()), away = CGPoint(x: area.minX + 5, y: area.maxY - 5)
+        let her = covered(at: middle)
+        var pictures: [Screen: Space.Picture] = [:]
+        for kind in [Screen.page, .busy, .dark, .blank] { pictures[kind] = draw(kind) }
+        // Where the text really ends, since lines wrap early.
+        let page = pictures[.page]!
+        let lastInk = (0..<page.width).last { x in (0..<page.height).contains { page.bytes[($0 * page.width + x) * 4] < 200 } }!
+        let margin = screen.minX + CGFloat(lastInk + 1) * 4
+        func space(_ k: Screen?, _ w: [Space.Window]) -> Space { Space(area: area, windows: w, picture: k.flatMap { pictures[$0] }, her: her.size) }
+        for k in [Screen.page, .dark] {
+            let s = space(k, [whole]), to = s.better(than: her, avoiding: [])
+            expect(String(format: "\(k): leaves the text (%.2f) for the empty margin (%.2f)", s.score(her), to.map(s.score) ?? -1), to.map { $0.minX >= margin - 4 && $0.minX < margin + 40 && area.contains($0) } ?? false)
+            let there = to ?? her
+            expect("\(k): stays once she's there", s.better(than: there, avoiding: []) == nil)
+            let other = s.better(than: her, avoiding: [there])
+            expect("\(k): keeps off the cursor", other.map { !$0.intersects(there) } ?? false)
+        }
+        expect("a busy screen has nowhere better, so she stays", space(.busy, [whole]).better(than: her, avoiding: []) == nil)
+        expect("a blank window is fine to sit on", space(.blank, [whole]).better(than: her, avoiding: []) == nil)
+        let half = Space.Window(frame: CGRect(x: area.minX, y: area.minY, width: area.width * 0.6, height: area.height), front: true)
+        let blind = space(nil, [half]).better(than: her, avoiding: [])
+        expect("without a picture: steps to a window's side or the desktop", blind.map { $0.minX >= half.frame.maxX - her.width - 40 } ?? false)
+        expect("without a picture: bare desktop is fine", space(nil, []).better(than: her, avoiding: []) == nil)
+        let full = space(nil, [whole]).better(than: her, avoiding: [])
+        expect("without a picture: goes to the edge of a window that fills the screen", full.map { r in r.minX - area.minX < her.width + 24 || area.maxX - r.maxX < 40 || r.minY - area.minY < 40 } ?? false)
+        // A window with a strip of desktop above it too thin for her: she'd overlap its toolbar.
+        let low = Space.Window(frame: CGRect(x: area.minX, y: area.minY, width: area.width, height: area.height - her.height * 0.7), front: true)
+        let high = her.offsetBy(dx: 0, dy: low.frame.maxY - her.height * 0.3 - her.minY)
+        let calmer = space(nil, [low])
+        expect("without a picture: keeps off toolbars", calmer.score(high) > calmer.crowded && calmer.better(than: her, avoiding: []).map { $0.maxY < low.frame.maxY - 60 } ?? false)
+        let began = Date(); _ = space(.page, [whole]).better(than: her, avoiding: []); let ms = Date().timeIntervalSince(began) * 1000
+        expect(String(format: "deciding is quick (%.1f ms)", ms), ms < 60)
+
+        // The real thing, on the fake clock.
+        var looks = 0, kind = Screen.page
+        windowsNow = { [whole] }
+        look = { then in looks += 1; then(pictures[kind]) }
+        func ready() {
+            store.set(true, forKey: "roam"); roaming = Roaming(); looks = 0; kind = .page
+            stopRunning(); bar.apply(.handle); strokes = Petting(); pose = nil; dragging = false; carried = false; home = nil
+            secondsAway = { 0 }; calm = { false }; isCalm = false; waiting = [:]; move(feet: middle); sit(); lastMouse = away
+        }
+        func moves(within s: Double = 40, mouse: CGPoint? = nil) -> Bool { var ran = false; wait(s, mouse ?? away) { ran = ran || run != nil; return ran }; return ran }
+        ready()
+        let began2 = testClock!, went = moves(), after = testClock! - began2
+        wait(5, away) { run == nil }
+        expect(String(format: "walks to the margin by herself (after %.1fs, two looks)", after), went && looks == 2 && after < 8 && covered(at: feet).minX >= margin - 4 && store.string(forKey: "feet") == NSStringFromPoint(feet))
+        expect("then stays for ten minutes", !moves(within: 600))
+        ready(); _ = moves(); wait(5, away) { run == nil }; move(feet: middle); let again = testClock!
+        let second = moves(within: 200)
+        expect(String(format: "waits between moves (%.0fs)", testClock! - again), second && testClock! - again > 18)
+        ready(); kind = .busy
+        expect("doesn't wander when there's nowhere better", !moves(within: 120))
+        ready(); windowsNow = { [] }
+        expect("takes no pictures on the bare desktop", !moves() && looks == 0)
+        windowsNow = { [whole] }
+        let rules: [(String, () -> Void, () -> Void)] = [
+            ("switched off", { self.store.set(false, forKey: "roam") }, {}),
+            ("carried", { self.dragging = true; self.carried = true }, {}),
+            ("the text box is open", { self.bar.apply(.compose) }, {}),
+            ("a bubble is showing", { self.bubble.open() }, { self.bubble.close() }),
+            ("a thought is showing", { self.thought.open("Hm.", until: 1e12) }, { self.thought.close() }),
+            ("on the welcome guide", { self.home = middle }, { self.home = nil }),
+            ("you just put her there", { self.roaming.placed = self.now + 10 }, {}),
+            ("you're away", { self.secondsAway = { 200 } }, { self.secondsAway = { 0 } }),
+        ]
+        for (name, set, undo) in rules {
+            ready(); set()
+            let still = !moves(within: 45)
+            expect("stays put, and doesn't look, when \(name)", still && looks == 0 && feet == middle)
+            undo()
+        }
+        ready()
+        let cheek = CGPoint(x: middle.x, y: middle.y + catSize.height * 0.6)
+        expect("stays put when the cursor is on her", !moves(within: 45, mouse: cheek) && looks == 0)
+        ready(); strokes.begin(at: now)
+        var petted = 0, moved = false
+        for i in 0..<300 { strokes.begin(at: now); wait(0.1, CGPoint(x: cheek.x + CGFloat(i % 2) * 6, y: cheek.y)) { false }; petted += pose == nil ? 0 : 1; moved = moved || run != nil }
+        expect("stays put while petted", petted > 250 && !moved && looks == 0)
+        ready(); roaming.placed = now - Roaming.respect + 20
+        expect("moves again a while after you put her down", !moves(within: 15) && moves(within: 20))
+        ready(); store.set(false, forKey: "roam"); roaming.placed = now; findSpotNow()
+        expect("Find a Spot Now skips the waiting", run != nil && looks == 1)
+        ready(); calm = { true }; isCalm = true
+        var everRan = false; wait(20, away) { everRan = everRan || run != nil; return feet != middle }
+        expect("with Reduce Motion she fades to the new spot", !everRan && feet != middle); calm = { false }; isCalm = false; panel.alphaValue = 1
+
+        // Naps on window tops.
+        let w1 = Space.Window(frame: CGRect(x: area.minX + 100, y: area.minY + 60, width: 700, height: 300), id: 11, app: "com.apple.finder")
+        var claude = Space.Window(frame: CGRect(x: area.minX + 150, y: area.minY + 90, width: 800, height: 320), front: true, id: 12, app: DesktopApp.claude.bundleID)
+        let corner = CGPoint(x: area.maxX - 120, y: area.minY + barSpace)
+        func nap() { ready(); windowsNow = { [claude, w1] }; windowFrame = { $0 == 12 ? claude.frame : nil }; move(feet: corner) }
+        let real = windowFrame
+        nap(); wait(50, away) { false }
+        expect("doesn't nap on a window that only just stopped", roaming.perch == nil && feet == corner)
+        wait(60, away) { roaming.perch != nil }
+        expect("picks Claude's window over another one", roaming.perch?.window == 12 && feet.y == claude.frame.maxY && claude.frame.minX + 80 < feet.x && feet.x < claude.frame.maxX)
+        wait(60, away) { isNapping }; wait(20, away) { false }
+        expect("falls asleep there, and typing doesn't wake her", isNapping)
+        claude.frame = claude.frame.offsetBy(dx: 40, dy: 12); wait(1, away) { false }
+        expect("rides along when the window moves", feet.y == claude.frame.maxY && isNapping)
+        wait(1, CGPoint(x: feet.x, y: feet.y + catSize.height * 0.3)) { !dozing }
+        expect("wakes when you reach for her", !dozing && roaming.perch != nil)
+        bar.apply(.handle); wait(90, away) { isNapping }
+        expect("goes back to sleep", isNapping)
+        windowsNow = { [w1] }; windowFrame = { _ in nil }; wait(1, away) { false }
+        expect("gets up when the window closes", roaming.perch == nil && !dozing)
+        nap(); secondsAway = { 4000 }; wait(200, away) { isNapping }; secondsAway = { 0 }; wait(3, away) { false }
+        expect("naps there while you're away, and sleeps on when you're back", isNapping)
+        nap(); wait(110, away) { roaming.perch != nil }
+        let cover = Space.Window(frame: claude.frame.offsetBy(dx: 0, dy: 100), front: true, id: 13)
+        windowsNow = { [cover, claude, w1] }; wait(3, away) { roaming.perch == nil }
+        expect("gets down when something covers it", roaming.perch == nil)
+        nap(); wait(110, away) { roaming.perch != nil }; store.set(false, forKey: "roam"); wait(1, away) { false }
+        expect("switching it off ends the nap", roaming.perch == nil && !dozing)
+        windowFrame = real; windowsNow = { [whole] }; stopRunning()
+
+        // A picture that arrives after you've picked her up is ignored.
+        ready(); var late: ((Space.Picture?) -> Void)?
+        look = { late = $0 }; roaming.suspicious = true
+        wait(6, away) { late != nil }; roaming.suspicious = true; dragging = true; late?(pictures[.page]); dragging = false
+        expect("a late picture can't move her", late != nil && run == nil && feet == middle)
+        ready()
+        bar.apply(.handle); layoutBar(animated: false)
+    }
+
     /// `--check-welcome DIR`: draws every page of the guide, and has a made-up version 3 pet arrive while it waits.
     func checkWelcome(into dir: String) async {
+        onMusic = { nil }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: place) }
-        func hatch(_ id: String, _ name: String) throws {
+        func hatch(_ id: String, _ name: String, blocky: Bool = false) throws {
             // Aster's frames in ChatGPT's version 3 layout.
             let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,
                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            func put(_ i: CGImage, _ row: Int, _ col: Int) { c.draw(i, in: CGRect(x: col * 192, y: 3536 - (row + 1) * 208, width: 192, height: 208)) }
+            func put(_ whole: CGImage, _ row: Int, _ col: Int) {
+                var i = whole
+                if blocky, let s = CGContext(data: nil, width: 32, height: 35, bitsPerComponent: 8, bytesPerRow: 128, space: c.colorSpace!, bitmapInfo: c.bitmapInfo.rawValue) {
+                    s.interpolationQuality = .none; s.draw(whole, in: CGRect(x: 0, y: 0, width: 32, height: 35)); i = s.makeImage()!
+                    c.interpolationQuality = .none
+                }
+                c.draw(i, in: CGRect(x: col * 192, y: 3536 - (row + 1) * 208, width: 192, height: 208))
+            }
             for a in Anim.allCases { for f in 0..<4 { put(sprites.frame(a, f), a.rawValue, f) } }
             put(sprites.frame(.idle, 0), 0, 6)
             for d in 0..<16 { put(sprites.gaze(d), 9 + d / 8, d % 8) }
@@ -331,10 +594,11 @@ extension Pet {
                 settings.close()
             }
             store.set(first, forKey: "brain"); brainChanged()
-            let kept = ["welcomed", "scale", "purr"].map { ($0, store.object(forKey: $0)) }
-            store.set(2.0, forKey: "scale"); store.set(true, forKey: "welcomed"); store.set("x", forKey: "pet"); store.set(false, forKey: "purr")
+            await checkHand(into: dir)
+            let kept = ["welcomed", "scale", "purr", "hand"].map { ($0, store.object(forKey: $0)) }
+            store.set(2.0, forKey: "scale"); store.set(true, forKey: "welcomed"); store.set("x", forKey: "pet"); store.set(false, forKey: "purr"); store.set("dark", forKey: "hand")
             forgetSignUp()
-            expect("resetting sign-up forgets only that", !store.bool(forKey: "welcomed") && store.object(forKey: "scale") == nil && store.string(forKey: "pet") == nil && !store.bool(forKey: "purr"))
+            expect("resetting sign-up forgets only that", !store.bool(forKey: "welcomed") && store.object(forKey: "scale") == nil && store.string(forKey: "pet") == nil && !store.bool(forKey: "purr") && Hand(store) == .dark)
             for (k, v) in kept { store.set(v, forKey: k) }
             expect("the Dev tab is only in builds from a branch", (devActions != nil) == (Dev.build != nil))
             print("build:", Dev.build ?? "release")
@@ -348,6 +612,17 @@ extension Pet {
             let inMenu = menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Sir Fluff" }
             let named = sprites.name; rename("")
             expect("a new name is used everywhere, and an empty one goes back to Aster", named == "Sir Fluff" && inMenu && sprites.name == "Aster" && (try? Sprites.astra().name) == "Aster")
+            for dark in [false, true] {
+                welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                welcome.model?.offerSpace(sprites); await shot("7-space-\(dark ? "dark" : "light")")
+                welcome.model?.page = .see; await shot("7-see-\(dark ? "dark" : "light")")
+            }
+            let long = try Sprites.astra(); long.name = String(repeating: "Mister Fluff ", count: 3).trimmingCharacters(in: .whitespaces)
+            welcome.model?.offerSpace(long); await shot("7-space-long")
+            setRoaming(true, seeing: true); let both = store.bool(forKey: "roam") && askLater
+            setRoaming(true, seeing: false); let some = store.bool(forKey: "roam") && !askLater
+            setRoaming(false, seeing: false)
+            expect("moving out of the way is only on after a yes, and only asks about the screen after another", both && some && !store.bool(forKey: "roam") && !askLater)
             leaveGuide(); welcome.close()
             self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()
             let was = feet
@@ -402,10 +677,14 @@ extension Pet {
             expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
             two.page = .make; await shot("7-make-no-app")
             // The iPhone widget, for Aster and for someone's own pet. Run the code through Claude's widget checker too.
-            for (who, pet) in [("astra", sprites), ("pixels", m)] {
+            try hatch("pixel", "Pixel", blocky: true)
+            let blocky = try PetShelf.open(PetShelf.fromChatGPT(in: place).first { $0.name == "Pixel" }!)
+            try FileManager.default.removeItem(at: place.appending(path: "pixel"))     // or the guide would greet it as a new pet
+            for (who, pet) in [("astra", sprites), ("traced", m), ("pixels", blocky)] {
                 expect("\(who) gets a widget", two.offerPhone(pet) && two.page == .phone)
                 await shot("8-phone-\(who)")
                 guard let p = two.pocket else { continue }
+                expect("\(who): drawn the right way", p.isRedrawn == (who != "astra") && p.isPixels == (who == "pixels"))
                 try Data(p.code.utf8).write(to: URL(filePath: dir).appending(path: "widget-\(who).js"))
                 expect("\(who): the request fits in a link (\(p.prompt.count))", p.prompt.count < DesktopApp.maxPrompt && !p.code.contains("__"))
             }
@@ -417,6 +696,7 @@ extension Pet {
             testClock = nil
             expect("lives happily as the pet", anim == nil || !loops)
         } catch { print("FAIL", error.localizedDescription) }
+        checkDemos(into: dir)
         let odd = PetMaker.prompt(name: "Mo\nchi & \"Co\"", details: "50% fluff + 1 tooth? #1", style: "Pixel art")
         let back = URLComponents(url: PetMaker.link(odd), resolvingAgainstBaseURL: false)?.queryItems?.first
         expect("the link carries the whole prompt", back?.name == "prompt" && back?.value == odd && odd.contains("Mo chi"))
@@ -424,14 +704,86 @@ extension Pet {
         exit(0)
     }
 
+    /// The petting hand's skin tones. Draws them all in hand.png.
+    private func checkHand(into dir: String) async {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        func pixels(_ i: CGImage) -> [UInt8] {
+            var a = [UInt8](repeating: 0, count: 192 * 208 * 4)
+            a.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: 192, height: 208, bitsPerComponent: 8, bytesPerRow: 192 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(i, in: CGRect(x: 0, y: 0, width: 192, height: 208)) }
+            return a
+        }
+        let saved = store.object(forKey: "hand"), old = sprites, chosen = store.object(forKey: "pet")
+        defer { store.set(saved, forKey: "hand"); store.set(chosen, forKey: "pet"); sprites = old; sit() }
+        guard let cat = try? Sprites.astra(), !Hand.skin.isEmpty else { return expect("the hand's mask loads", false) }
+        let before = cat.handFrames.map(pixels)
+        var same = before.count == 40, changed = true, whole = true, looks: [[CGImage]] = []
+        for h in Hand.allCases {
+            cat.paint(h)
+            whole = whole && cat.hand == h
+            looks.append(cat.handFrames)
+            guard h != .drawn else { continue }
+            for (n, now) in cat.handFrames.map(pixels).enumerated() where n < before.count {
+                var skin = 0, new = 0
+                for y in 0..<208 { for x in 0..<192 {
+                    let i = (y * 192 + x) * 4, moved = now[i..<i + 4] != before[n][i..<i + 4]
+                    if Hand.skin[(n / 8 * 208 + y) * Hand.width + n % 8 * 192 + x] { skin += 1; new += moved ? 1 : 0 } else if moved { same = false }
+                    if now[i + 3] != before[n][i + 3] { same = false }
+                } }
+                changed = changed && skin > 1500 && Double(new) > 0.9 * Double(skin)
+            }
+        }
+        expect("every skin tone colors the hand in all 40 pictures", whole && changed)
+        expect("nothing but the hand's skin changes, in any picture or tone", same)
+        cat.paint(.drawn)
+        store.removeObject(forKey: "hand")
+        usePet(nil)
+        expect("without a choice the hand is as it was drawn, also after trying others", Hand(store) == .drawn && sprites.hand == .drawn && cat.handFrames.map(pixels) == before && sprites.handFrames.map(pixels) == before)
+        store.set(Hand.dark.rawValue, forKey: "hand"); handChanged()
+        let now = sprites.hand == .dark && scene?.name == "a pat"
+        usePet(nil)
+        expect("a skin tone applies right away and is remembered", now && Pet(sprites: (try? Sprites.astra()) ?? cat).sprites.hand == .dark && sprites.hand == .dark)
+
+        func swatch(_ name: String) async -> Bool { // whether the row is on screen
+            showSettings(tab: 2)
+            settings.content?.window?.appearance = NSAppearance(named: .aqua)
+            try? await Task.sleep(for: .milliseconds(700))
+            defer { settings.close() }
+            guard let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return false }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-2-\(name).png"))
+            var n = 0 // skin-colored spots below the tabs; nothing else there is brown
+            for y in stride(from: rep.pixelsHigh * 15 / 100, to: rep.pixelsHigh, by: 2) { for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if c.redComponent - c.greenComponent > 0.05, c.greenComponent - c.blueComponent > 0.05 { n += 1 }
+            } }
+            print("skin-colored spots:", n)
+            return n > 100
+        }
+        let shown = await swatch("hand")
+        sprites = cat.plain()
+        let hidden = await !swatch("no-hand")
+        expect("Settings offers skin tones only for a pet with a hand", shown && hidden && sprites.pat == nil)
+
+        // Every tone on light and dark, at twice the size of the art.
+        let some = [0, 2, 12, 15, 21, 31, 32, 34, 37, 39], w = some.count * 192, h = looks.count * 2 * 208
+        guard let c = CGContext(data: nil, width: w * 2, height: h * 2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        c.scaleBy(x: 2, y: 2); c.interpolationQuality = .high
+        for row in 0..<looks.count * 2 {
+            let y = h - (row + 1) * 208
+            c.setFillColor(NSColor(white: row % 2 == 0 ? 0.94 : 0.16, alpha: 1).cgColor); c.fill(CGRect(x: 0, y: y, width: w, height: 208))
+            for (n, i) in some.enumerated() { c.draw(looks[row / 2][i], in: CGRect(x: n * 192, y: y, width: 192, height: 208)) }
+        }
+        if let i = c.makeImage() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "hand.png")) }
+    }
+
     /// `--check-thoughts DIR [COUNT]`: has the Mac's model write that many, and draws the bubble on every side, light and dark.
     func checkThoughts(into dir: String, _ count: Int) async {
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
-        expect("weak thoughts are thrown out", !["The screen glows softly today.", "Hi.", "I sat on nothing. It worked.", "As an AI, I can't think that.", "Same as before, right?"].contains { Thoughts.isGood($0, not: ["same as before, right?"]) }
-            && Thoughts.isGood("They stare at the screen. Not at me.", not: []))
+        expect("weak thoughts are thrown out", !["The screen glows softly at me today.", "Boxes everywhere. Too many windows. Just lines.", "Hi.", "I slept all day. Somebody has to.", "As an AI, I can't think that.", "Same as before, right?"].contains { Thoughts.isGood($0, not: ["same as before, right?"]) }
+            && Thoughts.isGood("They look at the screen. Not at me.", not: []))
         var asked = 0
-        onThink = { _, _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
-        onCall = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
+        onThink = { _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
+        onCall = { nil }; onMusic = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
         func tryNow() async -> Bool { // whether she'd think at the next chance
             thought.close(); nextThought = 1; asked = 0
             updateThought(now)
@@ -450,14 +802,14 @@ extension Pet {
             expect("no thoughts \(what)", !t)
         }
         // Asking from her menu, on battery, on a call and asleep.
-        thought.close(); pluggedIn = { false }; phoneFor = .call; dozing = true; onThink = { _, _, _, _, _ in nil }
+        thought.close(); pluggedIn = { false }; phoneFor = .call; dozing = true; onThink = { _, _, _, _ in nil }
         let item = menu().items.first
         if let a = item?.action, item?.title == "Any Thoughts?" { NSApp.sendAction(a, to: item?.target, from: item) }
         for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
         expect("\"Any Thoughts?\" always gets an answer", thought.isOpen && thought.model.text == Thoughts.blank)
         store.set(false, forKey: "thoughts")
         expect("no \"Any Thoughts?\" when switched off", !menu().items.contains { $0.title == "Any Thoughts?" })
-        store.set(true, forKey: "thoughts"); pluggedIn = { true }; phoneFor = nil; onThink = { _, _, _, _, _ in "They stare at the screen. Not at me." }
+        store.set(true, forKey: "thoughts"); pluggedIn = { true }; phoneFor = nil; onThink = { _, _, _, _ in "They stare at the screen. Not at me." }
         _ = await tryNow(); store.set(false, forKey: "thoughts"); updateThought(now)
         expect("switching it off closes her thought", !thought.isOpen); store.set(true, forKey: "thoughts")
         for look in [NSAppearance.Name.aqua, .darkAqua] {
@@ -482,15 +834,178 @@ extension Pet {
                 }
             }
         }
-        thought.close()
-        let apps = ["Claude", "Safari", "Xcode", "Music", "Messages", "Mail", "Notes", "TouchDesigner", "Terminal"]
-        var seen: [String] = []
-        for i in 0..<count {
-            let s = await Thoughts.think(name: "Aster", isCat: true, front: apps[i % apps.count], open: apps, hour: (8 + i * 3) % 24, recent: seen)
-            print("thought:", s ?? "(none)")
-            if let s { seen.append(s) }
+        // The longest a thought gets: four lines, all inside the window.
+        move(feet: CGPoint(x: screenArea.midX, y: screenArea.midY)); thought.panel.appearance = NSAppearance(named: .aqua)
+        thought.open("They're moving all of the windows around again because my favorite spot is under this one.", until: now + 9)
+        thought.place(head: headOnScreen, in: screenArea)
+        try? await Task.sleep(for: .milliseconds(600))
+        if let v = thought.panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "t-long.png"))
+            expect("the longest thought fits its window", !(0..<rep.pixelsWide).contains { (rep.colorAt(x: $0, y: 0)?.alphaComponent ?? 0) > 0.5 })
         }
+        thought.panel.appearance = nil
+        thought.close()
+        await checkSpeech(into: dir, expect)
+        checkAttention(expect)
+        let apps = [("com.anthropic.claudefordesktop", "Claude"), ("com.apple.Safari", "Safari"), ("com.apple.dt.Xcode", "Xcode"), ("com.apple.Music", "Music"), ("com.apple.MobileSMS", "Messages"), ("com.apple.mail", "Mail"), ("com.apple.Notes", "Notes"), ("ca.derivative.TouchDesigner", "TouchDesigner"),
+                    ("com.apple.Terminal", "Terminal"), ("com.apple.finder", "Finder"), ("com.openai.codex", "ChatGPT"), ("com.apple.FinalCut", "Final Cut Pro"), ("com.example.unknown", "Skyfall")].map { AppInFront(id: $0.0, name: $0.1) }
+        let facts: [[Attention.Fact]] = [[], [.opened], [.long(hours: 2)], [.backAndForth], [.late], [], [.returned]]
+        var seen: [String] = [], slowest = 0.0
+        for i in 0..<count {
+            let app = apps[i % apps.count], start = CACurrentMediaTime()
+            let s = await Thoughts.think(isCat: i % 5 != 4, app: app, facts: facts[i % facts.count], recent: seen)
+            slowest = max(slowest, CACurrentMediaTime() - start)
+            print("thought:", app.name, facts[i % facts.count].map { "\($0)" }.joined(), "|", s ?? "(none)")
+            if let s { seen = (seen + [s]).suffix(30) }
+        }
+        if count > 0, Thoughts.isReady() { expect("a thought always comes, within 3 seconds", seen.count == min(count, 30) && slowest < 3) }
         exit(0)
+    }
+
+    /// Her speech bubble with a short answer, a long one that scrolls, waiting and an error, then on each side of her at every size.
+    private func checkSpeech(into dir: String, _ expect: (String, Bool) -> Void) async {
+        let was = (scale, feet), m = bubble.model
+        let long = (1...14).map { "\($0). A nap in the sun is *never* wasted, and neither is a second one after lunch." }.joined(separator: "\n")
+        let corner: (String) -> CGPoint = { side in
+            let a = self.screenArea, y = a.maxY - self.catSize.height
+            return side == "above" ? CGPoint(x: a.midX, y: a.midY - 150) : side == "edge" ? CGPoint(x: a.maxX - self.catSize.width / 2, y: a.midY - 150) : CGPoint(x: side == "left" ? a.maxX - 80 : a.minX + 80, y: y)
+        }
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            bubble.panel.appearance = NSAppearance(named: look)
+            let shade = look == .aqua ? "light" : "dark"
+            func shot(_ name: String) {
+                guard let v = bubble.panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return expect("picture of \(name)", false) }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                let catAt = CGRect(x: feet.x - catSize.width / 2, y: feet.y, width: catSize.width, height: catSize.height), all = catAt.union(bubble.panel.frame).insetBy(dx: -10, dy: -10)
+                let both = NSImage(size: all.size, flipped: false) { _ in
+                    NSColor(white: look == .aqua ? 0.75 : 0.12, alpha: 1).setFill(); NSRect(origin: .zero, size: all.size).fill()
+                    NSImage(cgImage: self.sprites.frame(.idle, 0), size: catAt.size).draw(in: catAt.offsetBy(dx: -all.minX, dy: -all.minY))
+                    rep.draw(in: self.bubble.panel.frame.offsetBy(dx: -all.minX, dy: -all.minY), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+                    return true
+                }
+                if let t = both.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "speech-\(name)-\(shade).png")) }
+            }
+            func settle() async {
+                bubble.open()
+                for _ in 0..<4 { try? await Task.sleep(for: .milliseconds(40)); bubble.place(feet: feet, cat: catSize, in: screenArea) }
+            }
+            move(feet: corner("above"))
+            for (name, answer, problem, busy) in [("short", "That's **12**. Easy one!", nil, false), ("long", long, nil, false), ("waiting", "", nil, true), ("error", "", "Couldn't reach the server. Check that it's running.", false)] as [(String, String, String?, Bool)] {
+                m.answer = answer; m.problem = problem; m.busy = busy
+                await settle(); shot(name)
+                let h = bubble.panel.frame.height - 2 * BubbleView.margin
+                expect("speech bubble fits: \(name), \(shade)", name == "long" ? (300...360).contains(h) : (50...100).contains(h))
+            }
+            m.answer = "That's **12**. Easy one!"; m.problem = nil; m.busy = false
+            for size in [0.75, 1, 1.5, 2] {
+                scale = size
+                for (side, edge) in [("above", Edge.bottom), ("left", .trailing), ("right", .leading), ("edge", .bottom)] {
+                    move(feet: corner(side)); await settle(); shot("\(side)-\(size)")
+                    let box = bubble.panel.frame.insetBy(dx: BubbleView.margin, dy: BubbleView.margin)
+                    expect("speech bubble \(side) at \(size), \(shade)", m.side == edge && screenArea.contains(box))
+                }
+            }
+            scale = was.0
+        }
+        // The art on a Retina screen: only its few flat colors, since smoothing would add ones in between.
+        for (dark, look) in [(false, BubbleArt.Look.light), (true, .dark)] {
+            let box = CGRect(x: 20, y: 20, width: 220, height: 84), own = [look.line, look.fill, look.shade, look.shine].map { BubbleArt.ns($0) }
+            var solid = 0, seen: Set<String> = []
+            for kind in [BubbleArt.Kind.thought(box, side: .bottom, at: 130), .speech(box, side: .leading, at: 60)] {
+                let r = ImageRenderer(content: BubbleArtView(kind: kind).frame(width: 260, height: 150).environment(\.colorScheme, dark ? .dark : .light))
+                r.scale = 2
+                guard let i = r.cgImage else { continue }
+                let rep = NSBitmapImageRep(cgImage: i)
+                for y in stride(from: 0, to: rep.pixelsHigh, by: 3) {
+                    for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
+                        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.99 else { continue }
+                        solid += 1
+                        seen.insert([c.redComponent, c.greenComponent, c.blueComponent].map { "\(Int(($0 * 255).rounded()))" }.joined(separator: " "))
+                    }
+                }
+            }
+            expect("bubble art is sharp in \(dark ? "dark" : "light")", solid > 5000 && (3...Set(own).count).contains(seen.count))
+            func light(_ c: NSColor) -> Double {
+                let v = [c.redComponent, c.greenComponent, c.blueComponent].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+                return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+            }
+            var worst = 99.0
+            NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                for c in [BubbleArt.ink, BubbleArt.softInk, BubbleArt.warning] {
+                    let a = light(NSColor(c).usingColorSpace(.sRGB)!), b = light(own[1])
+                    worst = min(worst, (max(a, b) + 0.05) / (min(a, b) + 0.05))
+                }
+            }
+            expect(String(format: "bubble text is easy to read in \(dark ? "dark" : "light"), %.1f to 1", worst), worst >= 4.5)
+        }
+        bubble.close(); bubble.panel.appearance = nil; m.answer = ""; scale = was.0; move(feet: was.1)
+    }
+
+    /// What she knows about the app in front, on a made-up clock, and the lines written by hand.
+    private func checkAttention(_ expect: (String, Bool) -> Void) {
+        let mail = AppInFront(id: "com.apple.mail", name: "Mail"), web = AppInFront(id: "com.apple.Safari", name: "Safari")
+        var a = Attention()
+        a.front(mail, at: 0)
+        expect("nothing to say about an app right after she starts", a.facts(at: 5, hour: 12).isEmpty)
+        a.front(web, at: 100)
+        expect("she notices a new app, for a minute", a.facts(at: 110, hour: 12) == [.opened] && a.facts(at: 170, hour: 12).isEmpty)
+        for i in 1...3 { a.front(mail, at: 100 + Double(i) * 40); a.front(web, at: 120 + Double(i) * 40) }
+        expect("she notices going back and forth", a.facts(at: 250, hour: 12) == [.backAndForth] && a.facts(at: 1500, hour: 12).isEmpty)
+        expect("she notices hours in one app, and late nights", a.facts(at: 7400, hour: 12) == [.long(hours: 2)] && a.facts(at: 1500, hour: 1) == [.late] && a.facts(at: 1500, hour: 6) == [.early])
+        a.idle(700, at: 7400); a.idle(1, at: 7410)
+        expect("she notices you coming back, and time away doesn't count", a.facts(at: 7420, hour: 12) == [.returned] && a.facts(at: 7700, hour: 12).isEmpty)
+
+        expect("known apps, categories and unknown apps", web.kind == .web && AppInFront(id: "x.y", name: "Z", category: "public.app-category.puzzle-games").kind == .game
+            && AppInFront(id: "x.y", name: "Z", category: "public.app-category.finance").kind == nil && AppInFront(id: "com.microsoft.VSCode", name: "Code").kind == .code && AppInFront(id: "com.microsoft.Outlook", name: "Outlook").kind == .mail)
+        let facts: [Attention.Fact] = [.opened, .returned, .backAndForth, .early, .late, .long(hours: 0), .long(hours: 1), .long(hours: 6), .long(hours: 9)]
+        var all = ThoughtLines.pet + ThoughtLines.cat + (ThoughtLines.anyApp + ThoughtLines.strangeApp + AppInFront.Kind.allCases.flatMap(ThoughtLines.about)).compactMap { ThoughtLines.fill($0, app: "Final Cut Pro") }
+        for f in facts { var h = 0; if case .long(let n) = f { h = n }; all += ThoughtLines.about(f).compactMap { ThoughtLines.fill($0, app: "Final Cut Pro", hours: h) } }
+        let long = all.filter { $0.split(separator: " ").count > 16 || $0.count > 85 || $0.contains("{") }
+        expect("lines written by hand fit the bubble \(long)", long.isEmpty)
+        expect("lines with an app's name need a short one", ThoughtLines.fill("{app}.", app: nil) == nil && ThoughtLines.fill("{app}.", app: String(repeating: "a", count: 40)) == nil && ThoughtLines.fill("{time} of {app}.", app: "Mail", hours: 1) == "An hour of Mail.")
+        expect("the same joke twice is thrown out", !Thoughts.isGood("They're writing down how amazing I am.", not: ["They're jotting down how amazing I am."]) && Thoughts.isGood("They're planning when they'll finally give me a bath.", not: ["They're writing down how amazing I am."]))
+        expect("pets that aren't cats don't purr", !Thoughts.isGood("I purred the song. They just hit play.", not: [], isCat: false) && Thoughts.isGood("I purred the song. They just hit play.", not: []))
+        expect("dashes become full stops", Thoughts.tidy("\"They’re reading — probably about me.\"") == "They're reading. Probably about me.")
+    }
+
+    /// Every demo at several moments, in light and dark. `--check-demos DIR` also saves the README's GIF.
+    func checkDemos(into dir: String, gif: Bool = false) {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        func draw(_ k: Demo.Kind, _ t: Double, _ b: Brain, dark: Bool, still: Bool = false, scale: Double = 2) -> CGImage? {
+            let r = ImageRenderer(content: DemoScene(kind: k, sprites: sprites, time: t, still: still).frame(width: 300, height: 170)
+                .environment(\.palette, Palette(b, dark: dark)).environment(\.colorScheme, dark ? .dark : .light))
+            r.scale = scale
+            return r.cgImage
+        }
+        func png(_ i: CGImage) -> Data? { NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:]) }
+        let all: [(String, Demo.Kind, Brain)] = [("away", .outOfTheWay, .claude), ("app", .ask(.claude), .claude), ("bubble", .ask(.apple), .apple), ("photo", .photo, .chatGPT)]
+        for (name, k, b) in all {
+            for dark in [false, true] {
+                var seen = Set<Data>()
+                let moments = (0..<8).map { 0.5 + Double($0) * (k.length - 1) / 7 }
+                for (i, t) in moments.enumerated() {
+                    guard let d = draw(k, t, b, dark: dark).flatMap(png) else { continue }
+                    seen.insert(d)
+                    try? d.write(to: URL(filePath: dir).appending(path: "d-\(name)-\(dark ? "dark" : "light")-\(i).png"))
+                }
+                expect("\(name) demo moves in \(dark ? "dark" : "light")", seen.count >= 6) // it may sit still for a moment
+                let quiet = draw(k, k.clearest, b, dark: dark, still: true).flatMap(png)
+                try? quiet?.write(to: URL(filePath: dir).appending(path: "d-\(name)-\(dark ? "dark" : "light")-still.png"))
+                expect("\(name) demo has a still in \(dark ? "dark" : "light")", quiet != nil)
+            }
+            expect("\(name) demo loops without a jump", draw(k, 0, b, dark: false).flatMap(png) == draw(k, k.length - 0.01, b, dark: false).flatMap(png))
+        }
+        guard gif else { return }
+        let to = URL(filePath: dir).appending(path: "out-of-the-way.gif"), k = Demo.Kind.outOfTheWay, step = 0.07
+        let count = Int(k.length / step)
+        guard let out = CGImageDestinationCreateWithURL(to as CFURL, "com.compuserve.gif" as CFString, count, nil) else { return expect("GIF opens", false) }
+        CGImageDestinationSetProperties(out, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for i in 0..<count {
+            if let f = draw(k, Double(i) * step, .claude, dark: false) { CGImageDestinationAddImage(out, f, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: step, kCGImagePropertyGIFDelayTime: step]] as CFDictionary) }
+        }
+        let saved = CGImageDestinationFinalize(out), bytes = (try? Data(contentsOf: to).count) ?? 0
+        expect("GIF is under 3 MB (\(bytes / 1000) KB)", saved && bytes > 0 && bytes < 3_000_000)
     }
 
     /// `--check-talk DIR BRAIN [SERVER MODEL]`: asks a real model two linked questions, and draws the bubble and settings.
@@ -537,5 +1052,93 @@ private extension NSView {
     func scrollToBottom() {
         if let s = self as? NSScrollView, let d = s.documentView { d.scroll(NSPoint(x: 0, y: d.isFlipped ? d.bounds.height : 0)); return }
         subviews.forEach { $0.scrollToBottom() }
+    }
+}
+
+extension Pet {
+    /// Music, with made-up sound that's never played.
+    private func checkMusic(_ dir: String, spot: CGPoint, wait: (Double) -> Void, shot: (String) -> Void, expect: (String, Bool) -> Void) {
+        let recorder = "/System/Applications/VoiceMemos.app", player = "/System/Applications/Music.app"
+        onCall = { .app(recorder) }; nextCallCheck = 0
+        wait(3); shot("phone-app")
+        expect("any app's own icon goes on the phone", phoneFor == .app(recorder) && phoneArt.count == 4)
+        expect("finds the app a helper belongs to", Calls.outerApp("/Applications/A B.app/Contents/Frameworks/C.framework/D Helper.app/Contents/MacOS/D Helper") == "/Applications/A B.app"
+            && Calls.outerApp("/usr/sbin/coreaudiod") == nil && Calls.app(of: getpid()) == Bundle.main.bundlePath)
+        onCall = { nil }; wait(3)
+        expect("music apps count, ones for making music don't", Music.isPlayer(["LSApplicationCategoryType": "public.app-category.music"])
+            && !Music.isPlayer(["LSApplicationCategoryType": "public.app-category.music", "CFBundleDocumentTypes": [["CFBundleTypeRole": "Editor"]]])
+            && !Music.isPlayer(["LSApplicationCategoryType": "public.app-category.games"]) && !Music.isPlayer([:]))
+
+        let had = store.object(forKey: "music"); store.set(true, forKey: "music")
+        sit(); onMusic = { .music(player) }; nextCallCheck = 0
+        wait(3); shot("music")
+        var steps: Set<Int> = []
+        for _ in 0..<60 { wait(1.0 / 30); if let s = groove.shown { steps.insert(s) } }
+        expect("bobs along to music, with its app on the phone", steps.count > 20 && phoneFor == .music(player) && ear == nil && anim == nil)
+        onCall = { .call }; wait(3)
+        expect("a call comes before music on the phone", phoneFor == .call)
+        onCall = { nil }; wait(3)
+        calm = { true }; isCalm = true; wait(3)
+        expect("keeps still with Reduce Motion", !isDancing)
+        calm = { false }; isCalm = false
+        store.set(false, forKey: "music"); wait(5)
+        expect("stops when it's switched off", !isDancing && phone.isHidden && groove.shown == nil && bobs.isEmpty)
+        store.set(true, forKey: "music"); onMusic = { nil }; nextCallCheck = 0; wait(3)
+        store.set(had, forKey: "music")
+
+        // Every fourth step: a quiet part, then the loudest with her eyes closed.
+        let c = CGContext(data: nil, width: 8 * 192, height: 2 * 208, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.setFillColor(NSColor(white: 0.93, alpha: 1).cgColor); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
+        for i in 0..<16 { c.draw(sprites.bob(i % 8 * 4, size: i > 7 ? Groove.sizes : 2, eyesClosed: i > 7), in: CGRect(x: i % 8 * 192, y: (1 - i / 8) * 208, width: 192, height: 208)) }
+        try? NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appending(path: "music-bob.png"))
+
+        // Finding the beat.
+        let rate = 48000.0
+        func song(_ bpm: Double, seconds: Double = 9, first: Double = 0.13, loud: Float = 0.3, hats: Bool = true) -> [Float] {
+            var noise = SystemRandomNumberGenerator(), out = [Float](repeating: 0, count: Int(seconds * rate))
+            for i in out.indices {
+                let t = Double(i) / rate, b = (t - first) * bpm / 60, into = (b - b.rounded(.down)) * 60 / bpm, half = (b * 2 - (b * 2).rounded(.down)) * 30 / bpm
+                var v = 0.25 * sin(2 * .pi * 220 * t) + 0.15 * sin(2 * .pi * 331 * t)             // a held chord
+                if b >= 0 { v += sin(2 * .pi * 60 * into) * exp(-into * 18) }                       // kick
+                if hats, b >= 0 { v += Double.random(in: -0.35...0.35, using: &noise) * exp(-half * 60) } // hi-hat, twice a beat
+                out[i] = Float(v + .random(in: -0.02...0.02, using: &noise)) * loud
+            }
+            return out
+        }
+        func hear(_ s: [Float]) -> Beat? {
+            let f = BeatFinder(rate: rate); var i = 0
+            while i < s.count { let n = min(512, s.count - i); f.add(s[i..<i + n], at: 100 + Double(i) / rate, rate: rate); i += n; if i % 24064 < 512 { f.look() } }
+            return f.look()
+        }
+        var worst = 0.0, right = true
+        for (bpm, loud) in [(72.0, 0.3), (90, 0.3), (104, 0.01), (120, 0.3), (128, 0.6), (140, 0.3), (171, 0.3)] as [(Double, Float)] {
+            let b = hear(song(bpm, loud: loud))
+            let off = b.map { b in let n = (b.at - 100.13) * bpm / 60; return abs(n - n.rounded()) * 60 / bpm } ?? 9
+            worst = max(worst, off)
+            right = right && b.map { b in [1, 0.5].contains { abs(60 / b.length / bpm / $0 - 1) < 0.015 } } == true // every other beat is fine for a fast song
+            print("beat  \(Int(bpm)) a minute: heard", b.map { String(format: "%.1f, off by %.0f ms", 60 / $0.length, off * 1000) } ?? "nothing")
+        }
+        expect(String(format: "finds the beat, within %.0f ms", worst * 1000), right && worst < 0.04)
+        let hiss = (0..<Int(9 * rate)).map { _ in Float.random(in: -0.3...0.3) }
+        expect("no beat in silence or hiss", hear([Float](repeating: 0, count: Int(9 * rate))) == nil && hear(hiss) == nil)
+        // Quiet, then loud, then no drums, then silence. Each part is 6 seconds.
+        let chord = song(120, seconds: 6, first: 99, loud: 0.3)
+        let parts = [song(120, seconds: 6, loud: 0.05), song(120, seconds: 6, loud: 0.4), chord, [Float](repeating: 0, count: Int(6 * rate))]
+        let f = BeatFinder(rate: rate); var at = 100.0, felt: [Double] = [], dancer = Groove(), sizes: [Double] = []
+        expect("no energy before any sound", f.energy.now == nil && dancer.size == Double(Groove.usual))
+        for p in parts {
+            for i in stride(from: 0, to: p.count, by: 1600) {
+                f.add(p[i..<min(i + 1600, p.count)], at: at, rate: rate); at += 1600 / rate
+                dancer.energy = f.energy.now; dancer.move(to: at)
+            }
+            felt.append(f.energy.now ?? -1); sizes.append(dancer.size)
+        }
+        print("energy quiet, loud, no drums, silent:", felt.map { String(format: "%.2f", $0) }.joined(separator: ", "), " size of bob:", sizes.map { String(format: "%.1f", $0) }.joined(separator: ", "))
+        expect("bigger bobs when it's loud, smaller when it's quiet or the drums stop", felt[1] > 0.85 && felt[0] < felt[1] - 0.25 && felt[2] < felt[1] - 0.25 && sizes[1] > sizes[0] + 1.5 && sizes[1] > sizes[2] + 1.5)
+        expect("still when the music goes silent", felt[3] == 0 && dancer.size < 0.5 && dancer.picture < 2)
+        var g = Groove(); g.beat = Beat(length: 0.5, at: 50.2)
+        for i in 0..<240 { g.move(to: 60 + Double(i) / 30) }
+        let phase = g.beats - (60 + 239.0 / 30 - 50.2) / 0.5
+        expect("settles onto the beat", abs(phase - phase.rounded()) < 0.02)
     }
 }

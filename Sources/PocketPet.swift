@@ -1,14 +1,16 @@
 import AppKit
 
 /// An iPhone widget of the pet, made by Claude from a prompt that holds the whole widget.
-/// Widgets can only load pictures from public web addresses, so people's own pets are drawn
-/// with colored dots inside the widget instead, and nothing has to be uploaded.
+/// Widgets can only load pictures from public web addresses, so people's own pets are redrawn
+/// inside the widget with smooth shapes (see Tracer), and nothing has to be uploaded.
+/// Pixel art, and any pet that shapes don't suit, is drawn with colored dots.
 @MainActor
 struct PocketPet {
     let name: String
     let picture: CGImage        // what the guide shows
     let code: String            // widget.js
-    let isPixels: Bool
+    let isPixels: Bool          // drawn with dots
+    let isRedrawn: Bool         // drawn with shapes or dots, not the real pictures
 
     private static let most = 1900      // a widget draws up to 2,000 dots at once
     private static let colors = 24
@@ -25,36 +27,97 @@ struct PocketPet {
             const ART = "https://raw.githubusercontent.com/CGnomazoid/code-cat/main/widget/astra-";
             const SHAPE = 216 / 208;
             const picture = (shut, w, h, label) => Image(ART + (shut ? "content" : "day") + ".png", { mode: "fit", media: true, width: w, height: h, label });
+            const AHEAD = 10, RELOAD = 720;
             """
             picture = s.frame(.idle, 0)
-            isPixels = false
+            isPixels = false; isRedrawn = false
         } else {
-            guard let p = Self.pixels([s.frame(.idle, 0), s.eyesClosed]) else { return nil }
-            art = """
-            // \(p.columns) x \(p.rows) dots. Each letter is a color in INKS, a point is empty.
-            const INKS = "\(p.inks.joined(separator: " "))".split(" ");
-            const OPEN = "\(p.poses[0])";
-            const SHUT = "\(p.poses[1])";
-            const SHAPE = \(p.columns) / \(p.rows);
-            const dots = rows => rows.split("/").flatMap(r => [...r].map(c => c === "." ? null : INKS[c.charCodeAt(0) - 97]));
-            const picture = (shut, w, h, label) => Dots({ data: dots(shut ? SHUT : OPEN), columns: \(p.columns), gap: 0, shape: "square", width: w, height: h, label });
-            """
-            picture = p.preview
-            isPixels = true
+            let poses = [s.frame(.idle, 0), s.eyesClosed]
+            guard let box = Self.box(poses), let dots = Self.pixels(poses, box) else { return nil }
+            isRedrawn = true
+            // Whatever the words around it leave of the link is for the picture.
+            let room = DesktopApp.maxPrompt - 40 - Self.request(name, Self.fill(template, Self.shapes(nil), name), redrawn: true).utf16.count
+            if let t = Self.trace(poses, box, room, dots.preview), let i = Tracer.draw([t.open], t.width, t.height, t.width, t.height) {
+                art = Self.shapes(t)
+                picture = i
+                isPixels = false
+            } else {
+                art = """
+                // \(dots.columns) x \(dots.rows) dots. Each letter is a color in INKS, a point is empty.
+                const INKS = "\(dots.inks.joined(separator: " "))".split(" ");
+                const OPEN = "\(dots.poses[0])";
+                const SHUT = "\(dots.poses[1])";
+                const SHAPE = \(dots.columns) / \(dots.rows);
+                const dots = rows => rows.split("/").flatMap(r => [...r].map(c => c === "." ? null : INKS[c.charCodeAt(0) - 97]));
+                const picture = (shut, w, h, label) => Dots({ data: dots(shut ? SHUT : OPEN), columns: \(dots.columns), gap: 0, shape: "square", width: w, height: h, label });
+                const AHEAD = 10, RELOAD = 720;
+                """
+                picture = dots.preview
+                isPixels = true
+            }
         }
-        let quoted = (try? JSONEncoder().encode(name)).map { String(decoding: $0, as: UTF8.self) } ?? "\"My pet\""
-        code = template.replacingOccurrences(of: "__ART__", with: art).replacingOccurrences(of: "\"__NAME__\"", with: quoted)
+        code = Self.fill(template, art, name)
     }
 
-    var prompt: String {
+    var prompt: String { Self.request(name, code, redrawn: isRedrawn) }
+
+    private static func fill(_ template: String, _ art: String, _ name: String) -> String {
+        let quoted = (try? JSONEncoder().encode(name)).map { String(decoding: $0, as: UTF8.self) } ?? "\"My pet\""
+        return template.replacingOccurrences(of: "__ART__", with: art).replacingOccurrences(of: "\"__NAME__\"", with: quoted)
+    }
+
+    private static func request(_ name: String, _ code: String, redrawn: Bool) -> String {
         """
         Make an iPhone Home Screen widget of my pet, \(name). Tapping it pets it, its mood and the sky change with the time of day, and a button opens a new Claude chat.
 
-        The widget is already written. Use the widget.js below exactly as it is\(isPixels ? ", with every letter of OPEN and SHUT, because they are \(name)'s picture" : ""). Only change something if your checks ask for it. \(isPixels ? "It loads nothing from the web, so hosts is empty." : "Its only host is raw.githubusercontent.com.") Keep it private, then tell me how to add it to my Home Screen.
+        The widget is already written. Use the widget.js below exactly as it is\(redrawn ? ", with every letter of OPEN and SHUT, because they are \(name)'s picture" : ""). Only change something if your checks ask for it. \(redrawn ? "It loads nothing from the web, so hosts is empty." : "Its only host is raw.githubusercontent.com.") Keep it private, then tell me how to add it to my Home Screen.
 
         ```js
         \(code)
         ```
+        """
+    }
+
+    // MARK: Turning frames into shapes
+
+    private static func trace(_ frames: [CGImage], _ box: CGRect, _ room: Int, _ dots: CGImage) -> Tracer? {
+        let cut = frames.compactMap { $0.cropping(to: box) }
+        guard cut.count == 2, !Tracer.isPixelArt(cut[0]), let t = Tracer(open: cut[0], shut: cut[1], limit: room),
+              let real = Tracer.Picture(cut[0], cut[0].width, cut[0].height), let coarse = Tracer.Picture(dots, real.w, real.h) else { return nil }
+        return t.error < max(400, Tracer.difference(coarse, real)) ? t : nil
+    }
+
+    private static func shapes(_ t: Tracer?) -> String {
+        let shut = t?.shutCovers == false ? "art(" : "OPEN.concat(art("
+        return """
+        // The pet as filled shapes, back to front. Each word is one: colors, a starting point, then steps to the points its edge bends around.
+        const ABC = "\(String(Tracer.letters))";
+        const WIDE = \(t?.width ?? 1000), TALL = \(t?.height ?? 1000), SHAPE = WIDE / TALL;
+        const art = text => text.split(" ").filter(Boolean).map(word => {
+          const read = s => [...s].map(c => ABC.indexOf(c)), v = read(word.slice(0, 7)), kind = v[0];
+          const hex = i => "#" + v.slice(i, i + 3).map(n => (n * 65 >> 4).toString(16).padStart(2, "0")).join("");
+          const loops = word.slice(kind ? 7 : 4).split(".").map(read).map(n => {
+            let x = n[0] * 64 + n[1], y = n[2] * 64 + n[3];
+            const p = [[x, y]];
+            for (let i = 4; i + 1 < n.length; i += 2) p.push([x += n[i] - 32, y += n[i + 1] - 32]);
+            return p;
+          });
+          const xs = loops.flat().map(p => p[0]), ys = loops.flat().map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+          // A flat shape uses the whole picture as its frame. A gradient needs a frame of its own.
+          const box = kind ? [x, y, w, h] : [0, 0, WIDE, TALL], short = v => Math.round(v * 1000) / 1000;
+          const at = (a, b) => [short(((a[0] + b[0]) / 2 - box[0]) / box[2]), short(((a[1] + b[1]) / 2 - box[1]) / box[3])];
+          const d = loops.flatMap(p => [["M", ...at(p.at(-1), p[0])], ...p.map((q, i) => ["Q", ...at(q, q), ...at(q, p[(i + 1) % p.length])])]);
+          const [from, to] = [[], ["top", "bottom"], ["leading", "trailing"], ["topLeading", "bottomTrailing"], ["topTrailing", "bottomLeading"]][kind];
+          return size => {
+            const s = v => Math.round(v * size / TALL * 100) / 100;
+            return kind ? Path({ d, fill: { linear: [hex(1), hex(4)], from, to }, width: s(w), height: s(h), offset: { x: s(x), y: s(y) } }) : Path({ d, fill: hex(1) });
+          };
+        });
+        const OPEN = art("\(t?.open ?? "")");
+        const SHUT = \(shut)"\(t?.shut ?? "")"\(shut.count > 5 ? "))" : ")");
+        const picture = (shut, w, h, label) => ZStack({ align: "topLeading", frameAlign: "topLeading", width: w, height: h, label }, (shut ? SHUT : OPEN).map(shape => shape(h)));
+        // These pictures are large, so fewer are lined up and new ones come more often.
+        const AHEAD = 4, RELOAD = 240;
         """
     }
 
@@ -74,14 +137,17 @@ struct PocketPet {
         return ok ? px : nil
     }
 
-    private static func pixels(_ frames: [CGImage]) -> Pixels? {
-        // Both poses share one crop, so the pet doesn't jump when its eyes close.
+    /// Both poses share one crop, so the pet doesn't jump when its eyes close.
+    private static func box(_ frames: [CGImage]) -> CGRect? {
         var box = CGRect.null
         for f in frames {
             guard let px = draw(f, f.width, f.height) else { return nil }
             for y in 0..<f.height { for x in 0..<f.width where px[(y * f.width + x) * 4 + 3] > 60 { box = box.union(CGRect(x: x, y: y, width: 1, height: 1)) } }
         }
-        guard box.width > 8, box.height > 8 else { return nil }
+        return box.width > 8 && box.height > 8 ? box : nil
+    }
+
+    private static func pixels(_ frames: [CGImage], _ box: CGRect) -> Pixels? {
         let rows = min(64, max(20, Int((Double(most) * box.height / box.width).squareRoot()))), columns = min(most / rows, max(12, Int(Double(rows) * box.width / box.height)))
         var small: [[UInt8]] = []
         for f in frames { guard let c = f.cropping(to: box), let px = draw(c, columns, rows) else { return nil }; small.append(px) }

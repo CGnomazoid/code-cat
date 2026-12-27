@@ -11,10 +11,13 @@ struct SettingsActions {
     var usePet: (PetShelf.Entry?) -> Void
     var petName: () -> String
     var rename: (String) -> Void
+    var hasHand: () -> Bool
+    var handChanged: () -> Void
     var addPet: () -> Void
     var makePet: () -> Void
     var restartGuide: () -> Void
     var allowAccess: () -> Void
+    var allowScreen: () -> Void
     var dev: DevActions?
 }
 
@@ -108,9 +111,13 @@ private struct GeneralSettings: View {
     @AppStorage("notice") private var notice = true
     @AppStorage("summon") private var summon = true
     @AppStorage("calls") private var calls = true
+    @AppStorage("music") private var music = true
+    @AppStorage("beat") private var beat = false
     @AppStorage("thoughts") private var thoughts = true
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = true
+    @AppStorage("roam") private var roam = false
+    @State private var sees = Screenshot.isAllowed
     @State private var login = SMAppService.mainApp.status == .enabled
     @AppStorage("brain") private var brain = Brain.claude
     @State private var trusted = false
@@ -133,13 +140,32 @@ private struct GeneralSettings: View {
                 Toggle("Purr when petted", isOn: $purr)
                 Toggle("Look at notifications when they arrive", isOn: $notice)
                 Toggle("Show a phone when the microphone is in use", isOn: $calls)
+                Toggle("Bob along when music plays", isOn: $music)
+                if music {
+                    Toggle(isOn: $beat) {
+                        Text("React to the music")
+                        Text("She bobs to the real beat: gently in quiet parts, bigger when it gets loud. Your Mac asks to let her hear the music app. Nothing is saved.")
+                    }
+                }
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
                 if Thoughts.isOffered {
                     Toggle(isOn: $thoughts) {
                         Text("Show little thoughts now and then")
-                        Text("Written on this Mac by Apple Intelligence, only while plugged in.")
+                        Text("Many are written on this Mac by Apple Intelligence. Only while plugged in.")
                     }
                 }
+            }
+            Section {
+                Toggle("Move out of the way", isOn: $roam)
+                if roam {
+                    ButtonRow("Screen Recording") {
+                        if sees { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                        else { Button("Allow…") { actions.allowScreen() } }
+                    }
+                }
+            } footer: {
+                Text(roam ? "Your pet also naps on top of windows that haven't moved in a while. It likes Claude and ChatGPT best.\n\nScreen Recording is optional: it lets your pet find empty spots inside windows too. The pictures are too small to read, and are never saved or sent. If you just allowed it, quit and open Code Cat again."
+                     : "When your pet covers a window, it can walk to an empty spot nearby, or nap on top of a window that hasn't moved in a while.")
             }
             Section {
                 ButtonRow("Accessibility for \((brain.app ?? .claude).name)") {
@@ -156,8 +182,8 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, calls, summon, follow, purr, menuBar]) { actions.toggled() }
-        .task(id: brain) { while !Task.isCancelled { trusted = (brain.app ?? .claude).canPress; try? await Task.sleep(for: .seconds(1)) } }
+        .onChange(of: [notice, calls, music, beat, summon, follow, purr, menuBar, roam]) { actions.toggled() }
+        .task(id: brain) { while !Task.isCancelled { trusted = (brain.app ?? .claude).canPress; sees = Screenshot.isAllowed; try? await Task.sleep(for: .seconds(1)) } }
     }
 }
 
@@ -257,6 +283,7 @@ private struct BrainSettings: View {
 private struct PetSettings: View {
     let store: UserDefaults
     @State private var name = ""
+    @State private var hasHand = false
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
     @Environment(\.palette) private var palette
@@ -265,7 +292,10 @@ private struct PetSettings: View {
 
     var body: some View {
         Form {
-            Section { TextField("Name", text: $name, prompt: Text(PetShelf.firstName)) }
+            Section {
+                TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
+                if hasHand { HandPicker(changed: actions.handChanged) }
+            }
             Section("Pets") { row(nil) }
             if !added.isEmpty { Section("Your pets") { ForEach(added, id: \.sheet) { row($0) } } }
             if !chatGPT.isEmpty { Section("From ChatGPT") { ForEach(chatGPT, id: \.sheet) { row($0) } } }
@@ -289,7 +319,7 @@ private struct PetSettings: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { name = actions.petName(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
 private struct CodeSettings: View {

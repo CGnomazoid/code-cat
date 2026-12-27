@@ -16,11 +16,11 @@ const dayKey = ctx => new Intl.DateTimeFormat("en-CA", { timeZone: ctx.timeZone,
 widget = {
   layout: 2,
   initialState: { petAt: 0, day: "", pets: 0 },
-  refreshMinutes: 720,
+  refreshMinutes: RELOAD,
   timeline(ctx) {
     const d = new Date(ctx.now), out = [ctx.state.petAt + PET_MS + 1000];
     for (let n = 0; n < 3; n++) for (const h of [0, ...HOURS.map(p => p.from)]) out.push(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, h).getTime() + 1000);
-    return out.filter(at => at > ctx.now).sort((a, b) => a - b).slice(0, 10).map(at => ({ at, state: {} }));
+    return out.filter(at => at > ctx.now).sort((a, b) => a - b).slice(0, AHEAD).map(at => ({ at, state: {} }));
   },
   actions: {
     pet(ctx) {

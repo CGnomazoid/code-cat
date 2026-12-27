@@ -78,11 +78,15 @@ final class Bar: NSView, NSTextFieldDelegate {
     private lazy var tab = NSButton(title: "", target: self, action: #selector(tapSwitch))
     private let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
 
+    /// Off for a moment at the start, or longer while macOS downloads its speech model.
+    var micIsOn = true { didSet { if listening { setHint(listeningHint) } } }
+    private var listeningHint: String { micIsOn ? "Listening…" : "Getting ready…" }
+
     var listening = false {
         didSet {
             mic.contentTintColor = listening ? coral : NSColor(white: 0.8, alpha: 1)
             mic.toolTip = listening ? "Stop dictating" : "Dictate"
-            setHint(listening ? "Listening…" : "Ask \(askWho)")
+            setHint(listening ? listeningHint : "Ask \(askWho)")
             layoutText()
         }
     }

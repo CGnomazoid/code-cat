@@ -14,7 +14,10 @@ enum Calls {
     /// Apps where it means talking to an AI.
     static let ais = ["com.anthropic.claudefordesktop", "com.openai.codex", "com.openai.chat"]
 
-    enum Kind: Equatable { case call, ai(String), other }   // other: a browser, a recorder, anything that could be either
+    /// `other` could be anything. `app` and `music` hold where the app is, so its own icon can go on the phone.
+    enum Kind: Equatable { case call, ai(String), other, app(String), music(String)
+        var isMusic: Bool { if case .music = self { true } else { false } }
+    }
 
     static func kind(of bundle: String) -> Kind? {
         let b = bundle.lowercased()
@@ -26,27 +29,54 @@ enum Calls {
 
     /// A call with people comes first, then a chat with an AI.
     static func now() -> Kind? {
-        let kinds = listeners().compactMap(kind)
-        return kinds.first { $0 == .call } ?? kinds.first { $0 != .other } ?? kinds.first
+        let found = sounds().filter(\.isListening).compactMap { s in kind(of: s.bundle).map { (kind: $0, pid: s.pid) } }
+        if let k = (found.first { $0.kind == .call } ?? found.first { $0.kind != .other })?.kind { return k }
+        return found.lazy.compactMap { app(of: $0.pid) }.first.map(Kind.app) ?? found.first?.kind
     }
 
     /// Bundle IDs of everything using a microphone right now.
-    static func listeners() -> [String] {
+    static func listeners() -> [String] { sounds().filter(\.isListening).map(\.bundle) }
+
+    /// Something that's using sound, in either direction.
+    struct Sound {
+        let id: AudioObjectID, bundle: String, pid: pid_t, isListening: Bool, isPlaying: Bool
+        func belongs(to app: String) -> Bool { let a = app.lowercased(), b = bundle.lowercased(); return b == a || b.hasPrefix(a + ".") }
+    }
+
+    static func sounds() -> [Sound] {
         var where_ = address(kAudioHardwarePropertyProcessObjectList), size: UInt32 = 0
         let system = AudioObjectID(kAudioObjectSystemObject)
         guard AudioObjectGetPropertyDataSize(system, &where_, 0, nil, &size) == noErr, size > 0 else { return [] }
         var all = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(system, &where_, 0, nil, &size, &all) == noErr else { return [] }
         return all.prefix(Int(size) / MemoryLayout<AudioObjectID>.size).compactMap { p in
-            var on: UInt32 = 0, n = UInt32(MemoryLayout<UInt32>.size), input = address(kAudioProcessPropertyIsRunningInput)
-            guard AudioObjectGetPropertyData(p, &input, 0, nil, &n, &on) == noErr, on != 0 else { return nil }
+            func number(_ s: AudioObjectPropertySelector) -> UInt32 {
+                var v: UInt32 = 0, n = UInt32(MemoryLayout<UInt32>.size), a = address(s)
+                return AudioObjectGetPropertyData(p, &a, 0, nil, &n, &v) == noErr ? v : 0
+            }
             var name: Unmanaged<CFString>?, m = UInt32(MemoryLayout<CFString?>.size), id = address(kAudioProcessPropertyBundleID)
             guard AudioObjectGetPropertyData(p, &id, 0, nil, &m, &name) == noErr else { return nil }
-            return name?.takeRetainedValue() as String?
+            guard let bundle = name?.takeRetainedValue() as String? else { return nil }
+            return Sound(id: p, bundle: bundle, pid: pid_t(bitPattern: number(kAudioProcessPropertyPID)),
+                         isListening: number(kAudioProcessPropertyIsRunningInput) != 0, isPlaying: number(kAudioProcessPropertyIsRunningOutput) != 0)
         }
     }
 
-    private static func address(_ s: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    /// Where the app behind a process is. Helpers live inside their app; Safari's don't, so for those macOS is asked who they work for.
+    static func app(of pid: pid_t) -> String? {
+        func outermost(_ pid: pid_t) -> String? {
+            var path = [CChar](repeating: 0, count: 4096)
+            guard pid > 0, proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+            return outerApp(String(cString: path))
+        }
+        if let a = outermost(pid) { return a }
+        typealias Ask = @convention(c) (pid_t) -> pid_t
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") else { return nil }
+        return outermost(unsafeBitCast(f, to: Ask.self)(pid))
+    }
+    static func outerApp(_ path: String) -> String? { path.range(of: ".app/").map { String(path[..<$0.lowerBound]) + ".app" } }
+
+    static func address(_ s: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: s, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     }
 
@@ -60,7 +90,7 @@ enum Calls {
 
     /// What the phone's colors depend on, so it's only redrawn when they change.
     @MainActor static func look(_ k: Kind) -> String {
-        "\(isDark)" + (k == .other ? "\(accent)" : "")
+        switch k { case .call, .ai: "\(isDark)"; default: "\(isDark)\(accent)" }
     }
     @MainActor private static var isDark: Bool { NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
     /// The accent color picked in System Settings.
@@ -81,6 +111,26 @@ enum Calls {
         return true
     } }
 
+    /// The color an icon is mostly made of, or nil if it's black, white or gray.
+    static func mainColor(of icon: CGImage) -> NSColor? {
+        let n = 32
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        px.withUnsafeMutableBytes { p in
+            CGContext(data: p.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(icon, in: CGRect(x: 0, y: 0, width: n, height: n))
+        }
+        var bins = [(weight: Double, r: Double, g: Double, b: Double)](repeating: (0, 0, 0, 0), count: 12)
+        for i in stride(from: 0, to: px.count, by: 4) where px[i + 3] > 200 {
+            let c = NSColor(srgbRed: Double(px[i]) / 255, green: Double(px[i + 1]) / 255, blue: Double(px[i + 2]) / 255, alpha: 1)
+            let w = c.saturationComponent * c.brightnessComponent
+            guard w > 0.25 else { continue }
+            let k = Int((c.hueComponent * 12).rounded()) % 12
+            bins[k] = (bins[k].weight + w, bins[k].r + w * c.redComponent, bins[k].g + w * c.greenComponent, bins[k].b + w * c.blueComponent)
+        }
+        guard let top = bins.max(by: { $0.weight < $1.weight }), top.weight > Double(n * n) * 0.04 else { return nil }
+        return NSColor(srgbRed: top.r / top.weight, green: top.g / top.weight, blue: top.b / top.weight, alpha: 1)
+    }
+
     /// The phone for a call, or with an app's own icon or a microphone on its screen, lying at the same angle.
     @MainActor static func phone(for k: Kind) -> [CGImage] {
         let dark = isDark, tile: NSImage
@@ -88,10 +138,11 @@ enum Calls {
         case .call: return frames(dark ? "phone-dark" : "phone")
         case .ai(let id): tile = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { NSWorkspace.shared.icon(forFile: $0.path) } ?? microphone(accent)
         case .other: tile = microphone(accent)
+        case .app(let path), .music(let path): tile = NSWorkspace.shared.icon(forFile: path)
         }
-        let ink = (k == .other ? accent : coral).cgColor
         var spot = CGRect(x: 0, y: 0, width: 256, height: 256)
         guard let icon = tile.cgImage(forProposedRect: &spot, context: nil, hints: nil), let f = frames(dark ? "phone-blank-dark" : "phone-blank", 1).first else { return [] }
+        let ink: CGColor = switch k { case .ai: coral.cgColor; case .app, .music: (mainColor(of: icon) ?? accent).cgColor; default: accent.cgColor }
         return frames("phone-bars").compactMap { bars in
             let w = CGFloat(f.width), h = CGFloat(f.height)
             guard let c = CGContext(data: nil, width: f.width, height: f.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -120,7 +171,10 @@ extension Pet {
     func updateCall(_ t: Double) {
         guard t >= nextCallCheck else { return }
         nextCallCheck = t + 2
-        let k = pretendCall ?? (store.bool(forKey: "calls") ? onCall() : nil)
+        var playing = store.bool(forKey: "music") ? onMusic() : nil
+        if case .music? = pretendCall { playing = pretendCall }
+        updateMusic(playing)
+        let k = pretendCall ?? (store.bool(forKey: "calls") ? onCall() : nil) ?? playing // someone talking comes before music
         if k != phoneFor { return showPhone(k) }
         guard let k else { return }
         if Calls.look(k) != phoneLook { dressPhone(k) } // light or dark mode, or the accent color, changed

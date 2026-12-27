@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import UniformTypeIdentifiers
 
 final class PetPanel: NSPanel {
@@ -44,7 +45,7 @@ final class CatView: NSView {
 
 @MainActor
 final class Pet: NSObject, NSWindowDelegate {
-    var sprites: Sprites
+    var sprites: Sprites { didSet { bobs = [:]; groove.shown = nil } }
     let panel: PetPanel
     let cat = CatView()
     let sprite = CALayer()
@@ -93,16 +94,24 @@ final class Pet: NSObject, NSWindowDelegate {
     var nextCallCheck = 0.0
     var onCall: () -> Calls.Kind? = Calls.now
     var phoneFor: Calls.Kind?
+    let music = Music()
+    lazy var onMusic: () -> Calls.Kind? = { [music] in music.now() }
+    var musicOn = false, groove = Groove(), bobs: [Int: CGImage] = [:]
+    var ear: MusicEar?, earFor: [AudioObjectID]?
     var home: CGPoint?       // where she lives, while she's up on the welcome guide
     var beforePreview: Sprites?
+    var askLater = false     // for Screen Recording, after the guide
     var phoneArt: [CGImage] = []
     var phoneLook = ""
     var pretendCall: Calls.Kind?   // from the Dev tab
     let thought = ThoughtBubble()
+    var playing: Playing?, treats: [Double] = []
+    var goingHome: (to: CGPoint, when: Double)?
     var nextThought = 0.0, thinking = false, recentThoughts: [String] = []
     var pluggedIn: () -> Bool = Thoughts.isPluggedIn
-    var onThink: (_ name: String, _ isCat: Bool, _ front: String?, _ open: [String], _ recent: [String]) async -> String? = {
-        await Thoughts.think(name: $0, isCat: $1, front: $2, open: $3, hour: Calendar.current.component(.hour, from: .now), recent: $4)
+    var attention = Attention(), nextIdleLook = 0.0
+    var onThink: (_ isCat: Bool, _ app: AppInFront?, _ facts: [Attention.Fact], _ recent: [String]) async -> String? = {
+        await Thoughts.think(isCat: $0, app: $1, facts: $2, recent: $3)
     }
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
@@ -117,6 +126,17 @@ final class Pet: NSObject, NSWindowDelegate {
     var bannerUp = false
     var nextBannerCheck = 0.0
     var watch: (point: CGPoint, until: Double)?
+    var roaming = Roaming()          // moving out of the way
+    lazy var windowsNow: () -> [Space.Window] = { [weak self] in
+        guard let self else { return [] }
+        return Space.windows(ignoring: self.ownPanels)
+    }
+    var windowFrame: (Int) -> CGRect? = { Space.frame(of: $0) }
+    lazy var look: (@escaping (Space.Picture?) -> Void) -> Void = { [weak self] then in
+        guard let self, Screenshot.isAllowed, let screen = NSScreen.screens.first(where: { $0.visibleFrame == self.screenArea }) else { return then(nil) }
+        let mine = self.ownPanels
+        Task { then(await Space.picture(of: screen, without: mine)) }
+    }
     var testClock: Double?   // self-check only
     var lastMouse = NSEvent.mouseLocation
     var mouseMoved = -100.0
@@ -153,8 +173,9 @@ final class Pet: NSObject, NSWindowDelegate {
         sprite.shadowOpacity = 0.35
         cat.layer?.addSublayer(sprite)
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
+        sprites.paint(Hand(store))
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true, "thoughts": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": true, "thoughts": true])
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -176,6 +197,7 @@ final class Pet: NSObject, NSWindowDelegate {
             self.carried = false
             if moved {
                 self.keepOnScreen(); self.savePosition()
+                self.roaming.placed = self.now
                 self.play(.jump)
             } else {
                 if self.openWaitingSession() { return }
@@ -199,7 +221,7 @@ final class Pet: NSObject, NSWindowDelegate {
             guard let self else { return }
             self.bar.listening = false
             if let problem {
-                NSLog("Code Cat: dictation: \(problem)")
+                record.error("dictation: \(problem.localizedDescription, privacy: .public)")
                 self.bar.setHint(problem.localizedDescription)
                 self.play(.sad)
             }
@@ -212,9 +234,14 @@ final class Pet: NSObject, NSWindowDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keepOnScreen() }
         }
+        music.onChange = { [weak self] in self?.nextCallCheck = 0 }
         bar.onSwitch = { [weak self] in self?.switchBrain($0) }
+        if Thoughts.isOffered { watchApps() }
         brainChanged()
-        bubble.model.close = { [weak self] in self?.closeBubble() }
+        bubble.model.close = { [weak self] in
+            guard let self else { return }
+            if self.bubble.model.busy, !self.bubble.model.answer.isEmpty { self.stopAnswer() } else { self.closeBubble() }
+        }
         panel.orderFrontRegardless()
         play(.wave)
 
@@ -283,7 +310,7 @@ final class Pet: NSObject, NSWindowDelegate {
     // MARK: Talking
 
     func compose() {
-        bar.canSwitch = Brain.allCases.contains { $0 != brain && $0.isReady(store) } // apps come and go
+        bar.canSwitch = Brain.allCases.contains { $0 != brain && $0.isSetUp(store) } // apps come and go
         setBar(.compose)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(bar.field)
@@ -295,34 +322,51 @@ final class Pet: NSObject, NSWindowDelegate {
         guard let app = brain.app else { return ask(text) }
         setBar(.handle)
         play(.waiting, loop: true)
-        offerAccessOnce("askedForSend")
         let borrowed = bar.picture.flatMap { Screenshot.borrowClipboard(for: $0) }
         app.send(text, pasting: borrowed != nil) { [weak self] outcome in
             guard let self else { return }
-            if outcome != .failed { self.bar.setText(""); self.bar.picture = nil } // keep the draft if the app never opened
-            self.finish(outcome)
-            if borrowed != nil, outcome == .openedOnly {
-                // Left on the clipboard for them to paste.
-                self.say("I couldn't send that one by myself. If your screenshot isn't in the chat, press ⌘V there to add it, then send.")
-            } else { borrowed?.giveBack() }
+            // Left on the clipboard for them to paste, if she couldn't.
+            var leave = false
+            if borrowed != nil, case .openedOnly = outcome { leave = true }
+            if !leave { borrowed?.giveBack() }
+            self.sent(outcome, to: app, picture: borrowed != nil)
+        }
+    }
+
+    /// What she does once a message is on its way, or isn't. She's only happy when it was really sent.
+    func sent(_ outcome: DesktopApp.Outcome, to app: DesktopApp, picture: Bool) {
+        // Claude and ChatGPT open with the message filled in. Siri can't, so the only copy is hers: keep it.
+        let unseen = outcome == .openedOnly(.noMessage) || outcome == .openedOnly(.noWindow)
+        let theyHaveIt = outcome == .done || (outcome != .failed && app.link != nil && !unseen)
+        if theyHaveIt { bar.setText(""); bar.picture = nil }
+        switch outcome {
+        case .done: play(.jump)
+        case .failed:
+            play(.sad)
+            say("I couldn't open \(app.name). Your message is still in my text box.")
+        case .openedOnly(let why):
+            play(theyHaveIt ? .wave : .sad)
+            if unseen, app.link != nil { say("I opened \(app.name), but couldn't tell if your message got there. I kept a copy in my text box.") }
+            else if !theyHaveIt { say("I couldn't type that into \(app.name). Your message is still in my text box, so you can copy it or try again.") }
+            else if picture { say("Your message is in \(app.name), but I couldn't send it. If your screenshot isn't there, press ⌘V to add it, then send.") }
+            else if why != .notAllowed { say("Your message is in \(app.name), but I couldn't press Send. Press Return there to send it.") }
+            // After the message is over there, so the two don't open on top of each other.
+            if why == .notAllowed { offerAccessOnce("askedForSend") }
         }
     }
 
     func takeScreenshot() {
         guard Screenshot.isAllowed else {
             play(.sad)
-            // The first time, macOS asks. After that, only System Settings can change it.
-            if !CGRequestScreenCaptureAccess(), store.bool(forKey: "askedForScreen") {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-            }
-            store.set(true, forKey: "askedForScreen")
+            askForScreen()
             return say("To take screenshots, allow Code Cat to record your screen in System Settings. Then quit and open me again.")
         }
         setBar(.handle)
         Task {
-            panel.alphaValue = 0 // out of the way of whatever is behind her
+            let mine = [panel, bubble.panel, thought.panel] + [playing?.toy.panel].compactMap { $0 }
+            mine.forEach { $0.alphaValue = 0 } // out of the way of whatever is behind her
             let shot = await Screenshot.take()
-            panel.alphaValue = 1
+            mine.forEach { $0.alphaValue = 1 }
             guard let shot else { return }
             bar.picture = shot
             compose()
@@ -373,6 +417,13 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     /// Closing the bubble ends the conversation.
+    /// Stop, partway through an answer: what's there stays, and so does the chat.
+    func stopAnswer() {
+        chat?.stop(at: bubble.model.answer)
+        bubble.model.busy = false
+        if anim == .paw, loops { sit() }
+    }
+
     func closeBubble() {
         chat?.cancel()
         chat = nil
@@ -380,9 +431,9 @@ final class Pet: NSObject, NSWindowDelegate {
         if anim == .paw, loops { sit() }
     }
 
-    /// Tab in the text box: the next one that's ready to answer. What's typed stays.
+    /// Tab in the text box: the next one you've set up. What's typed stays. With only one, Tab does nothing.
     func switchBrain(_ step: Int) {
-        let all = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
+        let all = Brain.allCases.filter { $0 == brain || $0.isSetUp(store) }
         guard all.count > 1, let i = all.firstIndex(of: brain) else { return }
         store.set(all[(i + step + all.count) % all.count].rawValue, forKey: "brain")
         brainChanged()
@@ -392,6 +443,8 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func brainChanged() {
         brain = Brain.current(store)
+        let picked = store.stringArray(forKey: "picked") ?? []
+        if !picked.contains(brain.rawValue) { store.set(picked + [brain.rawValue], forKey: "picked") }
         nextClaudeCheck = 0
         AccessGuide.dismiss() // it may be about the last app
         bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
@@ -417,7 +470,9 @@ final class Pet: NSObject, NSWindowDelegate {
     func startListening(file: URL? = nil) {
         let before = bar.field.stringValue.trimmingCharacters(in: .whitespaces)
         dictation.onText = { [weak self] heard in self?.bar.setText(before.isEmpty ? heard : before + " " + heard) }
+        bar.micIsOn = false
         bar.listening = true
+        dictation.onReady = { [weak self] in self?.bar.micIsOn = true }
         dictation.start(file: file)
     }
 
@@ -433,11 +488,22 @@ final class Pet: NSObject, NSWindowDelegate {
             return
         }
         guard let app = brain.app else { return finish(.failed) }
-        if !app.canPress { askForAccess() } // voice can't start without it
-        app.voice { [weak self] in self?.finish($0 == .openedOnly ? .failed : $0) }
+        guard app.canPress else { // voice can't start without it
+            sit()
+            say("To start voice in \(app.name) for you, I need Accessibility. Turn it on, then try again.")
+            return askForAccess()
+        }
+        app.voice { [weak self] in self?.finish($0, voiceIn: app.name) }
     }
 
-    func finish(_ o: DesktopApp.Outcome) { play(o == .failed ? .sad : .jump) }
+    func finish(_ o: DesktopApp.Outcome, voiceIn name: String = "Siri") {
+        play(o == .done ? .jump : .sad)
+        switch o {
+        case .done: break
+        case .failed: say("I couldn't open \(name).")
+        case .openedOnly: say("I couldn't find the voice button in \(name). It's open, so you can start voice there yourself.")
+        }
+    }
 
     func offerAccessOnce(_ key: String) {
         let key = "\(key)-\(brain.rawValue)"
@@ -544,7 +610,9 @@ final class Pet: NSObject, NSWindowDelegate {
         checkClaude(t)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
         updateThought(t)
-        if hidden { return }
+        updateToy(t)
+        updateGoingHome(t)
+        if hidden { ear = nil; earFor = nil; return }
         if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
             if restingTick % 3 != 0 { return }
@@ -557,6 +625,7 @@ final class Pet: NSObject, NSWindowDelegate {
         updateCall(t)
         if petted { lastTick = t; return }
         updateRunning(t)
+        updateRoaming(t, mouse: mouse)
 
         if let a = anim {
             guard t >= nextFrame else { return }
@@ -567,7 +636,7 @@ final class Pet: NSObject, NSWindowDelegate {
             return
         }
 
-        if dozing, secondsAway() < 1 { return wake() }
+        if dozing, !isNapping, secondsAway() < 1 { return wake() }
         if var s = scene {
             guard t >= nextFrame else { return }
             s.at += 1
@@ -581,8 +650,8 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         if dozing { return }
         if let w = watch, t > w.until { watch = nil }
-        let target = sprites.hasGaze ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 ? mouse : nil) : nil
-        if target != nil { glance = nil } // something real to watch
+        let target = sprites.hasGaze ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 && !isDancing ? mouse : nil) : nil
+        if target != nil || isDancing { glance = nil } // something real to watch
         if let want = target.map({ direction(to: $0) }) ?? glanceDirection(t) {
             guard t >= nextGaze, want != gaze else { return }
             turningBack = nil
@@ -617,6 +686,11 @@ final class Pet: NSObject, NSWindowDelegate {
             show(next)
         } else if gaze != nil || eyesShut || turnStep > 0 {
             faceForward()
+        } else if isDancing {
+            dance(t)
+        } else if groove.shown != nil {
+            groove.shown = nil
+            sit()
         } else if t >= nextFidget {
             if !waiting.isEmpty { return play(.waiting, times: 2) }
             if secondsAway() > 300 { return fallAsleep() }
@@ -717,6 +791,17 @@ final class Pet: NSObject, NSWindowDelegate {
             add("Any Thoughts?", #selector(askForThought), to: m)
             m.addItem(.separator())
         }
+        if canListen {
+            add("React to This Music", #selector(listenToMusic), to: m)
+            m.addItem(.separator())
+        }
+        if canPlay || playing != nil {
+            let play = NSMenu()
+            add("Throw Yarn", #selector(throwYarn), to: play)
+            add("Give Treat", #selector(giveTreat), to: play)
+            if playing?.toy.kind == .yarn { add("Put Yarn Away", #selector(putToyAway), to: play) }
+            m.addItem(withTitle: "Play", action: nil, keyEquivalent: "").submenu = play
+        }
         let brains = NSMenu()
         for b in Brain.allCases {
             add(b.name, #selector(chooseBrain(_:)), b == brain, to: brains)
@@ -782,7 +867,7 @@ final class Pet: NSObject, NSWindowDelegate {
                      talkTo: { [weak self] in self?.store.set($0.rawValue, forKey: "brain"); self?.brainChanged() },
                      setUpServer: { [weak self] in self?.showSettings(tab: 1) },
                      resize: { [weak self] in self?.resize(to: $0) }, rename: { [weak self] in self?.rename($0) },
-                     preview: { [weak self] in self?.preview($0) }) { [weak self] in self?.usePet($0) }
+                     preview: { [weak self] in self?.preview($0) }, roam: { [weak self] in self?.setRoaming($0, seeing: $1) }) { [weak self] in self?.usePet($0) }
         if opening {
             setHidden(false)
             if home == nil { home = feet }
@@ -801,8 +886,15 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Carried or called away: from then on she's on her own again.
     func leaveGuide() { home = nil }
 
+    /// What was chosen in the guide. macOS asks about the screen once the guide is closed, because saying yes there can restart her.
+    func setRoaming(_ on: Bool, seeing: Bool) {
+        store.set(on, forKey: "roam")
+        askLater = on && seeing
+    }
+
     func guideClosed() {
         preview(nil)
+        if askLater { askLater = false; if testClock == nil, !Screenshot.isAllowed { askForScreen() } }
         guard home != nil else { return }
         home = nil
         // All done: off to the top right corner.
@@ -845,14 +937,16 @@ final class Pet: NSObject, NSWindowDelegate {
         settings.show(store: store, actions: SettingsActions(
             brainChanged: { [weak self] in self?.brainChanged() },
             resize: { [weak self] in self?.resize(to: $0) },
-            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0 },
+            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0; self?.roaming.nextLook = 0 },
             usePet: { [weak self] in self?.usePet($0) },
             petName: { [weak self] in self?.sprites.name ?? "" },
             rename: { [weak self] in self?.rename($0) },
+            hasHand: { [weak self] in self?.sprites.hasPettingArt ?? false },
+            handChanged: { [weak self] in self?.handChanged() },
             addPet: { [weak self] in self?.addPet() },
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
-            allowAccess: { [weak self] in self?.askForAccess() },
+            allowAccess: { [weak self] in self?.askForAccess() }, allowScreen: { [weak self] in self?.askForScreen() },
             dev: devActions), tab: tab)
     }
 
@@ -876,6 +970,7 @@ final class Pet: NSObject, NSWindowDelegate {
         do {
             let new = try entry.map(PetShelf.open) ?? Sprites.astra()
             new.name = PetShelf.name(entry, in: store)
+            new.paint(Hand(store))
             sprites = new
             beforePreview = nil
             store.set(entry?.sheet.path, forKey: "pet")
