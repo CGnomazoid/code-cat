@@ -545,22 +545,37 @@ extension Pet {
         let notes = store.stringArray(forKey: "updateNotes") ?? []
         // Only what's turned on in Advanced is worth asking for again. Read now, before a lost one turns itself off.
         let using = Set(Advanced.Feature.allCases.filter { Advanced.isOn($0, store) }.compactMap(\.allowedName))
+        // Once, for people who had an older copy: the update flow was rebuilt, so this was their last hard update.
+        let sorry = !store.bool(forKey: "updateFlowNote") && (before != nil || store.bool(forKey: "welcomed"))
+        store.set(true, forKey: "updateFlowNote") // new installs never need it
         store.set("\(updates.mine)", forKey: "ranVersion")
         store.removeObject(forKey: "updateNotes")
-        guard let before, before < updates.mine else { return }
+        guard let before, before < updates.mine else {
+            if sorry {
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !welcome.isOpen, bar.mode != .compose else { return }
+                    play(.wave)
+                    say(Self.rebuilt)
+                }
+            }
+            return
+        }
         updates.nextNote = now + 60 // not before it's been compared
         Task {
             try? await Task.sleep(for: .seconds(2)) // after the wave
             let have = Self.allowedNow(brain: brain)
             if had.contains("login"), !have.contains("login") { try? SMAppService.mainApp.register() } // they had it on
             guard !welcome.isOpen, bar.mode != .compose else { return }
-            greet(lost: had.filter { !have.contains($0) && (using.contains($0) || ["key", "login"].contains($0)) }, had: had, notes: notes)
+            greet(lost: had.filter { !have.contains($0) && (using.contains($0) || ["key", "login"].contains($0)) }, had: had, notes: notes, sorry: sorry)
         }
     }
 
     /// Says she's new, and kindly explains what the Mac wants to be asked again.
-    func greet(lost: [String], had: [String], notes: [String]) {
-        var s = "All done! I'm version \(updates.mine) now.", offers: [BubbleText.Offer] = []
+    static let rebuilt = "Sorry you had to do all that again, we rebuilt our update flow so next time an update will be a single click!"
+
+    func greet(lost: [String], had: [String], notes: [String], sorry: Bool = false) {
+        var s = (sorry ? Self.rebuilt + "\n\n" : "") + "All done! I'm version \(updates.mine) now.", offers: [BubbleText.Offer] = []
         let words = [("press", "press Send and start voice for you"), ("screen", "see the screen"), ("microphone", "hear you when you dictate")].filter { lost.contains($0.0) }.map(\.1)
         if words.isEmpty { s += news(notes) } else {
             s += "\n\nYour Mac treats every new version of me as a different app, so I need your OK again to \(words.formatted(.list(type: .and).locale(Locale(identifier: "en")))). Nothing went wrong, and your settings are all still here."
