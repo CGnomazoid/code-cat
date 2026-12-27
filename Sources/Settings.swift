@@ -143,8 +143,8 @@ private struct GeneralSettings: View {
                 Toggle("Bob along when music plays", isOn: $music)
                 if music {
                     Toggle(isOn: $beat) {
-                        Text("Bob to the beat")
-                        Text("Your Mac asks to let her hear the music app. She only listens for the beat, and nothing is saved.")
+                        Text("React to the music")
+                        Text("She bobs to the real beat: gently in quiet parts, bigger when it gets loud. Your Mac asks to let her hear the music app. Nothing is saved.")
                     }
                 }
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)

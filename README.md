@@ -63,7 +63,7 @@ It only asks when you use something that needs it. You can say no to all of thes
 | **Local network** | Using an AI model on another computer in your house, if you have one. | That model won't answer. |
 | **Microphone** | Dictation. | No dictation. |
 | **Screen Recording** | Screenshots when you click that button, and finding empty spots inside windows if you let your pet move out of the way. | No screenshots. She can still move out of the way, but she only knows where your windows are, not what's in them. |
-| **System audio** | Hearing your music app to find the beat, if you turn on **Bob to the beat**. | She still bobs, just not in time. |
+| **System audio** | Hearing your music app, if you turn on **React to the music**. | She still bobs, just not to the real song. |
 
 For Accessibility, a little card pops up next to System Settings and shows you what to click. On macOS 27.3 or later you can allow just the app she's talking to instead of your whole Mac. Pick that one.
 
@@ -80,7 +80,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 - **Show Claude something.** The camera takes a screenshot to go with your message. Drag out an area, or press Space and click a window.
 - **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
-- **Play some music.** She bobs her head along to Apple Music, Spotify and other music apps.
+- **Play some music.** She bobs her head along to Apple Music, Spotify and other music apps. Right-click her and choose **React to This Music** to have her follow the real song.
 - **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, and curls up to sleep if you're gone for five minutes.
 
 A little phone shows up beside her when you're on a call, talking to an AI, playing music or using your microphone. Except on calls, it shows the icon of the app you're using.
@@ -125,7 +125,7 @@ Hover over her and click the gear, or right-click her and pick **Settings…**. 
 
 - change her name, her size or the skin tone of the petting hand
 - turn off purring, looking at notifications, the phone, bobbing to music, the keyboard shortcut or the menu bar icon
-- turn on **Bob to the beat**, so she bobs in time with your music
+- turn on **React to the music**, so she bobs to the real beat, gently in quiet parts and bigger when it gets loud
 - open her when you log in
 - hide her when Claude is closed (or ChatGPT or Ollama, if that's who you picked)
 - go through the welcome guide again with **Start Over…**
@@ -214,7 +214,7 @@ I don't have a server and I don't collect anything.
 - **Screenshots** are only taken when you click the button, and only go to whoever you picked, with your message. For Claude, ChatGPT and Siri, the picture goes on your clipboard for a moment, then what was there is put back. If she couldn't send it, the picture stays there so you can paste it.
 - **Moving out of the way** is off until you turn it on. With Screen Recording allowed, she takes a picture of the screen she's on when she might be covering something. It's too small to read. She checks it for empty areas, then it's gone. It's never saved and never leaves your Mac. Without that permission she only checks where windows are.
 - **The phone:** she checks which app is using the microphone or playing music, so the phone can show it. She doesn't listen, and doesn't know who you're talking to.
-- **Bob to the beat** is off until you turn it on. Then she listens to your music app, and only that app, to find the beat. Nothing is recorded, and it never leaves your Mac.
+- **React to the music** is off until you turn it on. Then she listens to your music app, and only that app, for the beat and how loud it is. Nothing is recorded, and it never leaves your Mac.
 - **Notifications:** she can tell that one popped up, not what it says.
 - **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.
 

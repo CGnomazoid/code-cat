@@ -404,7 +404,7 @@ extension Pet {
             try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "space-\(kind.rawValue).png"))
             return Space.Picture(i, frame: screen)!
         }
-        let middle = CGPoint(x: area.midX, y: area.midY - catSize.height / 2), away = CGPoint(x: area.minX + 5, y: area.maxY - 5)
+        let middle = CGPoint(x: area.midX.rounded(), y: (area.midY - catSize.height / 2).rounded()), away = CGPoint(x: area.minX + 5, y: area.maxY - 5)
         let her = covered(at: middle)
         var pictures: [Screen: Space.Picture] = [:]
         for kind in [Screen.page, .busy, .dark, .blank] { pictures[kind] = draw(kind) }
@@ -1086,10 +1086,10 @@ extension Pet {
         store.set(true, forKey: "music"); onMusic = { nil }; nextCallCheck = 0; wait(3)
         store.set(had, forKey: "music")
 
-        // Every fourth step, eyes open then closed, for her and a pet with only the main sheet's art.
+        // Every fourth step: a quiet part, then the loudest with her eyes closed.
         let c = CGContext(data: nil, width: 8 * 192, height: 2 * 208, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         c.setFillColor(NSColor(white: 0.93, alpha: 1).cgColor); c.fill(CGRect(x: 0, y: 0, width: c.width, height: c.height))
-        for i in 0..<16 { c.draw(sprites.bob(i % 8 * 4, eyesClosed: i > 7), in: CGRect(x: i % 8 * 192, y: (1 - i / 8) * 208, width: 192, height: 208)) }
+        for i in 0..<16 { c.draw(sprites.bob(i % 8 * 4, size: i > 7 ? Groove.sizes : 2, eyesClosed: i > 7), in: CGRect(x: i % 8 * 192, y: (1 - i / 8) * 208, width: 192, height: 208)) }
         try? NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appending(path: "music-bob.png"))
 
         // Finding the beat.
@@ -1121,6 +1121,21 @@ extension Pet {
         expect(String(format: "finds the beat, within %.0f ms", worst * 1000), right && worst < 0.04)
         let hiss = (0..<Int(9 * rate)).map { _ in Float.random(in: -0.3...0.3) }
         expect("no beat in silence or hiss", hear([Float](repeating: 0, count: Int(9 * rate))) == nil && hear(hiss) == nil)
+        // Quiet, then loud, then no drums, then silence. Each part is 6 seconds.
+        let chord = song(120, seconds: 6, first: 99, loud: 0.3)
+        let parts = [song(120, seconds: 6, loud: 0.05), song(120, seconds: 6, loud: 0.4), chord, [Float](repeating: 0, count: Int(6 * rate))]
+        let f = BeatFinder(rate: rate); var at = 100.0, felt: [Double] = [], dancer = Groove(), sizes: [Double] = []
+        expect("no energy before any sound", f.energy.now == nil && dancer.size == Double(Groove.usual))
+        for p in parts {
+            for i in stride(from: 0, to: p.count, by: 1600) {
+                f.add(p[i..<min(i + 1600, p.count)], at: at, rate: rate); at += 1600 / rate
+                dancer.energy = f.energy.now; dancer.move(to: at)
+            }
+            felt.append(f.energy.now ?? -1); sizes.append(dancer.size)
+        }
+        print("energy quiet, loud, no drums, silent:", felt.map { String(format: "%.2f", $0) }.joined(separator: ", "), " size of bob:", sizes.map { String(format: "%.1f", $0) }.joined(separator: ", "))
+        expect("bigger bobs when it's loud, smaller when it's quiet or the drums stop", felt[1] > 0.85 && felt[0] < felt[1] - 0.25 && felt[2] < felt[1] - 0.25 && sizes[1] > sizes[0] + 1.5 && sizes[1] > sizes[2] + 1.5)
+        expect("still when the music goes silent", felt[3] == 0 && dancer.size < 0.5 && dancer.picture < 2)
         var g = Groove(); g.beat = Beat(length: 0.5, at: 50.2)
         for i in 0..<240 { g.move(to: 60 + Double(i) / 30) }
         let phase = g.beats - (60 + 239.0 / 30 - 50.2) / 0.5

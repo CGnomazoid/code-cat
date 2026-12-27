@@ -791,6 +791,10 @@ final class Pet: NSObject, NSWindowDelegate {
             add("Any Thoughts?", #selector(askForThought), to: m)
             m.addItem(.separator())
         }
+        if canListen {
+            add("React to This Music", #selector(listenToMusic), to: m)
+            m.addItem(.separator())
+        }
         if canPlay || playing != nil {
             let play = NSMenu()
             add("Throw Yarn", #selector(throwYarn), to: play)

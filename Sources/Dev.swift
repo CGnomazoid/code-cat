@@ -143,7 +143,7 @@ extension Pet {
                 Accessibility: \(self.brain.app?.canPress ?? false), Screen Recording: \(Screenshot.isAllowed), moves out of the way: \(self.store.bool(forKey: "roam"))
                 Using the microphone: \(Calls.listeners().joined(separator: ", "))
                 Playing sound: \(Calls.sounds().filter(\.isPlaying).map(\.bundle).joined(separator: ", "))
-                Beat: \(self.groove.beat.map { "\(Int((60 / $0.length).rounded())) a minute" } ?? "none")
+                Beat: \(self.groove.beat.map { "\(Int((60 / $0.length).rounded())) a minute" } ?? "none"), energy: \(self.groove.energy.map { "\(Int($0 * 100))%" } ?? "not heard")
                 """
             })
     }
