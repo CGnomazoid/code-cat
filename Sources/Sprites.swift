@@ -125,6 +125,23 @@ final class Sprites {
         }
     }
 
+    /// Where the head is while sitting, as shares of the picture's width and height from its bottom left. The rest is empty.
+    lazy var head: CGRect = {
+        let w = 96, h = 104, usual = CGRect(x: 0.2, y: 0.5, width: 0.6, height: 0.4)
+        var a = [UInt8](repeating: 0, count: w * h)
+        let drawn = a.withUnsafeMutableBytes { p -> Bool in
+            guard let c = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
+            c.draw(frame(.idle, 0), in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        let rows = (0..<h).filter { y in (0..<w).contains { a[y * w + $0] > 100 } } // from the top
+        guard drawn, let top = rows.first, let last = rows.last, last - top > 10 else { return usual }
+        let chin = top + (last - top) * 45 / 100
+        let columns = (0..<w).filter { x in (top...chin).contains { a[$0 * w + x] > 100 } }
+        guard let l = columns.first, let r = columns.last else { return usual }
+        return CGRect(x: Double(l) / Double(w), y: Double(h - chin) / Double(h), width: Double(r - l + 1) / Double(w), height: Double(chin - top) / Double(h))
+    }()
+
     // MARK: Aster's extra moments, each frame with how long it stays
 
     typealias Strip = [(image: CGImage, time: Double)]

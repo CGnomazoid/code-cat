@@ -62,7 +62,7 @@ enum Thoughts {
 @MainActor
 final class ThoughtBubble {
     enum Side { case above, left, right }
-    @MainActor @Observable final class Model { var text = ""; var side = Side.above; var shown = false }
+    @MainActor @Observable final class Model { var text = ""; var side = Side.above; var shift = 0.0; var shown = false }
     let model = Model()
     let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 260, height: 110), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private(set) var until = 0.0
@@ -97,20 +97,25 @@ final class ThoughtBubble {
         Task { try? await Task.sleep(for: .milliseconds(350)); if !isOpen { panel.orderOut(nil) } }
     }
 
-    func place(feet: CGPoint, cat: CGSize, in area: NSRect) {
+    /// `head` is where her head is on the screen. The smallest dot nearly touches it.
+    func place(head: CGRect, in area: NSRect) {
         guard isOpen else { return }
-        let s = panel.frame.size, head = feet.y + cat.height
-        var p = CGPoint(x: feet.x - s.width / 2, y: head - 6)
-        if p.y + s.height <= area.maxY { model.side = .above; p.x = min(max(p.x, area.minX), area.maxX - s.width) } else {
-            let right = feet.x + cat.width * 0.42
-            model.side = right + s.width <= area.maxX ? .right : .left
-            p = CGPoint(x: model.side == .right ? right : feet.x - cat.width * 0.42 - s.width, y: min(feet.y + cat.height * 0.62 - s.height / 2, area.maxY - s.height))
+        let s = panel.frame.size, gap = 2 - ThoughtView.margin
+        var p = CGPoint(x: head.midX - s.width / 2, y: head.maxY + gap)
+        if p.y + s.height <= area.maxY {
+            model.side = .above
+            p.x = min(max(p.x, area.minX), area.maxX - s.width)
+            model.shift = min(max(head.midX - p.x - s.width / 2, -70), 70) // the dots stay over her head at the screen's edge
+        } else {
+            model.side = head.maxX + gap + s.width <= area.maxX ? .right : .left
+            p = CGPoint(x: model.side == .right ? head.maxX + gap : head.minX - gap - s.width, y: min(head.midY + 9 - s.height / 2, area.maxY - s.height))
         }
         if hypot(p.x - panel.frame.minX, p.y - panel.frame.minY) > 0.5 { panel.setFrameOrigin(p) }
     }
 }
 
 struct ThoughtView: View {
+    static let margin = 6.0 // room for the shadow
     let model: ThoughtBubble.Model
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -126,12 +131,12 @@ struct ThoughtView: View {
             .fixedSize(horizontal: false, vertical: true)
         Group {
             switch model.side {
-            case .above: VStack(spacing: 3) { words; dot(10); dot(6) }.frame(maxHeight: .infinity, alignment: .bottom)
+            case .above: VStack(spacing: 3) { words; dot(10).offset(x: model.shift); dot(6).offset(x: model.shift) }.frame(maxHeight: .infinity, alignment: .bottom)
             case .right: HStack(spacing: 3) { dot(6).offset(y: 9); dot(10).offset(y: 4); words }.frame(maxWidth: .infinity, alignment: .leading)
             case .left: HStack(spacing: 3) { words; dot(10).offset(y: 4); dot(6).offset(y: 9) }.frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .padding(6)
+        .padding(Self.margin)
         .frame(width: 260, height: 110)
         .compositingGroup()
         .shadow(color: .black.opacity(0.28), radius: 4, y: 2)
@@ -153,6 +158,11 @@ extension Pet {
         Thoughts.isOffered && store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen && !carried && run == nil && !dozing
     }
 
+    var headOnScreen: CGRect {
+        let h = sprites.head, s = catSize
+        return CGRect(x: feet.x - s.width / 2 + h.minX * s.width, y: feet.y + h.minY * s.height, width: h.width * s.width, height: h.height * s.height)
+    }
+
     /// Whether her menu offers "Any Thoughts?".
     var canAskForThought: Bool {
         Thoughts.isOffered && Thoughts.isReady() && store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen
@@ -160,7 +170,7 @@ extension Pet {
 
     func updateThought(_ t: Double) {
         if thought.isOpen {
-            if t > thought.until || !canShowThought { thought.close() } else { thought.place(feet: feet, cat: catSize, in: screenArea) }
+            if t > thought.until || !canShowThought { thought.close() } else { thought.place(head: headOnScreen, in: screenArea) }
         }
         if nextThought == 0 { nextThought = t + .random(in: 120...300) } // not the moment she opens
         guard t >= nextThought else { return }
@@ -183,7 +193,7 @@ extension Pet {
             guard let s, anyway ? canShowThought : mayThink else { return }
             recentThoughts = Array((recentThoughts + [s]).suffix(30))
             thought.open(s, until: now + 4 + Double(s.count) * 0.07)
-            thought.place(feet: feet, cat: catSize, in: screenArea)
+            thought.place(head: headOnScreen, in: screenArea)
         }
     }
 }
