@@ -465,11 +465,19 @@ extension Pet {
             for (side, feet) in [("above", CGPoint(x: screenArea.midX, y: screenArea.midY)), ("left", CGPoint(x: screenArea.maxX - 80, y: screenArea.maxY - catSize.height)), ("right", CGPoint(x: screenArea.minX + 80, y: screenArea.maxY - catSize.height))] {
                 thought.open("An hour of typing and still not one single treat.", until: now + 9)
                 move(feet: feet)
-                thought.place(feet: self.feet, cat: catSize, in: screenArea)
+                thought.place(head: headOnScreen, in: screenArea)
                 expect("bubble \(side) stays on screen", screenArea.insetBy(dx: -1, dy: -1).contains(thought.panel.frame) && "\(thought.model.side)" == side)
                 try? await Task.sleep(for: .milliseconds(600))
                 if let v = thought.panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
                     v.cacheDisplay(in: v.bounds, to: rep)
+                    let catAt = CGRect(x: self.feet.x - catSize.width / 2, y: self.feet.y, width: catSize.width, height: catSize.height), all = catAt.union(thought.panel.frame)
+                    let both = NSImage(size: all.size, flipped: false) { _ in // the two windows together, as on the screen
+                        NSColor(white: look == .aqua ? 0.75 : 0.12, alpha: 1).setFill(); NSRect(origin: .zero, size: all.size).fill()
+                        NSImage(cgImage: self.sprites.frame(.idle, 0), size: catAt.size).draw(in: catAt.offsetBy(dx: -all.minX, dy: -all.minY))
+                        rep.draw(in: self.thought.panel.frame.offsetBy(dx: -all.minX, dy: -all.minY), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+                        return true
+                    }
+                    if let t = both.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "both-\(side)-\(look == .aqua ? "light" : "dark").png")) }
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "t-\(side)-\(look == .aqua ? "light" : "dark").png"))
                 }
             }
