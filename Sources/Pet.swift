@@ -87,6 +87,9 @@ final class Pet: NSObject, NSWindowDelegate {
     var run: Run?
     var lastTick = 0.0
     var dozing = false
+    var scene: Scene?                // licking, yawning, sleeping
+    struct Scene { let name: String; let strip: Sprites.Strip; let loopFrom: Int?; var at = 0 }
+    var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
     var waiting: [String: (since: Double, inApp: Bool, tab: String?)] = [:]  // Claude Code sessions that need an answer
     var working: [String: Double] = [:]  // sessions busy right now
@@ -394,10 +397,36 @@ final class Pet: NSObject, NSWindowDelegate {
     // MARK: Animation
 
     func play(_ a: Anim, loop: Bool = false, times: Int = 1) {
-        dozing = false; repeats = times; blinkEnds = nil
+        dozing = false; scene = nil; repeats = times; blinkEnds = nil
         anim = a; loops = loop; frame = 0; gaze = nil; glance = nil; pose = nil; strokes = Petting(); eyesShut = false; turnStep = 0; turningBack = nil
         nextFrame = now + sprites.pace(a)
         show(sprites.frame(a, 0))
+    }
+
+    /// Plays a strip once, or keeps repeating it from `loopFrom`. False if this pet has no art for it.
+    @discardableResult
+    func act(_ name: String, _ strip: Sprites.Strip?, loopFrom: Int? = nil) -> Bool {
+        guard let strip, !strip.isEmpty else { return false }
+        sit()
+        scene = Scene(name: name, strip: strip, loopFrom: loopFrom)
+        nextFrame = now + strip[0].time
+        show(strip[0].image)
+        return true
+    }
+
+    /// A yawn, then she curls up. Pets without that art just close their eyes.
+    func fallAsleep() {
+        if let down = sprites.lieDown, let sleep = sprites.asleep {
+            if isCalm { act("asleep", [sleep[0]], loopFrom: 0) }
+            else { let before = (sprites.yawn ?? []) + down; act("asleep", before + sleep, loopFrom: before.count) }
+        } else { show(sprites.eyesClosed) }
+        dozing = true
+    }
+
+    func wake() {
+        let curled = scene.map { $0.at >= ($0.loopFrom ?? 0) } ?? false
+        if curled, !isCalm, act("getting up", sprites.getUp) { return }
+        play(.idle) // a slow blink, and she's up
     }
 
     func show(_ image: CGImage, petting: Bool = false) {
@@ -429,7 +458,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func sit() {
-        dozing = false; eyesShut = false; blinkEnds = nil; turnStep = 0; turningBack = nil
+        dozing = false; scene = nil; eyesShut = false; blinkEnds = nil; turnStep = 0; turningBack = nil
         anim = nil; gaze = nil; glance = nil; pose = nil
         nextFidget = now + .random(in: 2.5...6)
         show(sprites.frame(.idle, 0))
@@ -458,7 +487,7 @@ final class Pet: NSObject, NSWindowDelegate {
         checkClaude(t)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
         if hidden { return }
-        if isCalm, anim == nil, run == nil, pose == nil, testClock == nil {
+        if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
             if restingTick % 3 != 0 { return }
         }
@@ -479,10 +508,19 @@ final class Pet: NSObject, NSWindowDelegate {
             return
         }
 
-        if dozing {
-            if secondsAway() < 1 { play(.idle) } // a slow blink, and she's up
-            return
+        if dozing, secondsAway() < 1 { return wake() }
+        if var s = scene {
+            guard t >= nextFrame else { return }
+            s.at += 1
+            if s.at == s.strip.count {
+                guard let l = s.loopFrom else { return sit() }
+                s.at = l
+            }
+            scene = s
+            nextFrame = t + s.strip[s.at].time
+            return show(s.strip[s.at].image)
         }
+        if dozing { return }
         if let w = watch, t > w.until { watch = nil }
         let target = sprites.hasGaze ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 ? mouse : nil) : nil
         if target != nil { glance = nil } // something real to watch
@@ -522,13 +560,15 @@ final class Pet: NSObject, NSWindowDelegate {
             faceForward()
         } else if t >= nextFidget {
             if !waiting.isEmpty { return play(.waiting, times: 2) }
-            if secondsAway() > 300 { dozing = true; return show(sprites.eyesClosed) }
+            if secondsAway() > 300 { return fallAsleep() }
             if isCalm { return play(.idle) }
             if !working.isEmpty, Bool.random() { return play(.paw, times: 2) } // busy paws while Claude works
-            switch Int.random(in: 0..<10) {
+            switch Int.random(in: 0..<12) {
             case 0: play(.paw)
             case 1: play(.curious)
             case 2...5 where sprites.hasGaze: lookAround()
+            case 6: if !act("licking", sprites.lick(times: .random(in: 2...4))) { play(.idle) }
+            case 7: if !act("yawning", sprites.yawn) { play(.idle) }
             default: play(.idle) // blink
             }
         }
@@ -547,12 +587,13 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         let starting = pose == nil
         if starting {
-            anim = nil; gaze = nil; glance = nil
+            anim = nil; scene = nil; dozing = false; gaze = nil; glance = nil
+            beat = 0; nextBeat = t + 0.28
             eyesClosed = false; nextEyes = t + 0.4; nextPose = 0
             if bar.mode == .buttons { setBar(.handle) }
         }
         var changed = starting
-        let want = Petting.pose(at: spot)
+        let want = Petting.pose(at: spot, extras: sprites.hasMorePetting)
         if want != pose, t >= nextPose { pose = want; nextPose = t + 0.4; changed = true }
         if t >= nextEyes {
             // Mostly blissed out, with a peek now and then.
@@ -560,7 +601,8 @@ final class Pet: NSObject, NSWindowDelegate {
             nextEyes = t + (eyesClosed ? .random(in: 1.6...3.2) : .random(in: 0.4...0.8))
             changed = true
         }
-        if changed, let pose { show(sprites.pet(pose, eyesClosed: eyesClosed), petting: sprites.hasPettingArt) }
+        if t >= nextBeat { beat += 1; nextBeat = t + 0.28; changed = changed || pose?.angle.isExtra == true }
+        if changed, let pose { show(sprites.pet(pose, eyesClosed: eyesClosed, beat: beat), petting: sprites.hasPettingArt && !pose.angle.isExtra) }
         return true
     }
 

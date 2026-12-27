@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 
 /// Rows of a pet sheet, top to bottom. The sheet is 8 columns of 192x208 cells.
@@ -19,6 +20,7 @@ final class Sprites {
     private var counts: [Int] = []
     private var petting: [[CGImage]] = []
     private var turns: [[CGImage?]] = []
+    private var moments: [[CGImage]] = []   // rows: licking a paw, yawning, going to sleep, chin and back strokes
 
     private var neutral: CGImage?   // facing you, drawn to match the gaze poses
 
@@ -27,6 +29,7 @@ final class Sprites {
     /// Seconds per frame. Version 3 has half the frames, so each stays up longer.
     func pace(_ a: Anim) -> Double { a.frameTime * (isVersion3 ? 1.6 : 1) }
     var hasPettingArt: Bool { !petting.isEmpty }
+    var hasMorePetting: Bool { !moments.isEmpty }
 
     static func astra() throws -> Sprites {
         guard let main = Bundle.main.url(forResource: "spritesheet", withExtension: "png"),
@@ -39,8 +42,13 @@ final class Sprites {
             let (cells, filled) = try Self.cut(t, rows: [4])
             s.turns = zip(cells, filled).map { row, has in zip(row, has).map { $1 ? $0 : nil } }
         }
+        if let m = Bundle.main.url(forResource: "moments", withExtension: "png") { s.moments = try Self.cut(m, rows: [4]).cells }
         return s
     }
+
+    /// The same pet with only its main sheet, like the ones people bring.
+    func plain() -> Sprites { let s = Sprites(name: name); s.frames = frames; s.counts = counts; return s }
+    private init(name: String) { self.name = name }
 
     init(sheet: URL, name: String) throws {
         self.name = name
@@ -71,6 +79,7 @@ final class Sprites {
         }
         c.interpolationQuality = .high
         c.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
+        round(c)
         guard let sheet = c.makeImage(), let px = c.data?.assumingMemoryBound(to: UInt8.self) else {
             throw PetProblem(errorDescription: "Couldn't read that image")
         }
@@ -92,6 +101,45 @@ final class Sprites {
         return (cells, filled)
     }
 
+    /// Darkens each pose slightly along its edges, more at the lower right, so it looks rounded.
+    /// Done once here, so it costs nothing while she moves.
+    private static func round(_ c: CGContext) {
+        guard let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return }
+        let w = c.width, h = c.height, row = c.bytesPerRow
+        var alpha = [UInt8](repeating: 0, count: w * h), soft = alpha
+        for y in 0..<h { for x in 0..<w { alpha[y * w + x] = px[y * row + x * 4 + 3] } }
+        let ok = alpha.withUnsafeMutableBytes { a in
+            soft.withUnsafeMutableBytes { s in
+                var from = vImage_Buffer(data: a.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w)
+                var to = vImage_Buffer(data: s.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w)
+                return vImageTentConvolve_Planar8(&from, &to, nil, 0, 0, 19, 19, 0, vImage_Flags(kvImageEdgeExtend))
+            }
+        }
+        guard ok == kvImageNoError else { return }
+        for y in 0..<h {
+            for x in 0..<w where alpha[y * w + x] > 0 {
+                let near = 255 - Int(soft[min(y + 3, h - 1) * w + min(x + 2, w - 1)])
+                let i = y * row + x * 4, keep = 255 - near * 45 / 100
+                for k in 0..<3 { px[i + k] = UInt8(Int(px[i + k]) * keep / 255) }
+            }
+        }
+    }
+
+    // MARK: Astra's extra moments, each frame with how long it stays
+
+    typealias Strip = [(image: CGImage, time: Double)]
+
+    private func strip(_ row: Int, _ frames: [(Int, Double)]) -> Strip? {
+        moments.isEmpty ? nil : frames.map { (moments[row][$0.0], $0.1) }
+    }
+    func lick(times: Int) -> Strip? {
+        strip(0, [(1, 0.16), (2, 0.2)] + Array(repeating: [(3, 0.2), (4, 0.26), (5, 0.2)], count: times).joined() + [(2, 0.16), (6, 0.2)])
+    }
+    var yawn: Strip? { strip(1, [(1, 0.2), (2, 0.2), (3, 0.5), (4, 0.55), (5, 0.28), (6, 0.4)]) }
+    var lieDown: Strip? { strip(2, [(0, 0.6), (1, 0.35), (2, 0.6), (3, 0.6)]) }
+    var asleep: Strip? { strip(2, [(4, 0.9), (5, 0.5), (6, 0.8), (7, 0.5)]) }
+    var getUp: Strip? { strip(2, [(3, 0.18), (2, 0.2), (1, 0.16)]) }
+
     /// A pet missing a row falls back to sitting.
     private func row(_ a: Anim) -> Int { counts[a.rawValue] > 0 ? a.rawValue : 0 }
     func count(_ a: Anim) -> Int { counts[row(a)] }
@@ -107,7 +155,16 @@ final class Sprites {
     var eyesClosed: CGImage { frame(.idle, min(2, count(.idle) - 1)) }
 
     /// Eight head angles, each with a head rub and a cheek scratch, eyes open or closed.
-    func pet(_ p: Petting.Pose, eyesClosed closed: Bool) -> CGImage {
+    func pet(_ p: Petting.Pose, eyesClosed closed: Bool, beat: Int = 0) -> CGImage {
+        if p.angle.isExtra, hasMorePetting {
+            let frames: [Int] = switch p.angle {
+            case .chin: closed ? [1, 2, 1, 2, 3, 3] : [0]
+            case .backTop: [4]
+            case .backMiddle: [5]
+            default: [6, 6, 7, 7]
+            }
+            return moments[3][frames[beat % frames.count]]
+        }
         guard hasPettingArt else { return closed ? eyesClosed : frame(.idle, 0) }
         return petting[p.angle.rawValue / 2][(p.angle.rawValue % 2) * 4 + (p.onHead ? 0 : 2) + (closed ? 1 : 0)]
     }
