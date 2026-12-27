@@ -89,7 +89,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var dozing = false
     var scene: Scene?                // licking, yawning, sleeping
     struct Scene { let name: String; let strip: Sprites.Strip; let loopFrom: Int?; var at = 0 }
-    let phone = CALayer()            // beside her while you're on a call
+    let phone = CALayer()            // in front of her while you're on a call
     var nextCallCheck = 0.0
     var onCall: () -> Bool = Calls.isOnCall
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement

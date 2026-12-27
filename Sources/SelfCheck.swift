@@ -168,7 +168,7 @@ extension Pet {
         store.set(true, forKey: "calls")
         sit(); onCall = { true }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
-        let rang = !phone.isHidden && anim == .jump
+        let rang = !phone.isHidden && anim == .jump && Calls.phone.count == 4 && phone.contents != nil
         _ = wait(3, mouse: spot); shot("phone")
         onCall = { false }
         _ = wait(3, mouse: spot)

@@ -38,23 +38,13 @@ enum Calls {
         AudioObjectPropertyAddress(mSelector: s, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     }
 
-    /// A little phone in a call, drawn here so it stays sharp at any size.
-    static let phone = NSImage(size: NSSize(width: 60, height: 104), flipped: false) { _ in
-        func fill(_ r: NSRect, _ radius: CGFloat, _ c: NSColor) { c.setFill(); NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius).fill() }
-        fill(NSRect(x: 1, y: 1, width: 58, height: 102), 13, NSColor(srgbRed: 0.20, green: 0.13, blue: 0.11, alpha: 1))
-        fill(NSRect(x: 5, y: 5, width: 50, height: 94), 9, NSColor(srgbRed: 0.98, green: 0.92, blue: 0.84, alpha: 1))
-        fill(NSRect(x: 21, y: 91, width: 18, height: 5), 2.5, NSColor(srgbRed: 0.20, green: 0.13, blue: 0.11, alpha: 1))
-        for (i, h) in [12.0, 24, 34, 20, 28, 12].enumerated() { // a voice
-            fill(NSRect(x: 11 + Double(i) * 7, y: 62 - h / 2, width: 3.6, height: h), 1.8, NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1))
-        }
-        NSColor(srgbRed: 0.24, green: 0.66, blue: 0.36, alpha: 1).setFill()
-        NSBezierPath(ovalIn: NSRect(x: 19, y: 12, width: 22, height: 22)).fill()
-        let conf = NSImage.SymbolConfiguration(pointSize: 11, weight: .bold).applying(.init(paletteColors: [.white]))
-        if let s = NSImage(systemSymbolName: "phone.fill", accessibilityDescription: nil)?.withSymbolConfiguration(conf) {
-            s.draw(in: NSRect(x: 30 - s.size.width / 2, y: 23 - s.size.height / 2, width: s.size.width, height: s.size.height))
-        }
-        return true
-    }
+    /// A little phone in a call, lying on the floor: four frames of someone talking.
+    static let phone: [CGImage] = {
+        guard let u = Bundle.main.url(forResource: "phone", withExtension: "png"),
+              let src = CGImageSourceCreateWithURL(u as CFURL, nil), let all = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return [] }
+        let w = all.width / 4
+        return (0..<4).compactMap { all.cropping(to: CGRect(x: $0 * w, y: 0, width: w, height: all.height)) }
+    }()
 }
 
 extension Pet {
@@ -65,13 +55,15 @@ extension Pet {
         if on != !phone.isHidden { showPhone(on) } else if on { placePhone() }
     }
 
-    /// Pops up beside her, and startles her a little when it does.
+    /// Pops up in front of her, and startles her a little when it does.
     func showPhone(_ on: Bool) {
         if phone.superlayer == nil {
             cat.layer?.addSublayer(phone)
             phone.isHidden = true
             phone.shadowColor = .black
-            phone.shadowOpacity = 0.35
+            phone.shadowOpacity = 0.3
+            phone.contents = Calls.phone.first
+            phone.minificationFilter = .trilinear
         }
         phone.removeAllAnimations()
         guard on else { phone.isHidden = true; return }
@@ -87,21 +79,26 @@ extension Pet {
         if bar.mode != .compose, pose == nil, run == nil, waiting.isEmpty, !dragging { play(.jump) }
     }
 
-    /// On her right, or her left when there's no room.
+    /// On the floor by her paws, to her right, or her left when there's no room.
     private func placePhone() {
-        let h = catSize.height * 0.3, w = h * 60 / 104, right = feet.x + catSize.width * 0.36 + w < screenArea.maxX
-        let r = CGRect(x: catSize.width * (right ? 0.8 : 0.2) - (right ? 0 : w), y: catSize.height * 0.04, width: w, height: h)
+        guard let art = Calls.phone.first else { return }
+        let w = catSize.width * 0.4, h = w * CGFloat(art.height) / CGFloat(art.width), right = feet.x + catSize.width * 0.5 < screenArea.maxX
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let sharp = panel.backingScaleFactor
-        if phone.bounds.size != r.size || phone.contentsScale != sharp {
-            phone.contentsScale = sharp
-            phone.contents = Calls.phone.layerContents(forContentsScale: sharp * max(1, h / 104))
-        }
-        phone.bounds.size = r.size
-        phone.position = CGPoint(x: r.midX, y: r.midY)
-        phone.shadowRadius = 2 * scale
+        phone.bounds.size = CGSize(width: w, height: h)
+        phone.position = CGPoint(x: catSize.width * (right ? 0.8 : 0.2), y: h / 2 - 3)
+        phone.shadowRadius = 1.5 * scale
         phone.shadowOffset = CGSize(width: 0, height: -1.5 * scale)
         CATransaction.commit()
+        if isCalm { phone.removeAnimation(forKey: "talk") }
+        else if phone.animation(forKey: "talk") == nil {
+            let talk = CAKeyframeAnimation(keyPath: "contents")
+            talk.values = [0, 1, 2, 1, 3, 2, 3].map { Calls.phone[$0] }
+            talk.calculationMode = .discrete
+            talk.duration = 1.4
+            talk.repeatCount = .infinity
+            talk.isRemovedOnCompletion = false
+            phone.add(talk, forKey: "talk")
+        }
     }
 }
