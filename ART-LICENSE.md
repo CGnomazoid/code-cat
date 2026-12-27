@@ -7,7 +7,7 @@ Astra, the default cat, is based on a real kitten. Her artwork is not covered by
 - `Resources/turns.png`
 - `Resources/AppIcon.icns`
 - `claude-code-plugin/.claude-plugin/icon.png`
-- the images in `docs/` and `dmg/`
+- the images in `docs/`, `dmg/` and `widget/`
 
 It is shared under [Creative Commons Attribution-NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/). You can share and adapt it with credit, but not for commercial purposes.
 
