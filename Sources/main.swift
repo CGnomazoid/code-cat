@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
-        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk")
+        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome")
         do {
             let saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil
             let custom = saved.flatMap(PetShelf.saved)
@@ -15,11 +15,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let i = checking, i + 1 < args.count {
             Task {
                 if args[i] == "--check-talk" { return await pet!.checkTalking(into: args[i + 1], Array(args.dropFirst(i + 2))) }
+                if args[i] == "--check-welcome" { return await pet!.checkWelcome(into: args[i + 1]) }
                 await pet?.selfCheck(into: args[i + 1], audio: i + 2 < args.count ? args[i + 2] : nil)
             }
         } else {
             pet?.updateShortcut()
             pet?.updateMenuBar()
+            pet?.welcomeOnce()
         }
     }
 

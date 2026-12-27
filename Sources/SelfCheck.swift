@@ -166,6 +166,8 @@ extension Pet {
             let ready = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
             func press(_ s: Selector) { _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: s) }
             bar.setText(""); shot("8-tab-hint")
+            store.set("apple", forKey: "brain"); brainChanged(); shot("8-tab-hint-long")
+            store.set(first.rawValue, forKey: "brain"); brainChanged()
             bar.setText("What should I name my boat? Something with a pun")
             var seen = [brain]
             for _ in ready.dropFirst() { press(#selector(NSResponder.insertTab(_:))); seen.append(brain); shot("9-tab-\(brain)") }
@@ -203,6 +205,69 @@ extension Pet {
         expect("reasoning is hidden", Chat.withoutThinking("<think>hm</think>\n\nHi") == "Hi" && Chat.withoutThinking("<think>hm") == "" && Chat.withoutThinking("<th") == "" && Chat.withoutThinking("a < b") == "a < b")
         expect("plain http only at home", ["http://localhost:1/v1", "http://192.168.1.5/v1", "http://mini.local/v1", "https://api.example.com/v1"].allSatisfy { (try? Server.url($0, "x")) != nil }
             && ["http://api.example.com/v1", "http://192.168.evil.com/v1", "http://10.0.0.1.evil.com", "ftp://localhost", "", "localhost:1234"].allSatisfy { (try? Server.url($0, "x")) == nil })
+        exit(0)
+    }
+
+    /// `--check-welcome DIR`: draws every page of the guide, and has a made-up version 3 pet arrive while it waits.
+    func checkWelcome(into dir: String) async {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: place) }
+        func hatch(_ id: String, _ name: String) throws {
+            // Astra's frames in ChatGPT's version 3 layout.
+            let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            func put(_ i: CGImage, _ row: Int, _ col: Int) { c.draw(i, in: CGRect(x: col * 192, y: 3536 - (row + 1) * 208, width: 192, height: 208)) }
+            for a in Anim.allCases { for f in 0..<4 { put(sprites.frame(a, f), a.rawValue, f) } }
+            put(sprites.frame(.idle, 0), 0, 6)
+            for d in 0..<16 { put(sprites.gaze(d), 9 + d / 8, d % 8) }
+            for r in 11..<17 { for f in 0..<4 { put(sprites.frame(.runRight, f), r, f) } }
+            let folder = place.appending(path: id, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: folder.appending(path: "sheet.png"))
+            try Data("{\"id\":\"\(id)\",\"displayName\":\"\(name)\",\"spriteVersionNumber\":3,\"spritesheetPath\":\"sheet.png\"}".utf8).write(to: folder.appending(path: "pet.json"))
+        }
+        func shot(_ name: String) async {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let v = welcome.content, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return print("FAIL no picture of", name) }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "w-\(name).png"))
+        }
+        do {
+            let empty = WelcomeModel(page: .start, place: place, hasApp: true)
+            welcome.show(empty, current: sprites.name) { _ in }
+            await shot("1-start")
+            empty.page = .have; await shot("2-have-none")
+            empty.page = .make; empty.name = "Mochi"; empty.details = "White tail tip"
+            empty.makerOn = false; await shot("3-make")
+            empty.page = .website; await shot("4-website")
+            let bad = URL(filePath: dir).appending(path: "w-1-start.png")
+            empty.add(bad); expect("a wrong picture is explained: \(empty.problem ?? "-")", empty.page == .website && empty.problem != nil)
+            empty.page = .make
+            try hatch("mochi", "Mochi")
+            empty.look()
+            expect("a new pet shows up by itself", empty.page == .ready && empty.fresh?.name == "Mochi")
+            await shot("5-ready")
+            let m = try PetShelf.open(empty.fresh!)
+            expect("version 3 opens: 4 frames each, looks around", Anim.allCases.allSatisfy { m.count($0) == 4 } && m.hasGaze && m.turn(to: 12).count == 1)
+            try hatch("biscuit", "Biscuit")
+            let two = WelcomeModel(page: .have, place: place, hasApp: false)
+            welcome.show(two, current: sprites.name) { _ in }
+            await shot("6-have-two")
+            expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
+            two.page = .make; await shot("7-make-no-app")
+            // Live with it for a minute: every animation and direction has to draw.
+            sprites = m
+            testClock = now; secondsAway = { 0 }; calm = { false }; sit()
+            for i in 0..<1800 { testClock! += 1.0 / 30; let a = Double(i) / 90; tick(mouse: CGPoint(x: feet.x + 400 * cos(a), y: feet.y + 400 * sin(a))) }
+            for a in Anim.allCases { play(a); for _ in 0..<60 { testClock! += 1.0 / 30; tick(mouse: .zero) } }
+            testClock = nil
+            expect("lives happily as the pet", anim == nil || !loops)
+        } catch { print("FAIL", error.localizedDescription) }
+        let odd = PetMaker.prompt(name: "Mo\nchi & \"Co\"", details: "50% fluff + 1 tooth? #1", style: "Pixel art")
+        let back = URLComponents(url: PetMaker.link(odd), resolvingAgainstBaseURL: false)?.queryItems?.first
+        expect("the link carries the whole prompt", back?.name == "prompt" && back?.value == odd && odd.contains("Mo chi"))
+        expect("menu offers the guide", menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Make or Find Your Pet…" })
         exit(0)
     }
 

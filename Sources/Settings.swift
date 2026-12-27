@@ -10,6 +10,7 @@ struct SettingsActions {
     var toggled: () -> Void
     var usePet: (PetShelf.Entry?) -> Void
     var addPet: () -> Void
+    var makePet: () -> Void
     var allowAccess: () -> Void
 }
 
@@ -167,8 +168,9 @@ private struct PetSettings: View {
             if !added.isEmpty { Section("Your pets") { ForEach(added, id: \.sheet) { row($0.name, $0) } } }
             if !chatGPT.isEmpty { Section("From ChatGPT") { ForEach(chatGPT, id: \.sheet) { row($0.name, $0) } } }
             Section {
-                Button("Add a Pet…") { actions.addPet(); refresh() }
-            } footer: { Text("Made a pet in ChatGPT? Add its sprite sheet or its zip. Pets saved by the ChatGPT app show up here by themselves.") }
+                Button("Make or Find Your Pet…") { actions.makePet() }
+                Button("Add a Pet File…") { actions.addPet(); refresh() }
+            } footer: { Text("Pets made in the ChatGPT app show up here by themselves.") }
         }
         .formStyle(.grouped)
         .onAppear(perform: refresh)

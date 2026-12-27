@@ -55,6 +55,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var shortcut: Shortcut?
     let bubble = Bubble()
     let settings = SettingsWindow()
+    let welcome = WelcomeWindow()
     lazy var menuBar = MenuBar { [weak self] in self?.fill($0, fromMenuBar: true) }
     var chat: Chat?
     var brain = Brain.claude
@@ -130,9 +131,9 @@ final class Pet: NSObject, NSWindowDelegate {
         panel.contentView = root
         cat.wantsLayer = true
         sprite.minificationFilter = .trilinear
-        cat.layer?.addSublayer(sprite)
         sprite.shadowColor = .black // follows the outline of whichever pet is drawn
         sprite.shadowOpacity = 0.35
+        cat.layer?.addSublayer(sprite)
         cat.setAccessibilityLabel(sprites.name)
         store.register(defaults: ["purr": true, "notice": true, "summon": true, "menuBar": true])
         root.addSubview(cat)
@@ -395,7 +396,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func play(_ a: Anim, loop: Bool = false, times: Int = 1) {
         dozing = false; repeats = times; blinkEnds = nil
         anim = a; loops = loop; frame = 0; gaze = nil; glance = nil; pose = nil; strokes = Petting(); eyesShut = false; turnStep = 0; turningBack = nil
-        nextFrame = now + a.frameTime
+        nextFrame = now + sprites.pace(a)
         show(sprites.frame(a, 0))
     }
 
@@ -403,9 +404,9 @@ final class Pet: NSObject, NSWindowDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         sprite.contents = image
-        // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
         sprite.shadowRadius = 3 * scale
         sprite.shadowOffset = CGSize(width: 0, height: -2 * scale)
+        // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
         let s = catSize
         sprite.frame = petting ? CGRect(x: s.width * 17 / 192, y: s.height * 0.011, width: s.width * 0.97, height: s.height * 0.97)
                                : CGRect(origin: .zero, size: s)
@@ -473,7 +474,7 @@ final class Pet: NSObject, NSWindowDelegate {
             guard t >= nextFrame else { return }
             frame += 1
             if let end = blinkEnds, frame >= end { return sit() }
-            nextFrame = t + (blinkEnds == nil ? a.frameTime : 0.07)
+            nextFrame = t + (blinkEnds == nil ? sprites.pace(a) : 0.07)
             if frame < sprites.count(a) * repeats || loops { show(sprites.frame(a, frame)) } else { sit() }
             return
         }
@@ -628,6 +629,7 @@ final class Pet: NSObject, NSWindowDelegate {
             }
         }
         pets.addItem(.separator())
+        add("Make or Find Your Pet…", #selector(openWelcome), to: pets)
         add("Add Pet…", #selector(addPet), to: pets)
         add("Show Pets in Finder", #selector(showPets), to: pets)
         m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets
@@ -650,6 +652,15 @@ final class Pet: NSObject, NSWindowDelegate {
         brainChanged()
     }
     func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
+    @objc func openWelcome() {
+        store.set(true, forKey: "welcomed")
+        welcome.show(current: sprites.name) { [weak self] in self?.usePet($0) }
+    }
+    /// The first time, unless they've already brought their own pet.
+    func welcomeOnce() {
+        guard !store.bool(forKey: "welcomed"), store.string(forKey: "pet") == nil else { return }
+        openWelcome()
+    }
     @objc func openSettings() { showSettings() }
 
     func showSettings(tab: Int = 0) {
@@ -659,6 +670,7 @@ final class Pet: NSObject, NSWindowDelegate {
             toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0 },
             usePet: { [weak self] in self?.usePet($0) },
             addPet: { [weak self] in self?.addPet() },
+            makePet: { [weak self] in self?.openWelcome() },
             allowAccess: { [weak self] in self?.askForAccess() }), tab: tab)
     }
 

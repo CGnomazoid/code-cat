@@ -2,6 +2,8 @@ import AppKit
 
 /// Rows of a pet sheet, top to bottom. The sheet is 8 columns of 192x208 cells.
 /// Rows 9 and 10, when present, are sixteen gaze directions clockwise from straight up.
+/// ChatGPT's version 3 sheets have 17 rows: four frames per animation, a neutral gaze pose in row 0
+/// column 6, and six more running directions at the end, which aren't used here.
 enum Anim: Int, CaseIterable {
     case idle, runRight, runLeft, wave, jump, sad, waiting, paw, curious
     var frameTime: Double { [0.11, 0.08, 0.08, 0.15, 0.10, 0.15, 0.16, 0.16, 0.17][rawValue] }
@@ -18,7 +20,12 @@ final class Sprites {
     private var petting: [[CGImage]] = []
     private var turns: [[CGImage?]] = []
 
-    var hasGaze: Bool { frames.count == 11 }
+    private var neutral: CGImage?   // facing you, drawn to match the gaze poses
+
+    var hasGaze: Bool { frames.count >= 11 }
+    private var isVersion3: Bool { frames.count == 17 }
+    /// Seconds per frame. Version 3 has half the frames, so each stays up longer.
+    func pace(_ a: Anim) -> Double { a.frameTime * (isVersion3 ? 1.6 : 1) }
     var hasPettingArt: Bool { !petting.isEmpty }
 
     static func astra() throws -> Sprites {
@@ -37,10 +44,14 @@ final class Sprites {
 
     init(sheet: URL, name: String) throws {
         self.name = name
-        let (cells, filled) = try Self.cut(sheet, rows: [11, 9])
+        let (cells, filled) = try Self.cut(sheet, rows: [17, 11, 9])
         frames = cells
         // Rows can be shorter than eight frames; the rest of the row is empty.
         counts = filled.map { ($0.lastIndex(of: true) ?? -1) + 1 }
+        if isVersion3 {
+            counts = filled.map { ($0.prefix(4).lastIndex(of: true) ?? -1) + 1 }
+            if filled[0][6] { neutral = cells[0][6] }
+        }
         guard counts[0] > 0 else { throw PetProblem(errorDescription: "The first row, sitting idle, is empty") }
     }
 
@@ -50,8 +61,8 @@ final class Sprites {
               let raw = CGImageSourceCreateImageAtIndex(src, 0, nil) else { throw PetProblem(errorDescription: "That file isn't an image") }
         let shape = Double(raw.height) / Double(raw.width)
         guard raw.width >= 768, raw.width <= 8192,
-              let rows = options.first(where: { abs(shape / (Double($0) * 208 / 1536) - 1) < 0.005 }) else {
-            throw PetProblem(errorDescription: "A pet sheet is 1536 × 2288 pixels (or 1536 × 1872). This image is \(raw.width) × \(raw.height).")
+              let rows = options.first(where: { abs(shape / (Double($0) * 208 / 1536) - 1) < 0.01 }) else {
+            throw PetProblem(errorDescription: "This picture is the wrong shape. A pet sheet is 1536 × 2288 pixels, and this is \(raw.width) × \(raw.height).")
         }
         let w = 1536, h = rows * 208
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -89,7 +100,7 @@ final class Sprites {
     /// Frames between facing you and looking in a direction, in that order. Empty where there's no art yet.
     /// turns.png rows: a third then two thirds of the way for directions 0-7, then the same for 8-15.
     func turn(to direction: Int) -> [CGImage] {
-        guard !turns.isEmpty else { return [] }
+        guard !turns.isEmpty else { return neutral.map { [$0] } ?? [] }
         let r = direction / 8 * 2
         return [turns[r][direction % 8], turns[r + 1][direction % 8]].compactMap { $0 }
     }

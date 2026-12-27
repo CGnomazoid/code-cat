@@ -74,10 +74,12 @@ You can change any of these later in **System Settings › Privacy & Security**.
 
 ### Bring your own pet
 
-Right-click her and open **Pet**.
+The first time you open Code Cat, a guide helps you do this. To see it again, right-click her and choose **Pet › Make or Find Your Pet…**
 
-- If ChatGPT saved a pet on your Mac, it's already there under **From ChatGPT**.
-- If not, click **Add Pet…** and pick the sprite sheet or zip.
+- **Don't have one yet?** Pick **Make my pet**. It writes the prompt for you and opens ChatGPT with it filled in. You add a photo and press Return. When ChatGPT saves your pet on this Mac, the guide finds it.
+- **Already made one in ChatGPT?** Pick **I already have a ChatGPT pet**. If it's on this Mac, it's already in the list. If not, drop in its sprite sheet or zip.
+
+This works best with the ChatGPT app for Mac. There's also a prompt for the ChatGPT website, but it may take a few tries.
 
 Your pet will purr and close its eyes when you pet it, but the hand only shows up for Astra. Pick **Astra** if you want her back.
 
@@ -143,7 +145,7 @@ PNG or WebP, transparent background, 8 columns of 192 × 208 pixel cells:
 | 8, 9 | Two fidgets |
 | 10, 11 | Looking in 16 directions, clockwise from straight up (optional) |
 
-That's 1536 × 2288 pixels, or 1536 × 1872 without the last two rows. Other sizes work if the proportions match and it's 768 to 8192 pixels wide. Rows can have fewer than eight frames. If a row is empty she just sits, but the first row can't be empty.
+That's 1536 × 2288 pixels, or 1536 × 1872 without the last two rows. ChatGPT's newer 17-row sheets (1536 × 3536) work too. Other sizes work if the proportions match and it's 768 to 8192 pixels wide. Rows can have fewer than eight frames. If a row is empty she just sits, but the first row can't be empty.
 
 In a zip, the sheet goes at the top level or one folder down. Call it `spritesheet.webp` or `spritesheet.png`, or point to it with `spritesheetPath` in a `pet.json`.
 
