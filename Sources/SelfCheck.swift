@@ -278,8 +278,30 @@ extension Pet {
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "w-\(name).png"))
         }
         do {
+            // Who to talk to: every palette in light and dark, with some of them missing.
+            let first = store.string(forKey: "brain")
+            let asks = WelcomeModel(brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
+            showWelcome(asks)
+            expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size)
+            for dark in [false, true] {
+                welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                for b in Brain.allCases {
+                    asks.pick = b
+                    await shot("0-talk-\(b.rawValue)-\(dark ? "dark" : "light")")
+                    let p = Palette(b, dark: dark)
+                    let least = min(Palette.contrast(0xFFFFFF, p.fill), Palette.contrast(0xFFFFFF, p.deep), Palette.contrast(p.tint, p.page))
+                    expect("\(b.name) reads well in \(dark ? "dark" : "light") (\(String(format: "%.1f", least)))", least >= 4.5)
+                }
+            }
+            asks.pick = .siri; asks.chosen(keep: false)
+            expect("skipping keeps the one in use", asks.page == .start && asks.pick == .claude && store.string(forKey: "brain") == first)
+            welcome.talkTo(.chatGPT)
+            expect("a choice is saved and used", store.string(forKey: "brain") == "chatGPT" && brain == .chatGPT)
+            store.set(first, forKey: "brain"); brainChanged()
+
             let empty = WelcomeModel(page: .start, place: place, hasApp: true)
             welcome.show(empty, current: sprites) { _ in }
+            welcome.content?.window?.appearance = NSAppearance(named: .aqua)
             await shot("1-start")
             empty.page = .have; await shot("2-have-none")
             empty.page = .make; empty.name = "Mochi"; empty.details = "White tail tip"
@@ -295,8 +317,9 @@ extension Pet {
             let m = try PetShelf.open(empty.fresh!)
             expect("version 3 opens: 4 frames each, looks around", Anim.allCases.allSatisfy { m.count($0) == 4 } && m.hasGaze && m.turn(to: 12).count == 1)
             try hatch("biscuit", "Biscuit")
-            let two = WelcomeModel(page: .have, place: place, hasApp: false)
+            let two = WelcomeModel(page: .have, brain: .chatGPT, place: place, hasApp: false)
             welcome.show(two, current: sprites) { _ in }
+            welcome.content?.window?.appearance = NSAppearance(named: .darkAqua)
             await shot("6-have-two")
             expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
             two.page = .make; await shot("7-make-no-app")

@@ -739,12 +739,17 @@ final class Pet: NSObject, NSWindowDelegate {
     func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
     @objc func openWelcome() {
         store.set(true, forKey: "welcomed")
-        welcome.show(current: sprites) { [weak self] in self?.usePet($0) }
+        showWelcome(welcome.isOpen ? nil : WelcomeModel(brain: brain, isReady: { [store] in $0.isReady(store) }))
     }
     @objc func openPhone() {
-        let m = WelcomeModel()
+        let m = WelcomeModel(brain: brain)
         guard m.offerPhone(sprites) else { return }
-        welcome.show(m, current: sprites) { [weak self] in self?.usePet($0) }
+        showWelcome(m)
+    }
+    func showWelcome(_ m: WelcomeModel?) {
+        welcome.show(m, current: sprites,
+                     talkTo: { [weak self] in self?.store.set($0.rawValue, forKey: "brain"); self?.brainChanged() },
+                     setUpServer: { [weak self] in self?.showSettings(tab: 1) }) { [weak self] in self?.usePet($0) }
     }
     /// The first time, unless they've already brought their own pet.
     func welcomeOnce() {

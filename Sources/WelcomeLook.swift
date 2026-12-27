@@ -1,0 +1,193 @@
+import SwiftUI
+
+/// The welcome guide's colors, one set for each one your pet can talk to.
+struct Palette: Equatable {
+    let fill: UInt32     // buttons, step numbers and icons, with white on top
+    let deep: UInt32     // the lower edge of those
+    let tint: UInt32     // small text and outlines, straight on the page
+    let glow: UInt32     // the light behind your pet
+    let second: UInt32   // a neighboring color, so the light isn't flat
+    let page: UInt32     // the page itself
+
+    init(_ b: Brain, dark: Bool) {
+        page = dark ? 0x1D1C1F : 0xFBFAF9
+        switch b {
+        case .claude: (fill, deep, tint, glow, second) = (0xBF5027, 0xA94320, dark ? 0xF5A079 : 0xAD4822, 0xF08A54, 0xF7C04A)
+        case .chatGPT: (fill, deep, tint, glow, second) = (0x2168E0, 0x1652BE, dark ? 0x86B7FF : 0x1C5BC9, 0x4B92FF, 0x5FD4F5)
+        case .siri: (fill, deep, tint, glow, second) = (0x7A48DC, 0x6033BC, dark ? 0xC3A5FF : 0x6A3BC9, 0x9A6BFF, 0x55C8F2)
+        case .apple: (fill, deep, tint, glow, second) = (0xCE3467, 0xAE2355, dark ? 0xFF9BBB : 0xB92A59, 0xFF6F9C, 0xFFAE5C)
+        case .ollama: (fill, deep, tint, glow, second) = (0x56606F, 0x414A58, dark ? 0xC5CFDD : 0x48525F, 0x93A3B8, 0xC9D3DF)
+        case .server: (fill, deep, tint, glow, second) = (0x0E7C76, 0x08625D, dark ? 0x6ED8CF : 0x0B6A65, 0x35BDB2, 0x9BDD7C)
+        }
+    }
+
+    static func color(_ hex: UInt32) -> Color {
+        Color(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+    var accent: Color { Self.color(tint) }
+    var gradient: LinearGradient { LinearGradient(colors: [Self.color(fill), Self.color(deep)], startPoint: .top, endPoint: .bottom) }
+
+    /// How well two colors stand apart, from 1 to 21. Text needs 4.5.
+    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        func light(_ h: UInt32) -> Double {
+            let c = [h >> 16 & 255, h >> 8 & 255, h & 255].map { v -> Double in
+                let x = Double(v) / 255
+                return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        }
+        let (x, y) = (light(a), light(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+}
+
+extension EnvironmentValues { @Entry var palette = Palette(.claude, dark: false) }
+
+extension Brain {
+    var icon: String {
+        switch self {
+        case .claude: "text.bubble.fill"
+        case .chatGPT: "bubble.left.and.bubble.right.fill"
+        case .siri: "waveform"
+        case .apple: "sparkles"
+        case .ollama: "laptopcomputer"
+        case .server: "server.rack"
+        }
+    }
+    /// A few words for its card.
+    var short: String {
+        switch self {
+        case .claude, .chatGPT, .siri: "Opens its app"
+        case .apple: "Built into your Mac"
+        case .ollama: "Runs on your Mac"
+        case .server: "Your own service"
+        }
+    }
+    var notReady: String { app != nil || self == .ollama ? "Not installed" : self == .apple ? "Not turned on" : "Not set up" }
+    /// Where to get it.
+    var download: URL? {
+        switch self {
+        case .claude: URL(string: "https://claude.ai/download")
+        case .chatGPT: PetMaker.download
+        case .ollama: URL(string: "https://ollama.com/download")
+        default: nil
+        }
+    }
+}
+
+/// Soft light from the top of the page.
+struct Backdrop: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        ZStack {
+            Palette.color(palette.page)
+            RadialGradient(colors: [Palette.color(palette.glow).opacity(dark ? 0.34 : 0.30), Palette.color(palette.glow).opacity(0)],
+                           center: UnitPoint(x: 0.42, y: -0.05), startRadius: 0, endRadius: 470)
+            RadialGradient(colors: [Palette.color(palette.second).opacity(dark ? 0.16 : 0.26), Palette.color(palette.second).opacity(0)],
+                           center: UnitPoint(x: 1, y: 0), startRadius: 0, endRadius: 360)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Your pet on a softly lit disc.
+struct Stage: View {
+    let sprites: Sprites
+    let height: CGFloat
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        PetPreview(sprites: sprites, height: height)
+            .background(alignment: .bottom) {
+                ZStack(alignment: .bottom) {
+                    Circle().fill(LinearGradient(colors: [Palette.color(palette.second).opacity(0.5), Palette.color(palette.glow).opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                        .overlay { Circle().strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.6), lineWidth: 1.5) }
+                        .frame(width: height * 1.08, height: height * 1.08)
+                    Ellipse().fill(.black.opacity(0.22)).frame(width: height * 0.5, height: height * 0.07).blur(radius: height * 0.025)
+                        .offset(y: -height * 0.03)
+                }
+                .offset(y: height * 0.06)
+            }
+            .padding(.bottom, height * 0.06)
+    }
+}
+
+/// White icon on a rounded tile.
+struct IconTile: View {
+    let icon: String
+    let palette: Palette
+    var size: CGFloat = 36
+
+    var body: some View {
+        Image(systemName: icon).font(.system(size: size * 0.44, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(palette.gradient, in: .rect(cornerRadius: size * 0.3, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The guide's buttons: one filled for the main thing to do, the rest quiet.
+struct GuideButton: ButtonStyle {
+    var main = false
+    @Environment(\.palette) private var palette
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.font(.body.weight(main ? .semibold : .medium)).lineLimit(1)
+            .padding(.horizontal, main ? 18 : 14).padding(.vertical, 7)
+            .foregroundStyle(main ? .white : palette.accent)
+            .background {
+                if main { Capsule().fill(palette.gradient).shadow(color: Palette.color(palette.deep).opacity(0.3), radius: 5, y: 2) }
+                else { Capsule().fill(palette.accent.opacity(0.13)) }
+            }
+            .contentShape(.capsule)
+            .brightness(c.isPressed ? -0.08 : 0)
+            .opacity(enabled ? 1 : 0.45)
+    }
+}
+
+/// Rows and cards you can click. They light up a little under the pointer.
+struct CardButton: ButtonStyle {
+    var chosen = false
+    @Environment(\.palette) private var palette
+    @State private var over = false
+
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label
+            .background { Panel(lit: over || c.isPressed, chosen: chosen) }
+            .contentShape(.rect(cornerRadius: 14))
+            .onHover { over = $0 }
+    }
+}
+
+struct Panel: View {
+    var lit = false
+    var chosen = false
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark, shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        shape.fill(.white.opacity(dark ? (lit ? 0.12 : 0.07) : (lit ? 1 : 0.72)))
+            .overlay { if chosen { shape.fill(palette.accent.opacity(0.10)) } }
+            .overlay { shape.strokeBorder(chosen ? palette.accent : dark ? .white.opacity(0.10) : .black.opacity(0.08), lineWidth: chosen ? 2 : 1) }
+            .shadow(color: .black.opacity(dark ? 0 : lit ? 0.10 : 0.05), radius: lit ? 8 : 4, y: 2)
+    }
+}
+
+/// A text box that outlines itself in the guide's color while you type.
+struct GuideField: TextFieldStyle {
+    @Environment(\.palette) private var palette
+    @FocusState private var typing: Bool
+
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration.textFieldStyle(.plain).focused($typing)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.75), in: .rect(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(typing ? palette.accent : .primary.opacity(0.14), lineWidth: typing ? 2 : 1) }
+    }
+}
