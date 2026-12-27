@@ -52,7 +52,7 @@ def yarn(cx, r):
     global bg
     lay = Image.new("RGBA", (Wd, Ht), (0, 0, 0, 0)); y = ImageDraw.Draw(lay)
     cy = floor / S - r
-    y.line([((cx - 190) * S, (cy + r - 2) * S), ((cx - 80) * S, (cy + r - 6) * S), ((cx - 20) * S, (cy + 4) * S)], fill=(214, 84, 72, 255), width=3 * S, joint="curve")
+    y.line([((cx + 150) * S, (cy + r - 2) * S), ((cx + 70) * S, (cy + r - 6) * S), ((cx + 20) * S, (cy + 4) * S)], fill=(214, 84, 72, 255), width=3 * S, joint="curve")
     y.ellipse([(cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S], fill=(238, 104, 92, 255))
     for k in range(6):
         a0 = k * 30
@@ -62,18 +62,18 @@ def yarn(cx, r):
     bg = Image.alpha_composite(bg, lay)
 
 # Left: Aster chasing yarn. Right: waving, then napping.
-place(cell(sheet, 1, 3), 285, 150)
-yarn(420, 26)
-place(cell(sheet, 3, 2), 1245, 168)
-place(cell(mom, 2, 7), 1420, 92)
+yarn(110, 26)
+place(cell(sheet, 2, 3), 255, 150)
+place(cell(sheet, 3, 2), 1330, 168)
+place(cell(mom, 2, 7), 1495, 92)
 # Little z's over the napping one.
 f_z = ImageFont.truetype("/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf", 24 * S)
 zd = ImageDraw.Draw(bg)
-for i, (dx, dy, sz) in enumerate([(1450, 248, 20), (1474, 222, 26), (1502, 192, 32)]):
+for i, (dx, dy, sz) in enumerate([(1522, 248, 20), (1546, 222, 26), (1572, 192, 32)]):
     zd.text((dx * S, dy * S), "z", font=ImageFont.truetype("/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf", sz * S), fill=(122, 100, 82, 150 + i * 30))
 # A fish treat by the waving one.
 fl = Image.new("RGBA", (Wd, Ht), (0, 0, 0, 0)); fd = ImageDraw.Draw(fl)
-fx, fy = 1150, floor / S - 12
+fx, fy = -500, floor / S - 12
 fd.ellipse([(fx - 22) * S, (fy - 11) * S, (fx + 14) * S, (fy + 11) * S], fill=(232, 170, 98, 255))
 fd.polygon([((fx + 10) * S, fy * S), ((fx + 28) * S, (fy - 12) * S), ((fx + 28) * S, (fy + 12) * S)], fill=(232, 170, 98, 255))
 fd.ellipse([(fx - 15) * S, (fy - 4) * S, (fx - 10) * S, (fy + 1) * S], fill=(90, 60, 40, 255))
@@ -85,22 +85,15 @@ f_big = ImageFont.truetype("/usr/share/fonts/opentype/inter/InterDisplay-Black.o
 f_tag = ImageFont.truetype("/usr/share/fonts/opentype/inter/Inter-SemiBold.otf", 30 * S)
 d = ImageDraw.Draw(bg)
 title, tag = "Code Cat", "A pet that lives on your Mac"
-tw = d.textlength(title, font=f_big); ic = scaled(icon, 118 * S)
+tw = d.textlength(title, font=f_big); ic = scaled(icon, 112 * S)
 gap = 26 * S; total = ic.width + gap + tw
-x0 = (Wd - total) / 2; ty = 128 * S
+x0 = (Wd - total) / 2; ty = 84 * S
 ish = Image.new("RGBA", (Wd, Ht), (0, 0, 0, 0)); ImageDraw.Draw(ish).rounded_rectangle([x0 + 8 * S, ty + 14 * S, x0 + ic.width - 8 * S, ty + ic.height + 6 * S], 26 * S, fill=(120, 70, 40, 70))
 bg = Image.alpha_composite(bg, ish.filter(ImageFilter.GaussianBlur(10 * S)))
 bg.alpha_composite(ic, (round(x0), round(ty)))
 d = ImageDraw.Draw(bg)
 d.text((x0 + ic.width + gap, ty + ic.height / 2), title, font=f_big, fill=(58, 42, 31), anchor="lm")
-d.text((Wd / 2, ty + ic.height + 34 * S), tag, font=f_tag, fill=(122, 100, 82), anchor="mt")
-# A small coral pill under it.
-f_pill = ImageFont.truetype("/usr/share/fonts/opentype/inter/Inter-Bold.otf", 18 * S) if False else ImageFont.truetype("/usr/share/fonts/opentype/inter/Inter-SemiBold.otf", 18 * S)
-pill = "Free for Mac  ·  Fueled by cat treats"
-pw = d.textlength(pill, font=f_pill) + 40 * S; py = ty + ic.height + 88 * S
-d.rounded_rectangle([Wd / 2 - pw / 2, py, Wd / 2 + pw / 2, py + 36 * S], 18 * S, fill=(217, 119, 75))
-d.text((Wd / 2, py + 18 * S), pill, font=f_pill, fill=(255, 255, 255), anchor="mm")
-
+d.text((Wd / 2, ty + ic.height + 22 * S), tag, font=f_tag, fill=(122, 100, 82), anchor="mt")
 bg = bg.convert("RGB")
 bg.save(f"{OUT}/bmc-cover@2x.png", optimize=True)
 bg.resize((1600, 400), Image.LANCZOS).save(f"{OUT}/bmc-cover.png", optimize=True)
