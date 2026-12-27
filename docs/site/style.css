@@ -358,7 +358,9 @@ footer p { margin: .3rem 0; }
 
 /* The assistant picker, like the cards in the app's welcome guide. */
 .brains-label { margin: 2rem 0 .6rem; font-weight: 600; }
-.brains { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; max-width: 46rem; margin: 0 auto; }
+.brains { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; max-width: 40rem; margin: 0 auto; }
+@media (max-width: 520px) { .brains { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.brains button { justify-content: flex-start; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brains button {
   font: inherit;
   font-size: .92rem;
