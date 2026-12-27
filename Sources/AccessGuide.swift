@@ -29,7 +29,7 @@ enum AccessGuide {
 
     /// The card by itself, for the checks.
     static func picture(for app: DesktopApp, cat: CGImage?, perApp: Bool) -> (png: Data?, words: String) {
-        let c = GuideCard(cat: cat, apps: [app.name], perApp: perApp)
+        let c = GuideCard(cat: cat, apps: [app], perApp: perApp)
         c.appearance = NSAppearance(named: .darkAqua)
         c.point(.right, column: 0, row: 60)
         c.layoutSubtreeIfNeeded()
@@ -81,7 +81,7 @@ private final class Guide {
     init(cat: CGImage?, access: Access, onGranted: @escaping () -> Void) {
         self.access = access
         self.onGranted = onGranted
-        card = GuideCard(cat: cat, apps: access.apps.map(\.name))
+        card = GuideCard(cat: cat, apps: access.apps)
         panel = GuidePanel(contentRect: NSRect(origin: .zero, size: card.frame.size),
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .floating
@@ -264,15 +264,21 @@ private final class GuideCard: NSView {
         }
     }
 
-    init(cat image: CGImage?, apps: [String], perApp asked: Bool? = nil) {
-        let name = Self.appName, names = apps.joined(separator: " and ")
+    init(cat image: CGImage?, apps: [DesktopApp], perApp asked: Bool? = nil) {
+        let name = Self.appName, names = apps.map(\.name).joined(separator: " and ")
         let perApp = asked ?? Access.perApp
+        // At step 3, + opens a Finder window to find the app in. The installed ones are here to drag in instead.
+        let chips: [DragChip] = perApp ? apps.compactMap { a in
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: a.bundleID).map { DragChip(app: $0, name: a.name) }
+        } : []
         let one, two, drag: String
         var three: String?, oops: String?
         if perApp {
             one = "Click **+** under the list and pick **\(name)**."
             two = "Click **Choose Apps**. That way it can only use \(names), not your whole Mac."
-            three = "Click **+**, add **\(names)**, and set \(apps.count > 1 ? "each" : "it") to **At Any Time**."
+            let each = apps.count > 1 ? "each" : "it"
+            three = chips.isEmpty ? "Click **+**, add **\(names)**, and set \(each) to **At Any Time**."
+                : "Click **+**, then drag **\(names)** from here into the window that opens and click **Open**. Set \(each) to **At Any Time**."
             oops = "See a red stop sign? That's for your whole Mac, and \(name) doesn't need it. Click **Cancel** and pick **Choose Apps** instead."
             drag = "Not in the **+** menu? Pick **Choose App…** and drag this icon into that window."
         } else {
@@ -302,7 +308,7 @@ private final class GuideCard: NSView {
         stop.setAccessibilityElement(false)
         stop.setContentHuggingPriority(.required, for: .horizontal)
         stop.setContentCompressionResistancePriority(.required, for: .horizontal)
-        content.setViews([heading, Self.row(numberOne, one), Self.row(Self.number(2), two)] + (three.map { [Self.row(Self.number(3), $0)] } ?? [])
+        content.setViews([heading, Self.row(numberOne, one), Self.row(Self.number(2), two)] + (three.map { [Self.row(Self.number(3), $0, chips)] } ?? [])
             + (oops.map { [Self.row(stop, $0)] } ?? []) + [DragTile(text: Self.text(drag, size: 12))], in: .top)
         content.setCustomSpacing(14, after: heading)
         for v in content.views.dropFirst() { v.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true }
@@ -363,7 +369,7 @@ private final class GuideCard: NSView {
         cat.frame = NSRect(x: catX, y: top, width: 72, height: 78)
         let y = min(max(row, 22), box.frame.maxY - 24) - 22
         arrow.frame = switch s {
-        case .under: NSRect(x: column - 26, y: top + 10, width: 52, height: 56)
+        case .under: NSRect(x: column - 26, y: top + 2, width: 52, height: 46) // its tip stops short of the + it points at
         case .right: NSRect(x: box.frame.minX - 40, y: y, width: 44, height: 44)
         case .left: NSRect(x: box.frame.maxX - 4, y: y, width: 44, height: 44)
         }
@@ -371,11 +377,11 @@ private final class GuideCard: NSView {
         side = s
         asideButton.isHidden = s != .under || done
         cat.image = rightward ? mirrored : picture
-        arrow.image = Self.symbol(s == .under ? "arrow.up" : s == .right ? "arrow.left" : "arrow.right", s == .under ? 42 : 32, .heavy)
+        arrow.image = Self.symbol(s == .under ? "arrow.up" : s == .right ? "arrow.left" : "arrow.right", s == .under ? 36 : 32, .heavy)
         arrow.layer?.removeAllAnimations()
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let along = s == .under ? "transform.translation.y" : "transform.translation.x"
-        let by: CGFloat = s == .right ? -8 : s == .left ? 8 : 6
+        let by: CGFloat = s == .right ? -8 : s == .left ? 8 : 4
         let nudge = CABasicAnimation(keyPath: along)
         nudge.fromValue = 0
         nudge.toValue = by
@@ -445,8 +451,11 @@ private final class GuideCard: NSView {
         return f
     }
 
-    private static func row(_ number: NSImageView, _ s: String) -> NSStackView {
-        let r = NSStackView(views: [number, text(s, size: 13)])
+    /// A numbered step, with app icons to drag at its right end.
+    private static func row(_ number: NSImageView, _ s: String, _ chips: [DragChip] = []) -> NSStackView {
+        let words = text(s, size: 13)
+        if !chips.isEmpty { words.preferredMaxLayoutWidth -= CGFloat(chips.count) * (DragChip.width + 8) }
+        let r = NSStackView(views: [number, words] as [NSView] + chips)
         r.alignment = .top
         r.spacing = 8
         return r
@@ -493,6 +502,67 @@ private final class DragTile: NSView, NSDraggingSource {
 
     override func mouseDragged(with e: NSEvent) {
         let item = NSDraggingItem(pasteboardWriter: Bundle.main.bundleURL as NSURL)
+        item.setDraggingFrame(icon.frame, contents: icon.image)
+        beginDraggingSession(with: [item], event: e, source: self)
+    }
+
+    func draggingSession(_ s: NSDraggingSession, sourceOperationMaskFor c: NSDraggingContext) -> NSDragOperation {
+        c == .outsideApplication ? [.copy, .link, .generic] : []
+    }
+}
+
+/// A small icon of an app on this Mac with its name under it, draggable as the app itself, the same as dragging it from Finder.
+@MainActor
+private final class DragChip: NSView, NSDraggingSource {
+    static let width: CGFloat = 60
+    private let icon = NSImageView()
+    private let app: URL
+
+    init(app: URL, name: String) {
+        self.app = app
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
+        layer?.cornerRadius = 10
+        icon.image = NSWorkspace.shared.icon(forFile: app.path(percentEncoded: false))
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        let label = NSTextField(labelWithString: name)
+        label.font = .systemFont(ofSize: 10, weight: .medium)
+        label.textColor = NSColor(white: 0.88, alpha: 1)
+        label.alignment = .center
+        label.lineBreakMode = .byTruncatingTail
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel("\(name) icon, to drag into System Settings")
+        toolTip = "Drag \(name) into the window that + opens"
+        for v in [icon, label] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            v.setAccessibilityElement(false)
+            addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: Self.width),
+            icon.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            icon.centerXAnchor.constraint(equalTo: centerXAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 36),
+            icon.heightAnchor.constraint(equalToConstant: 36),
+            label.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 2),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5),
+        ])
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ p: NSPoint) -> NSView? { super.hitTest(p) == nil ? nil : self }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func mouseDown(with e: NSEvent) {}
+
+    override func mouseDragged(with e: NSEvent) {
+        let item = NSDraggingItem(pasteboardWriter: app as NSURL)
         item.setDraggingFrame(icon.frame, contents: icon.image)
         beginDraggingSession(with: [item], event: e, source: self)
     }
