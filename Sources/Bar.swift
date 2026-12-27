@@ -47,7 +47,7 @@ extension NSImage {
     }
 }
 
-/// The pill under the cat: a small handle, a few buttons on hover, or a text box.
+/// The pill under the cat: nothing at rest, a few buttons on hover, or a text box.
 final class Bar: NSView, NSTextFieldDelegate {
     enum Mode { case handle, buttons, compose }
 
@@ -116,7 +116,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// Turns the handle coral when a Claude Code session is waiting.
+    /// A Claude Code session is waiting. Nothing is drawn for it any more; she shows it with her waiting pose.
     var alert = false { didSet { if alert != oldValue { apply(mode) } } }
 
     /// Replaces the text and leaves the cursor at the end, scrolled into view.
@@ -194,8 +194,8 @@ final class Bar: NSView, NSTextFieldDelegate {
         mode = m
         let s = size(m)
         layer?.cornerRadius = s.height / 2
-        layer?.backgroundColor = NSColor(white: m == .handle ? 0.42 : 0.19, alpha: m == .handle ? 0.75 : 0.96).cgColor
-        if m == .handle, alert { layer?.backgroundColor = coral.cgColor }
+        // At rest there's nothing under her. Hovering over her still brings up the buttons.
+        layer?.backgroundColor = m == .handle ? NSColor.clear.cgColor : NSColor(white: 0.19, alpha: 0.96).cgColor
         write.isHidden = m != .buttons
         voice.isHidden = m != .buttons || !hasVoice
         dictate.isHidden = m != .buttons

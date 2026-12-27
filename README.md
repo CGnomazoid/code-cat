@@ -239,7 +239,7 @@ ChatGPT's pets are read from `~/.codex/pets` and never changed. Pets you add get
 
 ## Coding agents
 
-She can keep an eye on your coding agents: she jumps when one finishes, droops when it fails, and the little bar under her turns coral when it needs an answer. Click her to go to that session if it's in the Claude app, or to bring its terminal or editor forward. Settings > Coding Agents has the same steps, with copy buttons. Each one only works in sessions you start after setting it up.
+She can keep an eye on your coding agents: she jumps when one finishes, droops when it fails, and does her waiting pose when it needs an answer. Click her to go to that session if it's in the Claude app, or to bring its terminal or editor forward. Settings > Coding Agents has the same steps, with copy buttons. Each one only works in sessions you start after setting it up.
 
 **[Claude Code](https://code.claude.com/docs)**, with a plugin:
 

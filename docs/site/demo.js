@@ -274,7 +274,7 @@
   function showPhone() {
     phone.hidden = false; let n = 0;
     clearInterval(phoneTimer); clearTimeout(phoneEnd);
-    phoneTimer = setInterval(() => (phone.style.backgroundPositionX = `${-(n++ % 4) * 100 / 3}%`), still ? 600 : 220);
+    phoneTimer = setInterval(() => (phone.style.backgroundPositionX = `${(n++ % 4) * 100 / 3}%`), still ? 600 : 220);
     phoneEnd = setTimeout(hidePhone, 6500);
   }
   function hidePhone() { clearInterval(phoneTimer); clearTimeout(phoneEnd); phone.hidden = true; }

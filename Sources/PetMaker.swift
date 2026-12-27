@@ -39,10 +39,62 @@ enum PetMaker {
         - Match the photo: same markings, colors, ears, eyes and body shape. If the two sides look different, don't mirror them.
         - No clothes or accessories unless they're in the photo.
         - Make the idle animation a slow blink, sitting and facing me, with both eyes fully closed in the third frame.
-        - When it's finished, save it to my pets folder on this Mac.
 
-        THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Save that block as thoughts.txt in the pet's folder, next to pet.json."))
+        THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Save that block as thoughts.txt, next to pet.json."))
+
+        \(handOff)
         """
+    }
+
+    /// The same ending for every maker: one file to download, which Code Cat's Import takes as it is.
+    /// Cloud chats can't reach this Mac, and left to themselves they tell people to unzip it into folders with Terminal.
+    private static let handOff = """
+        LAST: Put pet.json, the sprite sheet and thoughts.txt together in one .zip file and give it to me to download. Don't try to install it on my Mac, and don't tell me about folders, Terminal or restarting anything. End your answer with exactly this: "Download it, then click Import in Code Cat."
+        """
+
+    /// For the Claude app, which draws the pet itself with code. It comes out as a cartoon of the photo.
+    static func claudePrompt(name: String, details: String, style: String, gender: Gender = .unset) -> String {
+        """
+        Make a desktop pet for Code Cat, a Mac app, from the photo I attached. Draw it yourself with code, such as Python with Pillow or cairo, as a cute cartoon: soft colors, clean dark outlines and big friendly eyes.
+
+        \(about(name, details, style, gender))
+
+        THE IMAGE: one PNG named spritesheet.png, exactly 1536 x 2288 pixels, with a transparent background. It's a grid of 8 columns and 11 rows. Every cell is 192 x 208 pixels and holds one frame. Stand the pet on the same ground line in every cell, about 7 pixels above the cell's bottom, and keep all of it inside its cell with space around it. Leave unused cells empty.
+
+        ROWS, top to bottom, frames left to right:
+        1. Sitting, facing me, blinking slowly: 7 frames, both eyes fully closed in frame 3.
+        2. Running to the right, side view: 8 frames.
+        3. Running to the left: row 2 mirrored.
+        4. Sitting and waving one front paw: 4 frames.
+        5. Jumping: crouch, leap, land: 5 frames.
+        6. Sad: ears and head droop, then recover: 8 frames.
+        7. Waiting: sitting up, looking at me hopefully: 6 frames.
+        8. Batting at something with a paw: 6 frames.
+        9. Curious: leaning in and sniffing: 6 frames.
+        10. Sitting still while only the head looks around, clockwise: up, up and slightly right, up-right, right and slightly up, right, right and slightly down, down-right, down and slightly right.
+        11. The same, carrying on clockwise: down, down and slightly left, down-left, left and slightly down, left, left and slightly up, up-left, up and slightly left.
+
+        HOW:
+        - Match the photo: same colors, markings, ears and body shape. No clothes or accessories unless they're in the photo.
+        - Build the pet from a few shapes with settings for each pose (head tilt, where the eyes look, eyes open or closed, paw raised, legs swinging), so every frame is the same pet.
+        - No text, grid lines, shadows or scenery.
+        - Before you finish, draw the whole sheet on a light background, look at it, and fix anything that looks wrong or touches a cell's edge.
+
+        THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Save that block as thoughts.txt."))
+
+        ITS CARD: pet.json with exactly these keys: {"displayName": "\(name.isEmpty ? "the name you picked" : String(name.prefix(40)))", "spritesheetPath": "spritesheet.png", "thoughtsPath": "thoughts.txt", "gender": "\(gender.rawValue)"}
+
+        \(handOff)
+        """
+    }
+
+    /// Opens a new chat in the Claude app with the prompt filled in, or an empty one with the prompt on the clipboard if it's too long for a link.
+    static func claudeLink(_ prompt: String) -> URL {
+        guard prompt.count < DesktopApp.maxPrompt else {
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(prompt, forType: .string)
+            return URL(string: DesktopApp.claude.link!(nil))!
+        }
+        return URL(string: DesktopApp.claude.link!(prompt))!
     }
 
     /// For ChatGPT anywhere else, which has to be told the whole layout.
