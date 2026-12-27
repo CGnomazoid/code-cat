@@ -1,6 +1,6 @@
 # Extra pets
 
-Five more pets for Code Cat, each one file. Double-click a `.codepet` to add it, or right-click your pet and choose **Choose Pet > Add Pet…**.
+Five more pets that come with Code Cat. Pick one in the welcome guide's first page, or right-click your pet and open **Choose Pet**. `build.sh` unpacks these files into the app. Each is also a normal pet file you can share: double-click a `.codepet` to add it.
 
 | Pet | |
 |---|---|

@@ -952,7 +952,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let pets = NSMenu()
         let chosen = store.string(forKey: "pet")
         add(PetShelf.name(nil, in: store), #selector(choosePet(_:)), chosen == nil, to: pets)
-        for (heading, list) in [("", PetShelf.added()), ("From ChatGPT", PetShelf.fromChatGPT())] where !list.isEmpty {
+        for (heading, list) in [("", PetShelf.builtIn()), ("Your Pets", PetShelf.added()), ("From ChatGPT", PetShelf.fromChatGPT())] where !list.isEmpty {
             if !heading.isEmpty { pets.addItem(.sectionHeader(title: heading)) }
             for e in list {
                 add(PetShelf.name(e, in: store), #selector(choosePet(_:)), chosen == e.sheet.path, to: pets)
@@ -1086,7 +1086,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func rename(_ raw: String) {
         let path = store.string(forKey: "pet")
         PetShelf.setName(PetShelf.tidy(raw), path, in: store)
-        sprites.name = PetShelf.name(path.flatMap { p in (PetShelf.added() + PetShelf.fromChatGPT()).first { $0.sheet.path == p } }, in: store)
+        sprites.name = PetShelf.name(path.flatMap { p in PetShelf.all().first { $0.sheet.path == p } }, in: store)
         cat.setAccessibilityLabel(sprites.name)
     }
 
@@ -1151,7 +1151,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
     /// Saves the pet as a file to give to someone. Not Aster: everyone already has her.
     @objc func sharePet() {
-        guard let path = store.string(forKey: "pet"), let e = (PetShelf.added() + PetShelf.fromChatGPT()).first(where: { $0.sheet.path == path }) else { return }
+        guard let path = store.string(forKey: "pet"), let e = PetShelf.all().first(where: { $0.sheet.path == path }) else { return }
         let p = NSSavePanel()
         p.allowedContentTypes = [.codePet]
         p.nameFieldStringValue = PetShelf.fileName(sprites.name) + ".\(PetFile.ending)"
@@ -1177,6 +1177,8 @@ final class Pet: NSObject, NSWindowDelegate {
     func usePet(_ entry: PetShelf.Entry?) {
         do {
             let new = try entry.map(PetShelf.open) ?? Sprites.astra()
+            // A pet that comes with a she or he, unless they've already chosen for it.
+            if let e = entry, !Gender.isSet(e.sheet.path, in: store), let g = PetShelf.cardGender(e) { Gender.set(g, e.sheet.path, in: store) }
             new.name = PetShelf.name(entry, in: store)
             new.paint(Hand(store))
             sprites = new

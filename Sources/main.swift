@@ -9,7 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Reset.onLaunch(args) // after a reset from the Developer page, before any setting is read
         let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts") ?? args.firstIndex(of: "--check-demos") ?? args.firstIndex(of: "--check-updates") ?? args.firstIndex(of: "--check-files")
         do {
-            let saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil
+            var saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil
+            if let s = saved, PetShelf.current(s) != s { saved = PetShelf.current(s); UserDefaults.standard.set(saved, forKey: "pet") }
             let custom = saved.flatMap(PetShelf.saved)
             pet = Pet(sprites: try custom ?? Sprites.astra())
         } catch { fatalError(error.localizedDescription) }

@@ -10,6 +10,10 @@ rm -rf "$APP" && mkdir -p "$A/MacOS" "$A/Resources"
 SRC=$(mktemp -d); trap 'rm -rf "$SRC"' EXIT; cp Sources/*.swift "$SRC/"
 nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
 cp -R Resources/* "$A/Resources/"  # -R for the assistant-icons folder
+# The other pets that come with her, each unpacked into its own folder: pet.json, its sheet and its thoughts.
+mkdir -p "$A/Resources/Pets"
+for f in pets/*.codepet(N); do ditto -x -k "$f" "$A/Resources/Pets/"; done
+find "$A/Resources/Pets" -name "How to add this pet.txt" -delete
 cat > "$A/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -430,6 +430,7 @@ private struct PetSettings: View {
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
     @Environment(\.palette) private var palette
+    @State private var builtIn: [PetShelf.Entry] = []
     @State private var added: [PetShelf.Entry] = []
     @State private var chatGPT: [PetShelf.Entry] = []
 
@@ -440,7 +441,7 @@ private struct PetSettings: View {
                 LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
                 if hasHand { HandPicker(changed: actions.handChanged) }
             }
-            Section("Pets") { row(nil) }
+            Section("Pets") { row(nil); ForEach(builtIn, id: \.sheet) { row($0) } }
             if !added.isEmpty { Section("Your pets") { ForEach(added, id: \.sheet) { row($0) } } }
             if !chatGPT.isEmpty { Section("From ChatGPT") { ForEach(chatGPT, id: \.sheet) { row($0) } } }
             Section {
@@ -465,7 +466,7 @@ private struct PetSettings: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); builtIn = PetShelf.builtIn(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
 /// Claude Code, Codex, OpenCode, Pi and Hermes: one way to set each up, all telling the pet the same few things.
