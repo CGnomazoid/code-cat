@@ -296,6 +296,10 @@ I don't have a server and I don't collect anything.
 - Dictation only works in languages Apple supports.
 - Apple Intelligence can only look at screenshots on macOS 27 or later. With Ollama or your own server, you need a model that can look at pictures.
 
+## Feedback
+
+Found a bug or have an idea? Email code.cat.feedback@icloud.com or [open an issue](https://github.com/CGnomazoid/code-cat/issues/new). In the app, **Settings › Feedback** fills most of it in for you.
+
 ## Support
 
 Code Cat is free and always will be. If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee.com/code_cat) (it's a Buy Me a Coffee page).
