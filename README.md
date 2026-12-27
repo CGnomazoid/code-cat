@@ -1,6 +1,6 @@
 # Code Cat
 
-A pet that lives on your Mac, purrs when you stroke it, and knows Claude.
+A pet that lives on your Mac, purrs when you pet it, and it's friends with all your favorite chatbots!
 
 ![A photo of a real tabby kitten, an arrow, and the animated desktop pet based on her, looking around and being petted](docs/cat-to-pet.gif)
 
