@@ -62,7 +62,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 
 ## First things to try
 
-![The three buttons under Astra, and her text box](docs/buttons.png)
+![The buttons under Astra, and her text box with a screenshot in it](docs/buttons.png)
 
 - **Pet her.** Click her, then rub her head, cheeks or body.
 - **Type to Claude.** Hover over her, click the pencil, type, press Return. Press Tab while typing to ask someone else, such as ChatGPT or Siri.
