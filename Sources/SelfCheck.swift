@@ -176,6 +176,10 @@ extension Pet {
         expect("only calls count", Calls.isCall("com.apple.FaceTime") && Calls.isCall("com.google.Chrome.helper") && Calls.isCall("com.microsoft.teams2")
             && !Calls.isCall("local.codecat") && !Calls.isCall("com.apple.VoiceMemos") && !Calls.isCall("com.google.ChromeRemoteDesktop"))
         print("using the microphone now:", Calls.listeners())
+        let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
+        expect("her buttons are all one height", icons.count == 5 && icons.allSatisfy { $0.size.height == 18 })
+        expect("hides along with whoever she talks to", Brain.claude.companion == DesktopApp.claude.bundleID && Brain.chatGPT.companion == DesktopApp.chatGPT.bundleID
+            && Brain.ollama.companion != nil && [.siri, .apple, .server].allSatisfy { (b: Brain) in b.companion == nil && !b.companionIsClosed })
         noticeBanner(in: NSScreen.screens[0].frame, now)
         _ = wait(1, mouse: spot)
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
@@ -293,6 +297,26 @@ extension Pet {
                     expect("\(b.name) reads well in \(dark ? "dark" : "light") (\(String(format: "%.1f", least)))", least >= 4.5)
                 }
             }
+            // Settings wears the same colors.
+            welcome.close()
+            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true)] {
+                store.set(b.rawValue, forKey: "brain"); brainChanged()
+                showSettings(tab: tab)
+                settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                try? await Task.sleep(for: .milliseconds(700))
+                if tab == 0 { settings.content?.subviews.first?.scrollToBottom() }
+                if let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-\(tab)-\(b.rawValue).png"))
+                }
+                settings.close()
+            }
+            store.set(first, forKey: "brain"); brainChanged()
+            openWelcome(); welcome.model?.page = .make
+            openWelcome(); let stays = welcome.model?.page == .make
+            restartWelcome()
+            expect("Start Over goes back to the first page", stays && welcome.model?.page == .talk)
+            showWelcome(asks)
             asks.pick = .siri; asks.chosen(keep: false)
             expect("skipping keeps the one in use", asks.page == .start && asks.pick == .claude && store.string(forKey: "brain") == first)
             welcome.talkTo(.chatGPT)
@@ -382,5 +406,13 @@ extension Pet {
             try? await Task.sleep(for: .milliseconds(200))
         }
         exit(0)
+    }
+}
+
+private extension NSView {
+    /// So the picture shows the end of a long page.
+    func scrollToBottom() {
+        if let s = self as? NSScrollView, let d = s.documentView { d.scroll(NSPoint(x: 0, y: d.isFlipped ? d.bounds.height : 0)); return }
+        subviews.forEach { $0.scrollToBottom() }
     }
 }

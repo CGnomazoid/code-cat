@@ -11,6 +11,7 @@ struct SettingsActions {
     var usePet: (PetShelf.Entry?) -> Void
     var addPet: () -> Void
     var makePet: () -> Void
+    var restartGuide: () -> Void
     var allowAccess: () -> Void
 }
 
@@ -26,14 +27,43 @@ struct SettingsView: View {
             Tab("Pet", systemImage: "cat", value: 2) { PetSettings(actions: actions) }
             Tab("Claude Code", systemImage: "terminal", value: 3) { CodeSettings() }
         }
+        .scrollContentBackground(.hidden)
+        .buttonStyle(GuideButton())
+        .modifier(Themed())
         .defaultAppStorage(store)
-        .frame(width: 500, height: 480)
+    }
+
+    static let size = CGSize(width: 540, height: 560)
+}
+
+/// A label and a button, centered on each other.
+private struct ButtonRow<Content: View>: View {
+    let name: String
+    let content: Content
+    init(_ name: String, @ViewBuilder content: () -> Content) { self.name = name; self.content = content() }
+    var body: some View { HStack { Text(name); Spacer(); content } }
+}
+
+/// The guide's colors for whoever she talks to, on the whole window.
+private struct Themed: ViewModifier {
+    @AppStorage("brain") private var brain = Brain.claude
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        let palette = Palette(brain, dark: scheme == .dark)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { Backdrop().ignoresSafeArea() }
+            .environment(\.palette, palette).tint(Palette.color(palette.fill))
+            .animation(still ? nil : .easeInOut(duration: 0.45), value: brain)
     }
 }
 
 private struct GeneralSettings: View {
     let actions: SettingsActions
     @AppStorage("scale") private var scale = 1.0
+    @Environment(\.palette) private var palette
     @AppStorage("purr") private var purr = true
     @AppStorage("notice") private var notice = true
     @AppStorage("summon") private var summon = true
@@ -50,12 +80,13 @@ private struct GeneralSettings: View {
                 Picker("Size", selection: Binding(get: { scale }, set: { actions.resize($0) })) {
                     Text("Small").tag(0.75); Text("Medium").tag(1.0); Text("Large").tag(1.5); Text("Extra Large").tag(2.0)
                 }
+                .tint(palette.accent)
                 Toggle("Open at login", isOn: Binding(get: { login }, set: { want in
                     try? want ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
                     login = SMAppService.mainApp.status == .enabled
                 }))
                 Toggle("Show in the menu bar", isOn: $menuBar)
-                Toggle("Hide when Claude is closed", isOn: $follow)
+                if brain.companion != nil { Toggle("Hide when \(brain.name) is closed", isOn: $follow) }
             }
             Section("Behavior") {
                 Toggle("Purr when petted", isOn: $purr)
@@ -64,12 +95,17 @@ private struct GeneralSettings: View {
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
             }
             Section {
-                LabeledContent("Accessibility for \((brain.app ?? .claude).name)") {
+                ButtonRow("Accessibility for \((brain.app ?? .claude).name)") {
                     if trusted { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     else { Button("Allow…") { actions.allowAccess() } }
                 }
             } footer: {
                 Text("Lets her press Send and start voice for you in other apps. Without it, you press Return yourself.")
+            }
+            Section {
+                ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
+            } footer: {
+                Text("Pick who she talks to and choose or make a pet, from the first page. Nothing changes until you pick something new.")
             }
         }
         .formStyle(.grouped)
@@ -83,11 +119,13 @@ private struct BrainSettings: View {
     let actions: SettingsActions
     @AppStorage("brain") private var brain = Brain.claude
     @AppStorage("ollamaModel") private var ollamaModel = ""
+    @Environment(\.palette) private var palette
     @AppStorage("serverURL") private var serverURL = ""
     @AppStorage("serverModel") private var serverModel = ""
     @State private var key = ""
     @State private var models: [String] = []
     @State private var status: String?
+    @State private var ready: Set<Brain> = Set(Brain.allCases)
 
     private var actsLikeCat: Binding<Bool> {
         let k = "actLikeCat-\(brain.rawValue)"
@@ -97,18 +135,22 @@ private struct BrainSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("Who she talks to", selection: $brain) { ForEach(Brain.allCases) { Text($0.name).tag($0) } }
-            } footer: { Text(brain.about) }
+                VStack(spacing: 12) {
+                    BrainCards(pick: $brain, ready: ready, small: true)
+                    ServerLink(pick: $brain)
+                }
+                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            } header: { Text("Who she talks to") } footer: { Text(brain.about) }
 
-            if let app = brain.app, !app.isInstalled {
-                Label("\(app.name) isn't installed on this Mac.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            if brain != .server, !ready.contains(brain) {
+                ButtonRow(brain.missing) { if let u = brain.download { Button("Get \(brain.name)") { NSWorkspace.shared.open(u) } } }
             }
             if brain == .ollama {
                 Section {
                     if models.isEmpty {
-                        LabeledContent("Model") { Button("Start Ollama") { Task { await load(waking: true) } } }
+                        ButtonRow("Model") { Button("Start Ollama") { Task { await load(waking: true) } } }
                     } else {
-                        Picker("Model", selection: $ollamaModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }
+                        Picker("Model", selection: $ollamaModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }.tint(palette.accent)
                     }
                 } footer: { status.map { Text($0) } }
             }
@@ -118,9 +160,9 @@ private struct BrainSettings: View {
                     SecureField("Key", text: $key, prompt: Text("Only if it needs one"))
                         .onSubmit { Keychain.save(key) }
                     TextField("Model", text: $serverModel)
-                    LabeledContent("Available models") {
+                    ButtonRow("Available models") {
                         if models.isEmpty { Button("Find Models") { Keychain.save(key); Task { await load(waking: false) } } }
-                        else { Picker("Available models", selection: $serverModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }.labelsHidden() }
+                        else { Picker("Available models", selection: $serverModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }.labelsHidden().tint(palette.accent) }
                     }
                 } footer: { Text(status ?? "Your messages go to this server. The key is kept in your Keychain.") }
             }
@@ -135,6 +177,13 @@ private struct BrainSettings: View {
             models = []; status = nil
             if brain == .server { key = Keychain.read() ?? "" }
             if brain == .ollama, await Ollama.isAwake() { await load(waking: false) }
+        }
+        .task {
+            while !Task.isCancelled {
+                let now = Set(Brain.allCases.filter { $0.isReady(store) })
+                if now != ready { ready = now }
+                try? await Task.sleep(for: .seconds(2))
+            }
         }
         .onChange(of: brain) { actions.brainChanged() }
         .onChange(of: serverURL) { models = []; status = nil }
@@ -161,6 +210,7 @@ private struct BrainSettings: View {
 private struct PetSettings: View {
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
+    @Environment(\.palette) private var palette
     @State private var added: [PetShelf.Entry] = []
     @State private var chatGPT: [PetShelf.Entry] = []
 
@@ -182,7 +232,7 @@ private struct PetSettings: View {
     private func row(_ name: String, _ e: PetShelf.Entry?) -> some View {
         let on = chosen == e?.sheet.path
         return Button { actions.usePet(e) } label: {
-            HStack { Text(name); Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(.tint) } }.contentShape(.rect)
+            HStack { Text(name); Spacer(); if on { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(palette.accent) } }.contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -218,16 +268,18 @@ final class SettingsWindow {
 
     func show(store: UserDefaults, actions: SettingsActions, tab: Int = 0) {
         if window == nil {
-            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Code Cat Settings"
             w.isReleasedWhenClosed = false
+            w.titlebarAppearsTransparent = true
             window = w
         }
         // Fresh each time, so it shows what's true now.
         if window?.isVisible != true {
             let host = NSHostingController(rootView: SettingsView(store: store, actions: actions, tab: tab))
+            host.sizingOptions = []
             window?.contentViewController = host
-            window?.setContentSize(CGSize(width: 500, height: 480))
+            window?.setContentSize(SettingsView.size)
             window?.center()
         }
         NSApp.activate()

@@ -170,6 +170,7 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
         bar.onCompose = { [weak self] in self?.compose() }
+        bar.onSettings = { [weak self] in self?.setBar(.handle); self?.openSettings() }
         bar.onResize = { [weak self] in self?.layoutBar(animated: false) }
         bar.onScreenshot = { [weak self] in self?.takeScreenshot() }
         bar.onVoice = { [weak self] in self?.talk() }
@@ -377,6 +378,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func brainChanged() {
         brain = Brain.current(store)
+        nextClaudeCheck = 0
         AccessGuide.dismiss() // it may be about the last app
         bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
         bar.hasVoice = brain.hasVoice
@@ -737,9 +739,10 @@ final class Pet: NSObject, NSWindowDelegate {
         brainChanged()
     }
     func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
-    @objc func openWelcome() {
+    @objc func openWelcome() { welcome.isOpen ? showWelcome(nil) : restartWelcome() }
+    func restartWelcome() {
         store.set(true, forKey: "welcomed")
-        showWelcome(welcome.isOpen ? nil : WelcomeModel(brain: brain, isReady: { [store] in $0.isReady(store) }))
+        showWelcome(WelcomeModel(brain: brain, isReady: { [store] in $0.isReady(store) }))
     }
     @objc func openPhone() {
         let m = WelcomeModel(brain: brain)
@@ -766,6 +769,7 @@ final class Pet: NSObject, NSWindowDelegate {
             usePet: { [weak self] in self?.usePet($0) },
             addPet: { [weak self] in self?.addPet() },
             makePet: { [weak self] in self?.openWelcome() },
+            restartGuide: { [weak self] in self?.restartWelcome() },
             allowAccess: { [weak self] in self?.askForAccess() }), tab: tab)
     }
 

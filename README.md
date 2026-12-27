@@ -107,12 +107,14 @@ If you don't know what the last two are, you don't need them. If you do, set the
 
 ### Settings
 
-Right-click her and pick **Settings…**. You can:
+Hover over her and click the gear, or right-click her and pick **Settings…**. You can:
 
+- pick who she talks to
 - change her size
+- start the welcome guide over
 - turn off purring, looking at notifications, the keyboard shortcut or the menu bar icon
 - open her when you log in
-- hide her when Claude is closed
+- hide her when Claude is closed (or ChatGPT or Ollama, if that's who you picked)
 
 She won't run around if you have Reduce Motion or Low Power Mode on.
 

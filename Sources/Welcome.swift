@@ -150,41 +150,13 @@ struct WelcomeView: View {
         VStack(spacing: 0) {
             Stage(sprites: current, height: 116).padding(.top, 8)
             headline("Who should \(current.name) talk to?", "When you ask \(current.name) something, this is who answers.\nYou can change it any time in Settings.").padding(.top, 16)
-            VStack(spacing: 10) {
-                HStack(spacing: 10) { card(.claude); card(.chatGPT) }
-                HStack(spacing: 10) { card(.siri); card(.apple); card(.ollama) }
-            }
+            BrainCards(pick: $model.pick, ready: model.ready)
             .padding(.top, 20)
             about(model.pick).padding(.top, 14)
             Spacer(minLength: 0)
-            Button { model.pick = .server } label: {
-                Label("Use another server", systemImage: model.pick == .server ? "checkmark.circle.fill" : "server.rack")
-                    .font(.callout).foregroundStyle(model.pick == .server ? palette.accent : .secondary)
-            }
-            .buttonStyle(.plain).accessibilityAddTraits(model.pick == .server ? .isSelected : [])
+            ServerLink(pick: $model.pick)
         }
         .padding(.horizontal, 36)
-    }
-
-    private func card(_ b: Brain) -> some View {
-        let chosen = model.pick == b, ready = model.ready.contains(b)
-        return Button { model.pick = b } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    IconTile(icon: b.icon, palette: Palette(b, dark: scheme == .dark)).opacity(ready || chosen ? 1 : 0.55)
-                    Spacer()
-                    if chosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.accent) }
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(b.name).font(.headline).lineLimit(1).minimumScaleFactor(0.85)
-                    if ready { Text(b.short).font(.callout).foregroundStyle(.secondary) }
-                    else { Label(b.notReady, systemImage: "exclamationmark.circle").labelIconToTitleSpacing(4).font(.callout).foregroundStyle(.secondary) }
-                }
-            }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(CardButton(chosen: chosen))
-        .accessibilityLabel("\(b.name), \(ready ? b.short : b.notReady)").accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     /// What the chosen one does, and how to get it if it's missing.
@@ -193,22 +165,13 @@ struct WelcomeView: View {
             Text(b.about).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if !model.ready.contains(b) {
                 HStack(spacing: 10) {
-                    Text(missing(b)).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                    Text(b.missing).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
                     if let u = b.download { Button("Get \(b.name)") { NSWorkspace.shared.open(u) }.buttonStyle(GuideButton()) }
                     if b == .server { Button("Set It Up…") { actions.talkTo(b); model.chosen(keep: true); model.page = .talk; actions.setUpServer() }.buttonStyle(GuideButton()) }
                 }
             }
         }
         .font(.callout).frame(maxWidth: .infinity)
-    }
-
-    private func missing(_ b: Brain) -> String {
-        switch b {
-        case .claude, .chatGPT, .ollama: "\(b.name) isn't on this Mac yet."
-        case .siri: "The Siri app isn't on this Mac. It comes with newer versions of macOS."
-        case .apple: "Turn on Apple Intelligence in System Settings, if your Mac has it."
-        case .server: "It needs an address and a model first."
-        }
     }
 
     private var start: some View {

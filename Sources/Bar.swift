@@ -1,10 +1,12 @@
 import AppKit
 
 final class IconButton: NSButton {
-    init(_ symbol: String, _ label: String, size: CGFloat, target: AnyObject, action: Selector) {
+    /// `tall` fits the drawing to an exact height; symbols of one point size vary a lot.
+    init(_ symbol: String, _ label: String, size: CGFloat, tall: CGFloat? = nil, target: AnyObject, action: Selector) {
         super.init(frame: .zero)
         let conf = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?.withSymbolConfiguration(conf)
+        if let tall { image = image?.fitted(to: tall) }
         isBordered = false
         imagePosition = .imageOnly
         contentTintColor = NSColor(white: 0.93, alpha: 1)
@@ -18,6 +20,33 @@ final class IconButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+extension NSImage {
+    /// Trimmed to what's drawn, then scaled to a height.
+    func fitted(to height: CGFloat) -> NSImage {
+        let k = 8.0, pad = 6.0 // some draw past their own bounds
+        let w = Int(ceil((size.width + pad * 2) * k)), h = Int(ceil((size.height + pad * 2) * k))
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return self }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+        draw(in: NSRect(x: pad * k, y: pad * k, width: size.width * k, height: size.height * k))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let d = c.data?.assumingMemoryBound(to: UInt8.self) else { return self }
+        var x0 = w, x1 = -1, y0 = h, y1 = -1
+        for y in 0..<h { for x in 0..<w where d[(y * w + x) * 4 + 3] > 60 { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) } }
+        guard x1 >= x0 else { return self }
+        // Rows run from the top, drawing from the bottom.
+        let ink = NSRect(x: Double(x0) / k - pad, y: Double(h - 1 - y1) / k - pad, width: Double(x1 - x0 + 1) / k, height: Double(y1 - y0 + 1) / k)
+        let z = height / ink.height, edge = 1.0 // room for soft edges
+        let whole = size
+        let out = NSImage(size: NSSize(width: ink.width * z + edge * 2, height: height + edge * 2), flipped: false) { _ in
+            self.draw(in: NSRect(x: edge - ink.minX * z, y: edge - ink.minY * z, width: whole.width * z, height: whole.height * z))
+            return true
+        }
+        out.isTemplate = true
+        return out
+    }
+}
+
 /// The pill under the cat: a small handle, a few buttons on hover, or a text box.
 final class Bar: NSView, NSTextFieldDelegate {
     enum Mode { case handle, buttons, compose }
@@ -27,6 +56,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     var onVoice: () -> Void = {}
     var onDictate: () -> Void = {}
     var onScreenshot: () -> Void = {}
+    var onSettings: () -> Void = {}
     var onResize: () -> Void = {}
     var onSend: (String) -> Void = { _ in }
     var onCancel: () -> Void = {}
@@ -34,15 +64,16 @@ final class Bar: NSView, NSTextFieldDelegate {
     var onSwitch: (_ step: Int) -> Void = { _ in }
 
     let field = NSTextField()
-    private lazy var write = IconButton("square.and.pencil", "Write", size: 15, target: self, action: #selector(tapCompose))
-    private lazy var voice = IconButton("waveform", "Talk", size: 15, target: self, action: #selector(tapVoice))
+    private lazy var write = IconButton("square.and.pencil", "Write", size: 15, tall: 16, target: self, action: #selector(tapCompose))
+    private lazy var voice = IconButton("waveform", "Talk", size: 15, tall: 16, target: self, action: #selector(tapVoice))
     private lazy var send = IconButton("arrow.up", "Send", size: 12, target: self, action: #selector(tapSend))
-    private lazy var dictate = IconButton("mic", "Dictate", size: 15, target: self, action: #selector(tapDictate))
+    private lazy var dictate = IconButton("mic", "Dictate", size: 15, tall: 16, target: self, action: #selector(tapDictate))
     private lazy var mic = IconButton("mic", "Dictate", size: 14, target: self, action: #selector(tapDictate))
-    private lazy var shoot = IconButton("camera.viewfinder", "Screenshot", size: 15, target: self, action: #selector(tapScreenshot))
+    private lazy var shoot = IconButton("camera.viewfinder", "Screenshot", size: 15, tall: 16, target: self, action: #selector(tapScreenshot))
+    private lazy var gear = IconButton("gearshape", "Settings", size: 15, tall: 16, target: self, action: #selector(tapSettings))
     private let thumb = NSImageView()
     private lazy var drop = IconButton("xmark.circle.fill", "Remove picture", size: 11, target: self, action: #selector(tapDrop))
-    private let dividers = [NSView(), NSView(), NSView()]
+    private let dividers = [NSView(), NSView(), NSView(), NSView()]
     private let who = NSTextField(labelWithString: "") // who gets the message, once it covers the hint
     private lazy var tab = NSButton(title: "", target: self, action: #selector(tapSwitch))
     private let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
@@ -137,7 +168,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         tab.toolTip = "Press Tab to ask someone else"
         tab.setAccessibilityLabel("Ask someone else")
 
-        ([write, dictate, shoot, voice, mic, thumb, drop, field, who, tab, send] + dividers).forEach(addSubview)
+        ([write, dictate, shoot, voice, gear, mic, thumb, drop, field, who, tab, send] + dividers).forEach(addSubview)
         apply(.handle)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -145,7 +176,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     func size(_ m: Mode) -> CGSize {
         switch m {
         case .handle: return CGSize(width: 24, height: 6)
-        case .buttons: return CGSize(width: hasVoice ? 155 : 118, height: 38)
+        case .buttons: return CGSize(width: hasVoice ? 192 : 155, height: 38)
         case .compose: return CGSize(width: picture == nil ? 330 : 374, height: 40)
         }
     }
@@ -160,8 +191,9 @@ final class Bar: NSView, NSTextFieldDelegate {
         voice.isHidden = m != .buttons || !hasVoice
         dictate.isHidden = m != .buttons
         shoot.isHidden = m != .buttons
+        gear.isHidden = m != .buttons
         dividers.forEach { $0.isHidden = m != .buttons }
-        dividers[2].isHidden = voice.isHidden
+        dividers[3].isHidden = voice.isHidden
         mic.isHidden = m != .compose
         field.isHidden = m != .compose
         send.isHidden = m != .compose
@@ -169,6 +201,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         dictate.frame = NSRect(x: 41, y: 0, width: 36, height: 38)
         shoot.frame = NSRect(x: 78, y: 0, width: 36, height: 38)
         voice.frame = NSRect(x: 115, y: 0, width: 36, height: 38)
+        gear.frame = NSRect(x: hasVoice ? 152 : 115, y: 0, width: 36, height: 38)
         for (i, d) in dividers.enumerated() { d.frame = NSRect(x: 40 + 37 * CGFloat(i), y: 10, width: 1, height: 18) }
         mic.frame = NSRect(x: 7, y: 5, width: 30, height: 30)
         refreshSend()
@@ -235,6 +268,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     @objc private func tapDictate() { onDictate() }
     @objc private func tapSwitch() { onSwitch(1) }
     @objc private func tapScreenshot() { onScreenshot() }
+    @objc private func tapSettings() { onSettings() }
     @objc private func tapDrop() { picture = nil }
     @objc private func tapSend() {
         guard !text.isEmpty || picture != nil else { return }
