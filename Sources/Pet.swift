@@ -131,6 +131,8 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.wantsLayer = true
         sprite.minificationFilter = .trilinear
         cat.layer?.addSublayer(sprite)
+        sprite.shadowColor = .black // follows the outline of whichever pet is drawn
+        sprite.shadowOpacity = 0.35
         cat.setAccessibilityLabel(sprites.name)
         store.register(defaults: ["purr": true, "notice": true, "summon": true, "menuBar": true])
         root.addSubview(cat)
@@ -402,6 +404,8 @@ final class Pet: NSObject, NSWindowDelegate {
         CATransaction.setDisableActions(true)
         sprite.contents = image
         // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
+        sprite.shadowRadius = 3 * scale
+        sprite.shadowOffset = CGSize(width: 0, height: -2 * scale)
         let s = catSize
         sprite.frame = petting ? CGRect(x: s.width * 17 / 192, y: s.height * 0.011, width: s.width * 0.97, height: s.height * 0.97)
                                : CGRect(origin: .zero, size: s)
