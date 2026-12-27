@@ -42,6 +42,7 @@ extension Pet {
         if bar.mode == .compose { return setBar(.handle) }
         guard !dragging else { return }
         setHidden(false)
+        leaveGuide()
         stopRunning()
         let m = NSEvent.mouseLocation
         let to = fit(CGPoint(x: m.x, y: m.y + 24), in: screenArea(at: m))
@@ -114,7 +115,7 @@ extension Pet {
         guard t > nextClaudeCheck else { return }
         nextClaudeCheck = t + 2
         isCalm = calm()
-        setHidden(store.bool(forKey: "follow") && brain.companionIsClosed && testClock == nil && bar.mode != .compose && !bubble.isOpen)
+        setHidden(store.bool(forKey: "follow") && brain.companionIsClosed && !welcome.isOpen && testClock == nil && bar.mode != .compose && !bubble.isOpen)
     }
 
     func setHidden(_ h: Bool) {

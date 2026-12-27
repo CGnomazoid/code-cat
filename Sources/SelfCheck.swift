@@ -322,6 +322,28 @@ extension Pet {
             openWelcome(); let stays = welcome.model?.page == .make
             restartWelcome()
             expect("Start Over goes back to the first page", stays && welcome.model?.page == .talk)
+            leaveGuide(); welcome.close()
+            self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()
+            let was = feet
+            openWelcome()
+            func above() -> Bool { welcome.frame.map { abs(feet.x - $0.midX) < 1 && abs(feet.y - $0.maxY - barSpace) < 1 } ?? false }
+            let seated = above()
+            if let w = welcome.content?.window { w.setFrameOrigin(NSPoint(x: w.frame.minX - 60, y: w.frame.minY - 5)) }
+            expect("sits right above the guide and moves with it", seated && above())
+            let sizeBefore = scale
+            var fits = true
+            for s in [0.75, 1.0, 1.5, 2.0] { resize(to: s); fits = fits && above() && screenArea.contains(cat.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)) }
+            expect("every size fits above it, and her own spot is kept", fits && store.string(forKey: "feet") == NSStringFromPoint(was))
+            resize(to: sizeBefore)
+            try hatch("pip", "Pip")
+            let pip = PetShelf.fromChatGPT(in: place).first!, mine = sprites.name
+            welcome.model?.show(pip); try? await Task.sleep(for: .milliseconds(400))
+            let shown = sprites.name
+            welcome.model?.page = .start; try? await Task.sleep(for: .milliseconds(400))
+            expect("a new pet is shown before it's chosen, and only then", shown == "Pip" && sprites.name == mine)
+            try? FileManager.default.removeItem(at: place)
+            isCalm = true; welcome.close()
+            expect("goes home when the guide closes", hypot(feet.x - was.x, feet.y - was.y) < 1 && home == nil)
             showWelcome(asks)
             asks.pick = .siri; asks.chosen(keep: false)
             expect("skipping keeps the one in use", asks.page == .start && asks.pick == .claude && store.string(forKey: "brain") == first)

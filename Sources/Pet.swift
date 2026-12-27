@@ -93,6 +93,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var nextCallCheck = 0.0
     var onCall: () -> Calls.Kind? = Calls.now
     var phoneFor: Calls.Kind?
+    var home: CGPoint?       // where she lives, while she's up on the welcome guide
+    var beforePreview: Sprites?
     var phoneArt: [CGImage] = []
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
@@ -120,7 +122,7 @@ final class Pet: NSObject, NSWindowDelegate {
     init(sprites: Sprites) {
         self.sprites = sprites
         let saved = store.double(forKey: "scale")
-        scale = saved > 0 ? saved : 1
+        scale = saved > 0 ? saved : 1.5
         panel = PetPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
 
@@ -154,6 +156,7 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.onDrag = { [weak self] dx in
             guard let self else { return }
             self.carried = true
+            self.leaveGuide()
             guard dx != 0 else { return }
             let a: Anim = dx > 0 ? .runRight : .runLeft
             if self.anim != a { self.play(a, loop: true) }
@@ -243,7 +246,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func move(feet p: CGPoint) { panel.setFrameOrigin(CGPoint(x: p.x - windowWidth / 2, y: p.y - barSpace)) }
 
-    func savePosition() { store.set(NSStringFromPoint(feet), forKey: "feet") }
+    func savePosition() { store.set(NSStringFromPoint(home ?? feet), forKey: "feet") }
 
     func layoutBar(animated: Bool) {
         let s = bar.size(bar.mode), a = screenArea
@@ -744,6 +747,7 @@ final class Pet: NSObject, NSWindowDelegate {
     @objc func openWelcome() { welcome.isOpen ? showWelcome(nil) : restartWelcome() }
     func restartWelcome() {
         store.set(true, forKey: "welcomed")
+        preview(nil)
         showWelcome(WelcomeModel(brain: brain, isReady: { [store] in $0.isReady(store) }))
     }
     @objc func openPhone() {
@@ -752,9 +756,55 @@ final class Pet: NSObject, NSWindowDelegate {
         showWelcome(m)
     }
     func showWelcome(_ m: WelcomeModel?) {
-        welcome.show(m, current: sprites,
+        let opening = !welcome.isOpen || m != nil
+        m?.size = scale
+        welcome.onMove = { [weak self] in self?.sitOnGuide() }
+        welcome.onClose = { [weak self] in self?.guideClosed() }
+        welcome.show(m, current: sprites, in: screenArea,
                      talkTo: { [weak self] in self?.store.set($0.rawValue, forKey: "brain"); self?.brainChanged() },
-                     setUpServer: { [weak self] in self?.showSettings(tab: 1) }) { [weak self] in self?.usePet($0) }
+                     setUpServer: { [weak self] in self?.showSettings(tab: 1) },
+                     resize: { [weak self] in self?.resize(to: $0) },
+                     preview: { [weak self] in self?.preview($0) }) { [weak self] in self?.usePet($0) }
+        if opening {
+            setHidden(false)
+            if home == nil { home = feet }
+            sitOnGuide()
+            play(.wave)
+        }
+    }
+
+    /// She keeps to a spot just above the guide's window, with room for her buttons in between.
+    func sitOnGuide() {
+        guard home != nil, let w = welcome.frame else { return }
+        stopRunning()
+        move(feet: CGPoint(x: w.midX, y: w.maxY + barSpace))
+        keepOnScreen()
+    }
+    /// Carried or called away: from then on she's on her own again.
+    func leaveGuide() { home = nil }
+
+    func guideClosed() {
+        preview(nil)
+        guard let to = home else { return }
+        home = nil
+        let far = hypot(to.x - feet.x, to.y - feet.y)
+        if isCalm || hidden || far < 40 { place(feet: to); return savePosition() }
+        stopRunning(); sit()
+        run = Run(to: { to }, speed: max(700, far / 1.2), until: now + 2) { [weak self] _ in
+            self?.place(feet: to); self?.savePosition()
+        }
+    }
+
+    /// Shows a new pet in her place until it's chosen, or not.
+    func preview(_ e: PetShelf.Entry?) {
+        if let e, let s = try? PetShelf.open(e) {
+            if beforePreview == nil { beforePreview = sprites }
+            sprites = s
+        } else if let old = beforePreview {
+            sprites = old; beforePreview = nil
+        } else { return }
+        stopRunning()
+        play(.wave)
     }
     /// The first time, unless they've already brought their own pet.
     func welcomeOnce() {
@@ -794,6 +844,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func usePet(_ entry: PetShelf.Entry?) {
         do {
             sprites = try entry.map(PetShelf.open) ?? Sprites.astra()
+            beforePreview = nil
             store.set(entry?.sheet.path, forKey: "pet")
             cat.setAccessibilityLabel(sprites.name)
             stopRunning()

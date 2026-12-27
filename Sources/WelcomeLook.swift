@@ -101,29 +101,6 @@ struct Backdrop: View {
     }
 }
 
-/// Your pet on a softly lit disc.
-struct Stage: View {
-    let sprites: Sprites
-    let height: CGFloat
-    @Environment(\.palette) private var palette
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        PetPreview(sprites: sprites, height: height)
-            .background(alignment: .bottom) {
-                ZStack(alignment: .bottom) {
-                    Circle().fill(LinearGradient(colors: [Palette.color(palette.second).opacity(0.5), Palette.color(palette.glow).opacity(0.5)], startPoint: .top, endPoint: .bottom))
-                        .overlay { Circle().strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.6), lineWidth: 1.5) }
-                        .frame(width: height * 1.08, height: height * 1.08)
-                    Ellipse().fill(.black.opacity(0.22)).frame(width: height * 0.5, height: height * 0.07).blur(radius: height * 0.025)
-                        .offset(y: -height * 0.03)
-                }
-                .offset(y: height * 0.06)
-            }
-            .padding(.bottom, height * 0.06)
-    }
-}
-
 /// White icon on a rounded tile.
 struct IconTile: View {
     let icon: String

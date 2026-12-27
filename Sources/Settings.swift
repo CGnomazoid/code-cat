@@ -62,7 +62,7 @@ private struct Themed: ViewModifier {
 
 private struct GeneralSettings: View {
     let actions: SettingsActions
-    @AppStorage("scale") private var scale = 1.0
+    @AppStorage("scale") private var scale = 1.5
     @Environment(\.palette) private var palette
     @AppStorage("purr") private var purr = true
     @AppStorage("notice") private var notice = true
