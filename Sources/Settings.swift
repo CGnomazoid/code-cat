@@ -72,13 +72,6 @@ struct SettingsView: View {
     private var pages: [Page] { Page.allCases.filter { $0 != .developer || actions.dev != nil } }
     private var page: Page { Page(rawValue: tab).flatMap { pages.contains($0) ? $0 : nil } ?? .general }
 
-    /// Wide enough for the longest page name, icon and padding included, so none is cut off.
-    private var sidebarWidth: CGFloat {
-        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let widest = pages.map { ($0.name as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        return max(200, ceil(widest) + 96)
-    }
-
     /// The Mac's own sidebar and grouped forms, so it looks and behaves like any other Mac app's settings.
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
@@ -88,7 +81,8 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: sidebarWidth, ideal: sidebarWidth, max: sidebarWidth + 40)
+            // Fixed, wide enough for Coding Agents with its icon. A range let the first layout come out too narrow.
+            .navigationSplitViewColumnWidth(220)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
@@ -121,7 +115,8 @@ private struct ButtonRow<Content: View>: View {
     var body: some View { HStack { Text(name); Spacer(); content } }
 }
 
-/// The assistant's color on switches, sliders and the sidebar. The window itself stays the Mac's own.
+/// The assistant's color on switches. Not on buttons: tinted button text came out dim orange on dark gray.
+/// The window itself stays the Mac's own.
 private struct Themed: ViewModifier {
     @AppStorage("brain") private var brain = Brain.claude
     @Environment(\.colorScheme) private var scheme
@@ -131,7 +126,8 @@ private struct Themed: ViewModifier {
         let palette = Palette(brain, dark: scheme == .dark)
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .environment(\.palette, palette).tint(Palette.color(palette.fill))
+            .environment(\.palette, palette)
+            .toggleStyle(SwitchToggleStyle(tint: Palette.color(palette.fill)))
             .animation(still ? nil : .easeInOut(duration: 0.45), value: brain)
     }
 }
@@ -547,8 +543,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             window?.setContentSize(CGSize(width: SettingsView.size.width, height: min(max(saved > 0 ? saved : SettingsView.size.height, SettingsView.shortest), room)))
             window?.center()
         }
-        NSApp.activate()
+        // She has no Dock icon, so the polite activate() can leave the window looking inactive even though it takes clicks.
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak self] in self?.window?.makeKey() } // once the app is really in front
     }
 
     var content: NSView? { window?.contentView }
