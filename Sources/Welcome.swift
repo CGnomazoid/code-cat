@@ -1,0 +1,557 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Asks who your pet should talk to, then helps people swap Astra for their own pet: one they already have, or a new one made in ChatGPT.
+@MainActor
+struct WelcomeActions {
+    var usePet: (PetShelf.Entry?) -> Void
+    var talkTo: (Brain) -> Void
+    var setUpServer: () -> Void
+    var close: () -> Void
+}
+
+enum WelcomePage: Equatable { case talk, start, have, make, website, ready, phone }
+
+@MainActor
+final class WelcomeModel: ObservableObject {
+    @Published var page: WelcomePage
+    @Published var found: [PetShelf.Entry] = []
+    @Published var fresh: PetShelf.Entry?          // the one to show off on the last page
+    @Published var makerOn = PetMaker.isOn
+    @Published var problem: String?
+    @Published var name = ""
+    @Published var details = ""
+    @Published var style = PetMaker.styles[0]
+    @Published var pocket: PocketPet?              // for the iPhone page
+    @Published var pick: Brain                    // sets the guide's colors too
+    @Published private(set) var ready: Set<Brain> = []
+    private(set) var brain: Brain                 // the one in use
+    let hasApp: Bool
+    private let isReady: (Brain) -> Bool
+    private let place: URL
+    private var known: Set<String>
+
+    init(page: WelcomePage = .talk, brain: Brain = .claude, place: URL = PetShelf.chatGPT, hasApp: Bool = DesktopApp.chatGPT.isInstalled,
+         isReady: @escaping (Brain) -> Bool = { $0.isReady(.standard) }) {
+        self.page = page; self.brain = brain; pick = brain; self.isReady = isReady; self.place = place; self.hasApp = hasApp
+        known = Set(PetShelf.fromChatGPT(in: place).map(\.sheet.path))
+        look()
+    }
+
+    /// Notices pets ChatGPT finishes while the guide is open.
+    func look() {
+        makerOn = PetMaker.isOn
+        let able = Set(Brain.allCases.filter(isReady))
+        if able != ready { ready = able }
+        let now = PetShelf.fromChatGPT(in: place)
+        if now.map(\.sheet) != found.map(\.sheet) || now.map(\.name) != found.map(\.name) { found = now }
+        // A file that's still being saved won't open yet; the next look gets it.
+        guard let new = now.first(where: { !known.contains($0.sheet.path) }), (try? PetShelf.open(new)) != nil else { return }
+        known.insert(new.sheet.path)
+        if page != .talk, page != .start { show(new) }
+    }
+
+    /// Leaves the first page, with the new choice or without it.
+    func chosen(keep: Bool) {
+        if keep { brain = pick } else { pick = brain }
+        page = .start
+    }
+
+    /// The last page, for people who also want their pet on their iPhone. Skipped if it can't be made.
+    func offerPhone(_ s: Sprites?) -> Bool {
+        pocket = s.flatMap(PocketPet.init)
+        if pocket != nil { page = .phone }
+        return pocket != nil
+    }
+
+    func show(_ e: PetShelf.Entry) { fresh = e; problem = nil; page = .ready }
+
+    func add(_ file: URL) {
+        do { show(try PetShelf.add(file)) } catch { problem = error.localizedDescription }
+    }
+
+    func choose() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.png, .webP, .zip]
+        p.message = "Choose your pet's picture sheet or zip"
+        if p.runModal() == .OK, let f = p.url { add(f) }
+    }
+}
+
+struct WelcomeView: View {
+    @ObservedObject var model: WelcomeModel
+    let actions: WelcomeActions
+    let astra: Sprites?
+    let current: Sprites
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+    static let size = CGSize(width: 580, height: 660)
+
+    private var palette: Palette { Palette(model.pick, dark: scheme == .dark) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                switch model.page {
+                case .talk: talk
+                case .start: start
+                case .have: have
+                case .make: make
+                case .website: website
+                case .ready: ready
+                case .phone: phone
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .id(model.page).transition(.opacity)
+            footer
+        }
+        .padding(.top, 30) // room for the window's close button
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background { Backdrop() }
+        .environment(\.palette, palette).tint(palette.accent)
+        .animation(still ? nil : .easeInOut(duration: 0.45), value: model.pick)
+        .animation(still ? nil : .easeInOut(duration: 0.22), value: model.page)
+        .ignoresSafeArea()
+        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(2)); model.look() } }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            switch model.page {
+            case .talk:
+                Button("Skip") { model.chosen(keep: false) }.buttonStyle(GuideButton())
+                Spacer()
+                Button("Continue with \(model.pick == .server ? "Your Server" : model.pick.name)") { actions.talkTo(model.pick); model.chosen(keep: true) }
+                    .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction)
+            case .phone:
+                Spacer()
+                Button("Finish") { actions.close() }.buttonStyle(GuideButton())
+            default:
+                Button("Back") {
+                    model.problem = nil
+                    model.page = model.page == .website ? .make : model.page == .start ? .talk : .start
+                }
+                .buttonStyle(GuideButton())
+                Spacer()
+                if model.page == .make, model.hasApp {
+                    ProgressView().controlSize(.small)
+                    Text("Your pet will show up here when it's ready").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 16)
+    }
+
+    // MARK: Pages
+
+    private var talk: some View {
+        VStack(spacing: 0) {
+            Stage(sprites: current, height: 116).padding(.top, 8)
+            headline("Who should \(current.name) talk to?", "When you ask \(current.name) something, this is who answers.\nYou can change it any time in Settings.").padding(.top, 16)
+            VStack(spacing: 10) {
+                HStack(spacing: 10) { card(.claude); card(.chatGPT) }
+                HStack(spacing: 10) { card(.siri); card(.apple); card(.ollama) }
+            }
+            .padding(.top, 20)
+            about(model.pick).padding(.top, 14)
+            Spacer(minLength: 0)
+            Button { model.pick = .server } label: {
+                Label("Use another server", systemImage: model.pick == .server ? "checkmark.circle.fill" : "server.rack")
+                    .font(.callout).foregroundStyle(model.pick == .server ? palette.accent : .secondary)
+            }
+            .buttonStyle(.plain).accessibilityAddTraits(model.pick == .server ? .isSelected : [])
+        }
+        .padding(.horizontal, 36)
+    }
+
+    private func card(_ b: Brain) -> some View {
+        let chosen = model.pick == b, ready = model.ready.contains(b)
+        return Button { model.pick = b } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top) {
+                    IconTile(icon: b.icon, palette: Palette(b, dark: scheme == .dark)).opacity(ready || chosen ? 1 : 0.55)
+                    Spacer()
+                    if chosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.accent) }
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(b.name).font(.headline).lineLimit(1).minimumScaleFactor(0.85)
+                    if ready { Text(b.short).font(.callout).foregroundStyle(.secondary) }
+                    else { Label(b.notReady, systemImage: "exclamationmark.circle").labelIconToTitleSpacing(4).font(.callout).foregroundStyle(.secondary) }
+                }
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(CardButton(chosen: chosen))
+        .accessibilityLabel("\(b.name), \(ready ? b.short : b.notReady)").accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// What the chosen one does, and how to get it if it's missing.
+    private func about(_ b: Brain) -> some View {
+        VStack(spacing: 8) {
+            Text(b.about).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            if !model.ready.contains(b) {
+                HStack(spacing: 10) {
+                    Text(missing(b)).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                    if let u = b.download { Button("Get \(b.name)") { NSWorkspace.shared.open(u) }.buttonStyle(GuideButton()) }
+                    if b == .server { Button("Set It Up…") { actions.talkTo(b); model.chosen(keep: true); model.page = .talk; actions.setUpServer() }.buttonStyle(GuideButton()) }
+                }
+            }
+        }
+        .font(.callout).frame(maxWidth: .infinity)
+    }
+
+    private func missing(_ b: Brain) -> String {
+        switch b {
+        case .claude, .chatGPT, .ollama: "\(b.name) isn't on this Mac yet."
+        case .siri: "The Siri app isn't on this Mac. It comes with newer versions of macOS."
+        case .apple: "Turn on Apple Intelligence in System Settings, if your Mac has it."
+        case .server: "It needs an address and a model first."
+        }
+    }
+
+    private var start: some View {
+        VStack(spacing: 0) {
+            if let astra { Stage(sprites: astra, height: 168).padding(.top, 14) }
+            headline("Meet Astra. Now let's get yours.", "Astra is a real cat, and she's just here to get you started.\nYour Code Cat can be your own cat, your dog, or anything you like.").padding(.top, 22)
+            VStack(spacing: 10) {
+                choice("wand.and.stars", "Make my pet", "Turn a photo into a pet with ChatGPT", main: true) { model.page = .make }
+                choice("tray.and.arrow.down.fill", "I already have a ChatGPT pet", "Find it on this Mac or add its file") { model.page = .have }
+                choice("heart.fill", "Keep \(current.name) for now", "You can do this later: right-click, then Pet") { if !model.offerPhone(current) { actions.close() } }
+            }
+            .padding(.top, 26)
+        }
+        .padding(.horizontal, 52)
+    }
+
+    private var have: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            title("Bring your pet over", model.found.isEmpty ? "ChatGPT hasn't saved any pets on this Mac." : "ChatGPT saved these on this Mac. Pick one.")
+            if !model.found.isEmpty {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: 12)], spacing: 12) {
+                        ForEach(model.found, id: \.sheet) { e in PetCard(entry: e) { model.show(e) } }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .frame(height: min(260, CGFloat((model.found.count + 3) / 4) * 150))
+            }
+            drop("\(model.found.isEmpty ? "Drop" : "Or drop") your pet's file here", "The picture sheet with all its poses (PNG or WebP), or a zip", tall: model.found.isEmpty)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "desktopcomputer.and.arrow.down").foregroundStyle(palette.accent).accessibilityHidden(true)
+                Text("Made it on another computer? Its folder is in **.codex/pets** inside your home folder there. Zip it, then drop the zip here.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout).padding(.horizontal, 4)
+        }
+        .padding(.horizontal, 32).padding(.top, 12)
+    }
+
+    private var make: some View {
+        page {
+            title("Make your pet", "ChatGPT draws it from a photo. It can take a while, and it counts toward your ChatGPT plan's limits.")
+            about
+            if model.hasApp {
+                step(2, "Turn on ChatGPT's pet maker", done: model.makerOn) {
+                    if model.makerOn { Text("It's on.").foregroundStyle(.secondary) } else {
+                        Text("You only do this once. In ChatGPT's settings, choose **Pets**, then **Create pet**. When a new chat opens, come back here.")
+                        Button("Open ChatGPT Settings") { NSWorkspace.shared.open(PetMaker.settings) }.buttonStyle(GuideButton())
+                    }
+                }
+                step(3, "Send your photo and this prompt") {
+                    Text("ChatGPT opens with the prompt filled in. **Drag your photo into the chat**, then press Return.")
+                    let p = PetMaker.prompt(name: model.name, details: model.details, style: model.style)
+                    HStack {
+                        Button("Open in ChatGPT") { NSWorkspace.shared.open(PetMaker.link(p)) }.buttonStyle(GuideButton(main: true))
+                        CopyButton(text: p)
+                    }
+                    PromptBox(text: p, height: 110)
+                }
+            } else {
+                step(2, "Get the ChatGPT app") {
+                    Text("It has a pet maker built in, and Code Cat finds the finished pet by itself.")
+                    Button("Download ChatGPT") { NSWorkspace.shared.open(PetMaker.download) }.buttonStyle(GuideButton(main: true))
+                }
+            }
+            Button("Use the ChatGPT website instead") { model.page = .website }.buttonStyle(.plain).foregroundStyle(palette.accent).fontWeight(.medium)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var website: some View {
+        page {
+            title("Make it on the website", "This also works on your phone, but it's more hit or miss than the app. You may need a few tries.")
+            about
+            step(2, "Send your photo and this prompt") {
+                Text("Copy the prompt, open ChatGPT, attach your photo and paste.")
+                let p = PetMaker.websitePrompt(name: model.name, details: model.details, style: model.style)
+                HStack {
+                    CopyButton(text: p, main: true)
+                    Button("Open chatgpt.com") { NSWorkspace.shared.open(PetMaker.website) }.buttonStyle(GuideButton())
+                }
+                PromptBox(text: p, height: 80)
+            }
+            step(3, "Bring the picture back") {
+                drop("Drop the finished picture here", "Download it from ChatGPT first. A screenshot won't work.")
+            }
+        }
+    }
+
+    @ViewBuilder private var ready: some View {
+        if let e = model.fresh, let s = try? PetShelf.open(e) {
+            VStack(spacing: 0) {
+                Stage(sprites: s, height: 250).padding(.top, 52)
+                headline("Here's \(e.name)!", "Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for Astra.", big: true).padding(.top, 30)
+                Button { actions.usePet(e); if !model.offerPhone(s) { actions.close() } } label: { Text("Use \(e.name)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
+                    .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction).padding(.top, 26)
+            }
+            .padding(.horizontal, 32)
+        }
+    }
+
+    @ViewBuilder private var phone: some View {
+        if let p = model.pocket {
+            VStack(spacing: 0) {
+                ZStack(alignment: .bottom) {
+                    RoundedRectangle(cornerRadius: 34, style: .continuous).fill(Color(red: 0.75, green: 0.89, blue: 0.96))
+                    Circle().fill(Color(red: 1, green: 0.79, blue: 0.3)).frame(width: 30).offset(x: -46, y: -70)
+                    Image(decorative: p.picture, scale: 1).resizable().interpolation(p.isPixels ? .none : .high).scaledToFit()
+                        .frame(height: 104).padding(.bottom, 12).offset(x: 12)
+                }
+                .frame(width: 162, height: 162)
+                .overlay(alignment: .topLeading) {
+                    Text(p.name).font(.system(size: 17, weight: .semibold, design: .rounded)).foregroundStyle(Color(red: 0.08, green: 0.15, blue: 0.23))
+                        .lineLimit(1).frame(maxWidth: 122, alignment: .leading).padding(20)
+                }.clipShape(.rect(cornerRadius: 34, style: .continuous))
+                .shadow(color: .black.opacity(0.2), radius: 14, y: 7)
+                .padding(.top, 14)
+                .accessibilityElement().accessibilityLabel("A widget with \(p.name) in it")
+                headline("Take \(p.name) with you?", "Optional: Claude can put \(p.name) on your iPhone's Home Screen. Tap to pet, and the mood changes through the day.\(p.isPixels ? " The widget is pixel art, so your pet's picture doesn't have to go on the web." : "")").padding(.top, 22)
+                VStack(spacing: 12) {
+                    step(1, "Ask Claude to make it") {
+                        Text("Claude opens with the request filled in. Press Return to send it.")
+                        HStack {
+                            Button("Open in Claude") {
+                                if DesktopApp.claude.isInstalled, let u = URL(string: DesktopApp.claude.link!(p.prompt)) { NSWorkspace.shared.open(u) }
+                                else { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.prompt, forType: .string); NSWorkspace.shared.open(URL(string: "https://claude.ai/new")!) }
+                            }
+                            .buttonStyle(GuideButton(main: true))
+                            CopyButton(text: p.prompt)
+                        }
+                        if !DesktopApp.claude.isInstalled { Text("The Claude app isn't on this Mac, so this opens the website and copies the request for you to paste.").font(.callout).foregroundStyle(.secondary) }
+                    }
+                    step(2, "Add it on your iPhone") {
+                        Text("When it's done, open the same chat in the Claude app on your iPhone and follow its steps. You need iOS 26.4 or later.")
+                    }
+                }
+                .padding(.top, 20)
+            }
+            .padding(.horizontal, 32)
+        }
+    }
+
+    // MARK: Pieces
+
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView { VStack(alignment: .leading, spacing: 14, content: content).padding(.horizontal, 32).padding(.top, 12).padding(.bottom, 24) }
+            .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22) } }
+    }
+
+    private var about: some View {
+        step(1, "Tell it about your pet") {
+            TextField("Name", text: $model.name, prompt: Text("Name, such as Mochi").foregroundStyle(.tertiary)).labelsHidden()
+            TextField("Details", text: $model.details, prompt: Text("Anything the photo doesn't show, such as a white tail tip").foregroundStyle(.tertiary), axis: .vertical)
+                .labelsHidden().lineLimit(2...3)
+            HStack(spacing: 6) {
+                ForEach(PetMaker.styles, id: \.self) { s in
+                    let on = model.style == s
+                    Button { model.style = s } label: {
+                        Text(s).font(.callout.weight(on ? .semibold : .regular)).foregroundStyle(on ? .white : .primary)
+                            .frame(maxWidth: .infinity).padding(.vertical, 6)
+                            .background { if on { Capsule().fill(palette.gradient) } else { Capsule().fill(.primary.opacity(0.07)) } }
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .accessibilityElement(children: .contain).accessibilityLabel("Style")
+        }
+        .textFieldStyle(GuideField())
+    }
+
+    /// Centered, under a picture.
+    private func headline(_ s: String, _ more: String, big: Bool = false) -> some View {
+        VStack(spacing: 7) {
+            Text(s).font(.system(size: big ? 34 : 27, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+            Text(more).foregroundStyle(.primary.opacity(0.7)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    private func title(_ s: String, _ more: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(s).font(.system(size: 27, weight: .bold, design: .rounded)).accessibilityAddTraits(.isHeader)
+            Text(more).foregroundStyle(.primary.opacity(0.7)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.bottom, 4)
+    }
+
+    private func step(_ n: Int, _ s: String, done: Bool = false, @ViewBuilder _ content: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Group { if done { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) } else { Text("\(n)").font(.system(size: 14, weight: .bold, design: .rounded)) } }
+                .foregroundStyle(.white).frame(width: 26, height: 26)
+                .background { if done { Circle().fill(Color(red: 0.14, green: 0.52, blue: 0.28)) } else { Circle().fill(palette.gradient) } }
+                .accessibilityElement().accessibilityLabel(done ? "Step \(n), done" : "Step \(n)")
+            VStack(alignment: .leading, spacing: 9) {
+                Text(s).font(.headline).padding(.top, 4)
+                content().fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background { Panel() }
+    }
+
+    private func choice(_ icon: String, _ s: String, _ more: String, main: Bool = false, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            HStack(spacing: 14) {
+                if main { IconTile(icon: icon, palette: palette, size: 40) } else {
+                    Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(palette.accent).frame(width: 40, height: 40)
+                        .background(palette.accent.opacity(0.13), in: .rect(cornerRadius: 12, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 2) { Text(s).font(.headline); Text(more).font(.callout).foregroundStyle(.secondary) }
+                Spacer()
+                Image(systemName: "chevron.right").fontWeight(.semibold).foregroundStyle(main ? AnyShapeStyle(palette.accent) : AnyShapeStyle(.tertiary))
+            }
+            .padding(12)
+        }
+        .buttonStyle(CardButton())
+    }
+
+    private func drop(_ s: String, _ more: String, tall: Bool = false) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: "arrow.down.doc.fill").font(.system(size: tall ? 34 : 22)).foregroundStyle(palette.accent).padding(.bottom, 2).accessibilityHidden(true)
+            Text(s).font(.headline)
+            Text(more).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("Choose File…") { model.choose() }.buttonStyle(GuideButton(main: tall)).padding(.top, 6)
+            if let p = model.problem { Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).padding(.top, 4) }
+        }
+        .padding(.horizontal, 16).padding(.vertical, tall ? 44 : 16)
+        .frame(maxWidth: .infinity)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            shape.fill(palette.accent.opacity(0.06)).overlay { shape.strokeBorder(palette.accent.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])) }
+        }
+        .contentShape(.rect)
+        .dropDestination(for: URL.self) { files, _ in
+            guard let f = files.first else { return false }
+            model.add(f)
+            return true
+        }
+    }
+}
+
+/// The pet sitting and blinking, with a wave now and then.
+struct PetPreview: View {
+    let sprites: Sprites
+    let height: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.1, paused: still)) { t in
+            Image(decorative: frame(t.date.timeIntervalSinceReferenceDate), scale: 1).resizable().interpolation(.high)
+                .aspectRatio(192 / 208, contentMode: .fit).frame(height: height)
+        }
+        .accessibilityElement().accessibilityLabel(sprites.name)
+    }
+
+    private func frame(_ t: Double) -> CGImage {
+        guard !still else { return sprites.frame(.idle, 0) }
+        let at = t.truncatingRemainder(dividingBy: 6)
+        for (a, from) in [(Anim.idle, 1.5), (.wave, 3.5)] {
+            let i = Int((at - from) / sprites.pace(a))
+            if at >= from, i < sprites.count(a) { return sprites.frame(a, i) }
+        }
+        return sprites.frame(.idle, 0)
+    }
+}
+
+private struct PetCard: View {
+    let entry: PetShelf.Entry
+    let act: () -> Void
+    @State private var sprites: Sprites?
+    @State private var failed = false
+
+    var body: some View {
+        Button(action: act) {
+            VStack(spacing: 4) {
+                if let sprites { PetPreview(sprites: sprites, height: 84) }
+                else { Image(systemName: failed ? "questionmark.square.dashed" : "cat").font(.largeTitle).foregroundStyle(.tertiary).frame(height: 84) }
+                Text(entry.name).lineLimit(1)
+                if failed { Text("Can't be opened").font(.caption).foregroundStyle(.secondary) }
+            }
+            .fontWeight(.medium).padding(10).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(CardButton()).disabled(sprites == nil)
+        .task { sprites = try? PetShelf.open(entry); failed = sprites == nil }
+    }
+}
+
+private struct PromptBox: View {
+    let text: String
+    let height: CGFloat
+    var body: some View {
+        ScrollView { Text(text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10) }
+            .frame(height: height)
+            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 8))
+    }
+}
+
+private struct CopyButton: View {
+    let text: String
+    var main = false
+    @State private var copied: String?
+    var body: some View {
+        Button(copied == text ? "Copied" : "Copy Prompt") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = text
+        }
+        .buttonStyle(GuideButton(main: main))
+    }
+}
+
+@MainActor
+final class WelcomeWindow {
+    private var window: NSWindow?
+    private(set) var model: WelcomeModel?
+    private(set) var talkTo: (Brain) -> Void = { _ in }
+
+    func show(_ model: WelcomeModel? = nil, current: Sprites, talkTo: @escaping (Brain) -> Void = { _ in }, setUpServer: @escaping () -> Void = {},
+              usePet: @escaping (PetShelf.Entry?) -> Void) {
+        if window?.isVisible != true || model != nil {
+            let w = window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "Your Code Cat"
+            w.isReleasedWhenClosed = false
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            let m = model ?? WelcomeModel()
+            self.model = m
+            self.talkTo = talkTo
+            let host = NSHostingController(rootView: WelcomeView(
+                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, close: { [weak self] in self?.close() }), astra: try? Sprites.astra(), current: current))
+            host.sizingOptions = [] // or it adds the title bar's height
+            w.contentViewController = host
+            w.setContentSize(WelcomeView.size)
+            w.center()
+            window = w
+        }
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    var isOpen: Bool { window?.isVisible == true }
+    var content: NSView? { window?.contentView }
+    func close() { window?.close(); window?.contentViewController = nil; model = nil }
+}

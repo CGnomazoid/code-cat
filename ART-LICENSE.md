@@ -4,6 +4,8 @@ Astra, the default cat, is based on a real kitten. Her artwork is not covered by
 
 - `Resources/spritesheet.png`
 - `Resources/petting.png`
+- `Resources/phone.png`
+- `Resources/moments.png`
 - `Resources/turns.png`
 - `Resources/AppIcon.icns`
 - `claude-code-plugin/.claude-plugin/icon.png`

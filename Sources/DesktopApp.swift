@@ -44,14 +44,26 @@ struct DesktopApp: Sendable {
     var isInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil }
     var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
 
-    func send(_ prompt: String, then: @escaping (Outcome) -> Void) {
-        open(prompt, then: then) { page, _, pid in
+    /// With `pasting`, there's a picture on the clipboard to add first. It's only sent once that shows up in the chat.
+    func send(_ prompt: String, pasting: Bool = false, then: @escaping (Outcome) -> Void) {
+        let paste = Paste()
+        open(prompt, then: then) { page, waited, pid in
             guard page.composerContains(prompt) else {
                 // No link to fill it in: type into the empty message box, then check it on the next look.
                 if link == nil, let box = page.fields.first(where: { $0.text.isEmpty }) { box.node.type(prompt) }
                 return false
             }
-            if link == nil { return Self.pressReturn(pid) }
+            if pasting {
+                guard let before = paste.before else {
+                    guard let box = page.composer(prompt) else { return false }
+                    AXUIElementSetAttributeValue(box.el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                    paste.before = page.extras; paste.at = waited
+                    Self.key(9, .maskCommand, pid) // command-V
+                    return false
+                }
+                guard page.extras > before, waited - paste.at > 1.5 else { return false }
+            }
+            if link == nil { return Self.key(36, [], pid) } // return
             guard let b = page.button(sendButtons), b.enabled else { return false }
             return b.press()
         }
@@ -66,9 +78,13 @@ struct DesktopApp: Sendable {
         }
     }
 
-    private static func pressReturn(_ pid: pid_t) -> Bool {
+    private final class Paste { var before: Int?; var at = 0.0 }
+
+    @discardableResult
+    private static func key(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t) -> Bool {
         for down in [true, false] {
-            guard let e = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down) else { return false }
+            guard let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { return false }
+            e.flags = flags
             e.postToPid(pid)
         }
         return true
@@ -130,6 +146,9 @@ struct DesktopApp: Sendable {
         private(set) var buttons: [Node] = []
         private(set) var fields: [(node: Node, text: String)] = []
         private(set) var path: String?
+        private(set) var images = 0
+        /// Goes up when a picture is added to the message: its thumbnail and remove button.
+        var extras: Int { buttons.count + images }
 
         init(app: AXUIElement) {
             let top = Node(el: app)
@@ -140,6 +159,7 @@ struct DesktopApp: Sendable {
                 let n = queue[i]; i += 1
                 switch n.role {
                 case "AXButton": buttons.append(n)
+                case "AXImage": images += 1
                 case "AXTextArea", "AXTextField":
                     if n.attr(kAXSubroleAttribute) as? String != "AXSearchField" { fields.append((n, n.attr(kAXValueAttribute) as? String ?? "")) }
                 case "AXWebArea": if path == nil, let u = n.attr("AXURL") as? URL { path = u.path }
@@ -151,10 +171,12 @@ struct DesktopApp: Sendable {
 
         func button(_ labels: [String]) -> Node? { buttons.first { labels.contains($0.label) } }
 
-        func composerContains(_ prompt: String) -> Bool {
+        func composerContains(_ prompt: String) -> Bool { composer(prompt) != nil }
+
+        func composer(_ prompt: String) -> Node? {
             func squash(_ s: String) -> String { s.filter { !$0.isWhitespace } }
             let want = squash(prompt)
-            return fields.contains { squash($0.text) == want }
+            return fields.first { squash($0.text) == want }?.node
         }
     }
 }

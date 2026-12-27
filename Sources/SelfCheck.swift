@@ -42,7 +42,7 @@ extension Pet {
         for _ in 0..<3600 {
             testClock! += 1.0 / 30
             tick(mouse: .zero)
-            let s = gaze.map { "look\($0)" } ?? anim.map { "\($0)" } ?? "sit"
+            let s = gaze.map { "look\($0)" } ?? anim.map { "\($0)" } ?? scene?.name ?? "sit"
             if s != was { log.append(String(format: "%.1f ", testClock! - 10_000) + s); was = s }
         }
         print("idle:", log.joined(separator: ", "))
@@ -68,6 +68,8 @@ extension Pet {
         hand("click-and-rest", 4) { _ in CGPoint(x: 0.5, y: 0.75) }
         hand("stroke-then-leave", 5) { CGPoint(x: $0 < 4 ? 0.5 + 0.09 * sin($0 * 8) : 1.4, y: 0.82) }
         hand("body", 3) { CGPoint(x: 0.68, y: 0.3 + 0.1 * sin($0 * 10)) }
+        hand("chin", 3) { CGPoint(x: 0.6 + 0.02 * sin($0 * 10), y: 0.44) }
+        hand("back", 4) { CGPoint(x: 0.33, y: 0.46 - 0.08 * $0) }
         // New behaviours, on the same fake clock.
         func wait(_ seconds: Double, mouse: CGPoint, until done: () -> Bool = { false }) -> Double {
             let start = testClock!
@@ -76,6 +78,7 @@ extension Pet {
         }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         secondsAway = { 0 }
+        onCall = { false }
         calm = { false }
         strokes = Petting(); bare(.handle)
         let area = screenArea, start = fit(CGPoint(x: area.maxX - 200, y: area.minY + 80), in: area)
@@ -87,9 +90,16 @@ extension Pet {
         secondsAway = { 400 }
         _ = wait(60, mouse: spot) { dozing }
         expect("dozes when you're away", dozing)
+        _ = wait(8, mouse: spot)
+        expect("curls up and keeps breathing", dozing && scene?.name == "asleep" && scene!.at >= scene!.loopFrom!); shot("asleep")
         secondsAway = { 0 }
         _ = wait(2, mouse: spot) { !dozing }
         expect("wakes when you're back", !dozing)
+        _ = wait(1, mouse: spot)
+        for (n, strip) in [("licking", sprites.lick(times: 2)), ("yawning", sprites.yawn)] {
+            let there = act(n, strip); let took = wait(6, mouse: spot) { scene == nil }
+            expect(String(format: "\(n) plays once and ends (%.1fs)", took), there && scene == nil && took > 1 && took < 4)
+        }
         sit()
         hear(URL(string: "code-cat://needs?id=a&from=claude-desktop")!)
         expect("needs you: waiting pose, coral handle", anim == .waiting && bar.alert)
@@ -129,7 +139,7 @@ extension Pet {
         do {
             // The jump between looking and facing you should happen behind closed eyes, and be quick.
             sit(); _ = wait(4, mouse: spot) { gaze == nil && anim == nil }; sit(); nextFidget = 1e9
-            // To her left, where there's no in-between art yet.
+            let astra = sprites; sprites = astra.plain()
             let there = CGPoint(x: feet.x - 400, y: feet.y + catSize.height * 0.66)
             var shut = false
             let turn = wait(1, mouse: there) { shut = shut || eyesShut; return gaze != nil }
@@ -138,20 +148,34 @@ extension Pet {
             closing = blinkEnds != nil && frame == 2
             let back = wait(1, mouse: there) { anim == nil }
             expect(String(format: "blinks into a look (%.2fs) and back out (%.2fs)", turn, back), shut && closing && turn < 0.15 && back <= 0.31)
+            sprites = astra
+            for (side, x, d) in [("right", 400.0, 4), ("left", -400.0, 12)] {
             sit(); nextFidget = 1e9
-            let right = CGPoint(x: feet.x + 400, y: there.y)
+            let right = CGPoint(x: feet.x + x, y: there.y)
             var steps = 0, blinked = false
             _ = wait(1, mouse: right) { steps = max(steps, turnStep); blinked = blinked || eyesShut; return gaze != nil }
-            expect("turns right through the in-between frame, no blink", steps == 1 && !blinked && gaze == 4)
+            expect("turns \(side) through the in-between frame, no blink", steps == 1 && !blinked && gaze == d)
             _ = wait(6, mouse: right) { turningBack != nil }
             let home = wait(1, mouse: right) { turningBack == nil }
             expect(String(format: "and back the same way (%.2fs)", home), anim == nil && gaze == nil && home < 0.3)
+            }
         }
         store.set(true, forKey: "menuBar"); updateMenuBar()
         let bar1 = menuBar.isShown, items = NSMenu()
         menuBar.menuNeedsUpdate(items)
         store.set(false, forKey: "menuBar"); updateMenuBar()
         expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call Astra Here" && items.items.last?.title == "Quit Code Cat" && menu().items.first?.title == "Talk To")
+        store.set(true, forKey: "calls")
+        sit(); onCall = { true }; nextCallCheck = 0
+        _ = wait(0.1, mouse: spot)
+        let rang = !phone.isHidden && anim == .jump && Calls.phone.count == 4 && phone.contents != nil
+        _ = wait(3, mouse: spot); shot("phone")
+        onCall = { false }
+        _ = wait(3, mouse: spot)
+        expect("a phone comes up during a call, then goes", rang && phone.isHidden)
+        expect("only calls count", Calls.isCall("com.apple.FaceTime") && Calls.isCall("com.google.Chrome.helper") && Calls.isCall("com.microsoft.teams2")
+            && !Calls.isCall("local.codecat") && !Calls.isCall("com.apple.VoiceMemos") && !Calls.isCall("com.google.ChromeRemoteDesktop"))
+        print("using the microphone now:", Calls.listeners())
         noticeBanner(in: NSScreen.screens[0].frame, now)
         _ = wait(1, mouse: spot)
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
@@ -166,6 +190,8 @@ extension Pet {
             let ready = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
             func press(_ s: Selector) { _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: s) }
             bar.setText(""); shot("8-tab-hint")
+            store.set("apple", forKey: "brain"); brainChanged(); shot("8-tab-hint-long")
+            store.set(first.rawValue, forKey: "brain"); brainChanged()
             bar.setText("What should I name my boat? Something with a pun")
             var seen = [brain]
             for _ in ready.dropFirst() { press(#selector(NSResponder.insertTab(_:))); seen.append(brain); shot("9-tab-\(brain)") }
@@ -175,6 +201,26 @@ extension Pet {
             expect("shift-tab goes back one", brain == seen.last)
             expect("the draft survives switching", bar.field.stringValue.hasPrefix("What should I name") && bar.mode == .compose)
             store.set(before, forKey: "brain"); brainChanged(); bar.setText("")
+        }
+        do {
+            var sent: String?
+            let was = bar.onSend
+            bar.onSend = { sent = $0 }
+            bar.setText(""); bar.picture = sprites.frame(.idle, 0); shot("10-picture")
+            _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            expect("a screenshot can go without words", sent == "Take a look at this screenshot.")
+            bar.setText("Why is this button purple?"); shot("10-picture-text")
+            bar.picture = nil; bar.setText(""); sent = nil
+            _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            expect("nothing to send without either", sent == nil)
+            bar.onSend = was
+            let board = NSPasteboard.withUniqueName()
+            board.clearContents(); board.setString("mine", forType: .string)
+            let borrowed = Screenshot.borrowClipboard(for: sprites.frame(.idle, 0), on: board)
+            let held = board.data(forType: .png) != nil
+            borrowed?.giveBack(to: board)
+            expect("the clipboard is given back", held && board.string(forType: .string) == "mine")
+            board.releaseGlobally()
         }
         summon()
         expect("summon again closes it", bar.mode == .handle)
@@ -206,6 +252,100 @@ extension Pet {
         exit(0)
     }
 
+    /// `--check-welcome DIR`: draws every page of the guide, and has a made-up version 3 pet arrive while it waits.
+    func checkWelcome(into dir: String) async {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: place) }
+        func hatch(_ id: String, _ name: String) throws {
+            // Astra's frames in ChatGPT's version 3 layout.
+            let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            func put(_ i: CGImage, _ row: Int, _ col: Int) { c.draw(i, in: CGRect(x: col * 192, y: 3536 - (row + 1) * 208, width: 192, height: 208)) }
+            for a in Anim.allCases { for f in 0..<4 { put(sprites.frame(a, f), a.rawValue, f) } }
+            put(sprites.frame(.idle, 0), 0, 6)
+            for d in 0..<16 { put(sprites.gaze(d), 9 + d / 8, d % 8) }
+            for r in 11..<17 { for f in 0..<4 { put(sprites.frame(.runRight, f), r, f) } }
+            let folder = place.appending(path: id, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: folder.appending(path: "sheet.png"))
+            try Data("{\"id\":\"\(id)\",\"displayName\":\"\(name)\",\"spriteVersionNumber\":3,\"spritesheetPath\":\"sheet.png\"}".utf8).write(to: folder.appending(path: "pet.json"))
+        }
+        func shot(_ name: String) async {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let v = welcome.content, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return print("FAIL no picture of", name) }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "w-\(name).png"))
+        }
+        do {
+            // Who to talk to: every palette in light and dark, with some of them missing.
+            let first = store.string(forKey: "brain")
+            let asks = WelcomeModel(brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
+            showWelcome(asks)
+            expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size)
+            for dark in [false, true] {
+                welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                for b in Brain.allCases {
+                    asks.pick = b
+                    await shot("0-talk-\(b.rawValue)-\(dark ? "dark" : "light")")
+                    let p = Palette(b, dark: dark)
+                    let least = min(Palette.contrast(0xFFFFFF, p.fill), Palette.contrast(0xFFFFFF, p.deep), Palette.contrast(p.tint, p.page))
+                    expect("\(b.name) reads well in \(dark ? "dark" : "light") (\(String(format: "%.1f", least)))", least >= 4.5)
+                }
+            }
+            asks.pick = .siri; asks.chosen(keep: false)
+            expect("skipping keeps the one in use", asks.page == .start && asks.pick == .claude && store.string(forKey: "brain") == first)
+            welcome.talkTo(.chatGPT)
+            expect("a choice is saved and used", store.string(forKey: "brain") == "chatGPT" && brain == .chatGPT)
+            store.set(first, forKey: "brain"); brainChanged()
+
+            let empty = WelcomeModel(page: .start, place: place, hasApp: true)
+            welcome.show(empty, current: sprites) { _ in }
+            welcome.content?.window?.appearance = NSAppearance(named: .aqua)
+            await shot("1-start")
+            empty.page = .have; await shot("2-have-none")
+            empty.page = .make; empty.name = "Mochi"; empty.details = "White tail tip"
+            empty.makerOn = false; await shot("3-make")
+            empty.page = .website; await shot("4-website")
+            let bad = URL(filePath: dir).appending(path: "w-1-start.png")
+            empty.add(bad); expect("a wrong picture is explained: \(empty.problem ?? "-")", empty.page == .website && empty.problem != nil)
+            empty.page = .make
+            try hatch("mochi", "Mochi")
+            empty.look()
+            expect("a new pet shows up by itself", empty.page == .ready && empty.fresh?.name == "Mochi")
+            await shot("5-ready")
+            let m = try PetShelf.open(empty.fresh!)
+            expect("version 3 opens: 4 frames each, looks around", Anim.allCases.allSatisfy { m.count($0) == 4 } && m.hasGaze && m.turn(to: 12).count == 1)
+            try hatch("biscuit", "Biscuit")
+            let two = WelcomeModel(page: .have, brain: .chatGPT, place: place, hasApp: false)
+            welcome.show(two, current: sprites) { _ in }
+            welcome.content?.window?.appearance = NSAppearance(named: .darkAqua)
+            await shot("6-have-two")
+            expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
+            two.page = .make; await shot("7-make-no-app")
+            // The iPhone widget, for Astra and for someone's own pet. Run the code through Claude's widget checker too.
+            for (who, pet) in [("astra", sprites), ("pixels", m)] {
+                expect("\(who) gets a widget", two.offerPhone(pet) && two.page == .phone)
+                await shot("8-phone-\(who)")
+                guard let p = two.pocket else { continue }
+                try Data(p.code.utf8).write(to: URL(filePath: dir).appending(path: "widget-\(who).js"))
+                expect("\(who): the request fits in a link (\(p.prompt.count))", p.prompt.count < DesktopApp.maxPrompt && !p.code.contains("__"))
+            }
+            // Live with it for a minute: every animation and direction has to draw.
+            sprites = m
+            testClock = now; secondsAway = { 0 }; calm = { false }; sit()
+            for i in 0..<1800 { testClock! += 1.0 / 30; let a = Double(i) / 90; tick(mouse: CGPoint(x: feet.x + 400 * cos(a), y: feet.y + 400 * sin(a))) }
+            for a in Anim.allCases { play(a); for _ in 0..<60 { testClock! += 1.0 / 30; tick(mouse: .zero) } }
+            testClock = nil
+            expect("lives happily as the pet", anim == nil || !loops)
+        } catch { print("FAIL", error.localizedDescription) }
+        let odd = PetMaker.prompt(name: "Mo\nchi & \"Co\"", details: "50% fluff + 1 tooth? #1", style: "Pixel art")
+        let back = URLComponents(url: PetMaker.link(odd), resolvingAgainstBaseURL: false)?.queryItems?.first
+        expect("the link carries the whole prompt", back?.name == "prompt" && back?.value == odd && odd.contains("Mo chi"))
+        expect("menu offers the guide", menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Make or Find Your Pet…" })
+        exit(0)
+    }
+
     /// `--check-talk DIR BRAIN [SERVER MODEL]`: asks a real model two linked questions, and draws the bubble and settings.
     func checkTalking(into dir: String, _ args: [String]) async {
         func shot(_ v: NSView?, _ name: String) {
@@ -222,6 +362,13 @@ extension Pet {
             ask(q)
             while bubble.model.busy { try? await Task.sleep(for: .milliseconds(100)) }
             print(String(format: "%.1fs", Date().timeIntervalSince(start)), bubble.model.problem.map { "PROBLEM " + $0 } ?? bubble.model.answer)
+        }
+        do {
+            compose(); bar.picture = sprites.frame(.idle, 0)
+            ask("What animal is in this picture? One word.")
+            while bubble.model.busy { try? await Task.sleep(for: .milliseconds(100)) }
+            print("picture:", bubble.model.problem.map { "PROBLEM " + $0 } ?? bubble.model.answer, "| given back:", bar.picture != nil)
+            bar.picture = nil; bar.setText("")
         }
         try? await Task.sleep(for: .milliseconds(300))
         shot(bubble.panel.contentView, "bubble-\(args[0])")

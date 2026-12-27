@@ -55,6 +55,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var shortcut: Shortcut?
     let bubble = Bubble()
     let settings = SettingsWindow()
+    let welcome = WelcomeWindow()
     lazy var menuBar = MenuBar { [weak self] in self?.fill($0, fromMenuBar: true) }
     var chat: Chat?
     var brain = Brain.claude
@@ -86,6 +87,12 @@ final class Pet: NSObject, NSWindowDelegate {
     var run: Run?
     var lastTick = 0.0
     var dozing = false
+    var scene: Scene?                // licking, yawning, sleeping
+    struct Scene { let name: String; let strip: Sprites.Strip; let loopFrom: Int?; var at = 0 }
+    let phone = CALayer()            // in front of her while you're on a call
+    var nextCallCheck = 0.0
+    var onCall: () -> Bool = Calls.isOnCall
+    var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
     var waiting: [String: (since: Double, inApp: Bool, tab: String?)] = [:]  // Claude Code sessions that need an answer
     var working: [String: Double] = [:]  // sessions busy right now
@@ -130,9 +137,11 @@ final class Pet: NSObject, NSWindowDelegate {
         panel.contentView = root
         cat.wantsLayer = true
         sprite.minificationFilter = .trilinear
+        sprite.shadowColor = .black // follows the outline of whichever pet is drawn
+        sprite.shadowOpacity = 0.35
         cat.layer?.addSublayer(sprite)
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "summon": true, "menuBar": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true])
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -161,6 +170,8 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
         bar.onCompose = { [weak self] in self?.compose() }
+        bar.onResize = { [weak self] in self?.layoutBar(animated: false) }
+        bar.onScreenshot = { [weak self] in self?.takeScreenshot() }
         bar.onVoice = { [weak self] in self?.talk() }
         bar.onSend = { [weak self] in self?.send($0) }
         bar.onCancel = { [weak self] in self?.setBar(.handle) }
@@ -270,21 +281,57 @@ final class Pet: NSObject, NSWindowDelegate {
         setBar(.handle)
         play(.waiting, loop: true)
         offerAccessOnce("askedForSend")
-        app.send(text) { [weak self] outcome in
-            if outcome != .failed { self?.bar.setText("") } // keep the draft if the app never opened
-            self?.finish(outcome)
+        let borrowed = bar.picture.flatMap { Screenshot.borrowClipboard(for: $0) }
+        app.send(text, pasting: borrowed != nil) { [weak self] outcome in
+            guard let self else { return }
+            if outcome != .failed { self.bar.setText(""); self.bar.picture = nil } // keep the draft if the app never opened
+            self.finish(outcome)
+            if borrowed != nil, outcome == .openedOnly {
+                // Left on the clipboard for them to paste.
+                self.say("I couldn't send that one by myself. If your screenshot isn't in the chat, press ⌘V there to add it, then send.")
+            } else { borrowed?.giveBack() }
         }
+    }
+
+    func takeScreenshot() {
+        guard Screenshot.isAllowed else {
+            play(.sad)
+            // The first time, macOS asks. After that, only System Settings can change it.
+            if !CGRequestScreenCaptureAccess(), store.bool(forKey: "askedForScreen") {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+            }
+            store.set(true, forKey: "askedForScreen")
+            return say("To take screenshots, allow Code Cat to record your screen in System Settings. Then quit and open me again.")
+        }
+        setBar(.handle)
+        Task {
+            panel.alphaValue = 0 // out of the way of whatever is behind her
+            let shot = await Screenshot.take()
+            panel.alphaValue = 1
+            guard let shot else { return }
+            bar.picture = shot
+            compose()
+        }
+    }
+
+    /// Something she has to tell you herself, in her bubble.
+    func say(_ s: String) {
+        closeBubble()
+        bubble.model.problem = nil; bubble.model.busy = false; bubble.model.answer = s
+        bubble.open()
     }
 
     /// Asks a model that answers in her bubble. The text box stays open for a follow-up.
     func ask(_ text: String) {
         dictation.stop()
         bar.setText("")
+        let picture = bar.picture
+        bar.picture = nil
         if chat?.brain != brain { chat = Chat(brain: brain, store: store) }
         bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.busy = true
         bubble.open()
         play(.paw, loop: true)
-        chat?.ask(text, as: sprites.name, onText: { [weak self] all in
+        chat?.ask(text, picture: picture, as: sprites.name, onText: { [weak self] all in
             guard let self else { return }
             if self.bubble.model.answer.isEmpty, self.anim == .paw { self.sit() }
             self.bubble.model.answer = all
@@ -293,7 +340,7 @@ final class Pet: NSObject, NSWindowDelegate {
             self.bubble.model.busy = false
             if let problem {
                 self.bubble.model.problem = Self.plain(problem)
-                if self.bar.mode == .compose, self.bar.field.stringValue.isEmpty { self.bar.setText(text) } // give the question back
+                if self.bar.mode == .compose, self.bar.field.stringValue.isEmpty { self.bar.setText(text); self.bar.picture = picture } // give the question back
                 self.play(.sad)
             }
         })
@@ -391,16 +438,44 @@ final class Pet: NSObject, NSWindowDelegate {
     // MARK: Animation
 
     func play(_ a: Anim, loop: Bool = false, times: Int = 1) {
-        dozing = false; repeats = times; blinkEnds = nil
+        dozing = false; scene = nil; repeats = times; blinkEnds = nil
         anim = a; loops = loop; frame = 0; gaze = nil; glance = nil; pose = nil; strokes = Petting(); eyesShut = false; turnStep = 0; turningBack = nil
-        nextFrame = now + a.frameTime
+        nextFrame = now + sprites.pace(a)
         show(sprites.frame(a, 0))
+    }
+
+    /// Plays a strip once, or keeps repeating it from `loopFrom`. False if this pet has no art for it.
+    @discardableResult
+    func act(_ name: String, _ strip: Sprites.Strip?, loopFrom: Int? = nil) -> Bool {
+        guard let strip, !strip.isEmpty else { return false }
+        sit()
+        scene = Scene(name: name, strip: strip, loopFrom: loopFrom)
+        nextFrame = now + strip[0].time
+        show(strip[0].image)
+        return true
+    }
+
+    /// A yawn, then she curls up. Pets without that art just close their eyes.
+    func fallAsleep() {
+        if let down = sprites.lieDown, let sleep = sprites.asleep {
+            if isCalm { act("asleep", [sleep[0]], loopFrom: 0) }
+            else { let before = (sprites.yawn ?? []) + down; act("asleep", before + sleep, loopFrom: before.count) }
+        } else { show(sprites.eyesClosed) }
+        dozing = true
+    }
+
+    func wake() {
+        let curled = scene.map { $0.at >= ($0.loopFrom ?? 0) } ?? false
+        if curled, !isCalm, act("getting up", sprites.getUp) { return }
+        play(.idle) // a slow blink, and she's up
     }
 
     func show(_ image: CGImage, petting: Bool = false) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         sprite.contents = image
+        sprite.shadowRadius = 3 * scale
+        sprite.shadowOffset = CGSize(width: 0, height: -2 * scale)
         // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
         let s = catSize
         sprite.frame = petting ? CGRect(x: s.width * 17 / 192, y: s.height * 0.011, width: s.width * 0.97, height: s.height * 0.97)
@@ -424,7 +499,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func sit() {
-        dozing = false; eyesShut = false; blinkEnds = nil; turnStep = 0; turningBack = nil
+        dozing = false; scene = nil; eyesShut = false; blinkEnds = nil; turnStep = 0; turningBack = nil
         anim = nil; gaze = nil; glance = nil; pose = nil
         nextFidget = now + .random(in: 2.5...6)
         show(sprites.frame(.idle, 0))
@@ -453,7 +528,7 @@ final class Pet: NSObject, NSWindowDelegate {
         checkClaude(t)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
         if hidden { return }
-        if isCalm, anim == nil, run == nil, pose == nil, testClock == nil {
+        if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
             if restingTick % 3 != 0 { return }
         }
@@ -462,6 +537,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let petted = updatePetting(mouse, t)
         purr.set(petted && store.bool(forKey: "purr") && testClock == nil)
         updateReactions(t)
+        updateCall(t)
         if petted { lastTick = t; return }
         updateRunning(t)
 
@@ -469,15 +545,24 @@ final class Pet: NSObject, NSWindowDelegate {
             guard t >= nextFrame else { return }
             frame += 1
             if let end = blinkEnds, frame >= end { return sit() }
-            nextFrame = t + (blinkEnds == nil ? a.frameTime : 0.07)
+            nextFrame = t + (blinkEnds == nil ? sprites.pace(a) : 0.07)
             if frame < sprites.count(a) * repeats || loops { show(sprites.frame(a, frame)) } else { sit() }
             return
         }
 
-        if dozing {
-            if secondsAway() < 1 { play(.idle) } // a slow blink, and she's up
-            return
+        if dozing, secondsAway() < 1 { return wake() }
+        if var s = scene {
+            guard t >= nextFrame else { return }
+            s.at += 1
+            if s.at == s.strip.count {
+                guard let l = s.loopFrom else { return sit() }
+                s.at = l
+            }
+            scene = s
+            nextFrame = t + s.strip[s.at].time
+            return show(s.strip[s.at].image)
         }
+        if dozing { return }
         if let w = watch, t > w.until { watch = nil }
         let target = sprites.hasGaze ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 ? mouse : nil) : nil
         if target != nil { glance = nil } // something real to watch
@@ -517,13 +602,15 @@ final class Pet: NSObject, NSWindowDelegate {
             faceForward()
         } else if t >= nextFidget {
             if !waiting.isEmpty { return play(.waiting, times: 2) }
-            if secondsAway() > 300 { dozing = true; return show(sprites.eyesClosed) }
+            if secondsAway() > 300 { return fallAsleep() }
             if isCalm { return play(.idle) }
             if !working.isEmpty, Bool.random() { return play(.paw, times: 2) } // busy paws while Claude works
-            switch Int.random(in: 0..<10) {
+            switch Int.random(in: 0..<12) {
             case 0: play(.paw)
             case 1: play(.curious)
             case 2...5 where sprites.hasGaze: lookAround()
+            case 6: if !act("licking", sprites.lick(times: .random(in: 2...4))) { play(.idle) }
+            case 7: if !act("yawning", sprites.yawn) { play(.idle) }
             default: play(.idle) // blink
             }
         }
@@ -542,12 +629,13 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         let starting = pose == nil
         if starting {
-            anim = nil; gaze = nil; glance = nil
+            anim = nil; scene = nil; dozing = false; gaze = nil; glance = nil
+            beat = 0; nextBeat = t + 0.28
             eyesClosed = false; nextEyes = t + 0.4; nextPose = 0
             if bar.mode == .buttons { setBar(.handle) }
         }
         var changed = starting
-        let want = Petting.pose(at: spot)
+        let want = Petting.pose(at: spot, extras: sprites.hasMorePetting)
         if want != pose, t >= nextPose { pose = want; nextPose = t + 0.4; changed = true }
         if t >= nextEyes {
             // Mostly blissed out, with a peek now and then.
@@ -555,7 +643,8 @@ final class Pet: NSObject, NSWindowDelegate {
             nextEyes = t + (eyesClosed ? .random(in: 1.6...3.2) : .random(in: 0.4...0.8))
             changed = true
         }
-        if changed, let pose { show(sprites.pet(pose, eyesClosed: eyesClosed), petting: sprites.hasPettingArt) }
+        if t >= nextBeat { beat += 1; nextBeat = t + 0.28; changed = changed || pose?.angle.isExtra == true }
+        if changed, let pose { show(sprites.pet(pose, eyesClosed: eyesClosed, beat: beat), petting: sprites.hasPettingArt && !pose.angle.isExtra) }
         return true
     }
 
@@ -624,7 +713,9 @@ final class Pet: NSObject, NSWindowDelegate {
             }
         }
         pets.addItem(.separator())
+        add("Make or Find Your Pet…", #selector(openWelcome), to: pets)
         add("Add Pet…", #selector(addPet), to: pets)
+        add("Put on Your iPhone…", #selector(openPhone), to: pets)
         add("Show Pets in Finder", #selector(showPets), to: pets)
         m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets
         m.addItem(.separator())
@@ -646,15 +737,35 @@ final class Pet: NSObject, NSWindowDelegate {
         brainChanged()
     }
     func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
+    @objc func openWelcome() {
+        store.set(true, forKey: "welcomed")
+        showWelcome(welcome.isOpen ? nil : WelcomeModel(brain: brain, isReady: { [store] in $0.isReady(store) }))
+    }
+    @objc func openPhone() {
+        let m = WelcomeModel(brain: brain)
+        guard m.offerPhone(sprites) else { return }
+        showWelcome(m)
+    }
+    func showWelcome(_ m: WelcomeModel?) {
+        welcome.show(m, current: sprites,
+                     talkTo: { [weak self] in self?.store.set($0.rawValue, forKey: "brain"); self?.brainChanged() },
+                     setUpServer: { [weak self] in self?.showSettings(tab: 1) }) { [weak self] in self?.usePet($0) }
+    }
+    /// The first time, unless they've already brought their own pet.
+    func welcomeOnce() {
+        guard !store.bool(forKey: "welcomed"), store.string(forKey: "pet") == nil else { return }
+        openWelcome()
+    }
     @objc func openSettings() { showSettings() }
 
     func showSettings(tab: Int = 0) {
         settings.show(store: store, actions: SettingsActions(
             brainChanged: { [weak self] in self?.brainChanged() },
             resize: { [weak self] in self?.resize(to: $0) },
-            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0 },
+            toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0 },
             usePet: { [weak self] in self?.usePet($0) },
             addPet: { [weak self] in self?.addPet() },
+            makePet: { [weak self] in self?.openWelcome() },
             allowAccess: { [weak self] in self?.askForAccess() }), tab: tab)
     }
 

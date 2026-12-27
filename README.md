@@ -54,6 +54,7 @@ You can say no to all of these and still pet her and type to her.
 | **Accessibility** | Pressing Send and starting voice in Claude or ChatGPT, and typing into Siri. Your Mac will say she wants to control your computer. | Your message still shows up in Claude or ChatGPT, but you have to press Return yourself. No voice in those apps, and no typing to Siri. |
 | **Local network** | Using an AI model on another computer in your house, if you have one. | That model won't answer. |
 | **Microphone** | Dictation. | No dictation. |
+| **Screen Recording** | Screenshots, only when you click that button. | No screenshots. |
 
 For Accessibility, a little card pops up next to System Settings and shows you what to click. On macOS 27.3 or later you can allow just the app she's talking to instead of your whole Mac. Pick that one.
 
@@ -61,25 +62,33 @@ You can change any of these later in **System Settings › Privacy & Security**.
 
 ## First things to try
 
-![The three buttons under Astra, and her text box](docs/buttons.png)
+![The buttons under Astra, and her text box with a screenshot in it](docs/buttons.png)
 
 - **Pet her.** Click her, then rub her head, cheeks or body.
 - **Type to Claude.** Hover over her, click the pencil, type, press Return. Press Tab while typing to ask someone else, such as ChatGPT or Siri.
-- **Talk to Claude.** The microphone is dictation. The sound wave is voice chat.
+- **Talk to Claude.** The microphone is dictation. The camera takes a screenshot: drag out an area, or press Space and click a window. The sound wave is voice chat.
 - **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
-- **Ignore her.** She looks around, watches your cursor, looks up at notifications, and falls asleep if you're gone for five minutes.
+- **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, gets a little phone when you're on a call, and curls up to sleep if you're gone for five minutes.
 
 ## Make her yours
 
 ### Bring your own pet
 
-Right-click her and open **Pet**.
+The first time you open Code Cat, a guide helps you do this. To see it again, right-click her and choose **Pet › Make or Find Your Pet…**
 
-- If ChatGPT saved a pet on your Mac, it's already there under **From ChatGPT**.
-- If not, click **Add Pet…** and pick the sprite sheet or zip.
+- **Don't have one yet?** Pick **Make my pet**. It writes the prompt for you and opens ChatGPT with it filled in. You add a photo and press Return. When ChatGPT saves your pet on this Mac, the guide finds it.
+- **Already made one in ChatGPT?** Pick **I already have a ChatGPT pet**. If it's on this Mac, it's already in the list. If not, drop in its sprite sheet or zip.
+
+This works best with the ChatGPT app for Mac. There's also a prompt for the ChatGPT website, but it may take a few tries.
 
 Your pet will purr and close its eyes when you pet it, but the hand only shows up for Astra. Pick **Astra** if you want her back.
+
+### Put your pet on your iPhone
+
+The guide can also have Claude make a Home Screen widget of your pet. It's optional. You need the Claude app on an iPhone with iOS 26.4 or later. To do it later, right-click your pet and choose **Pet › Put on Your iPhone…**
+
+Astra uses her real pictures. Your own pet is drawn as pixel art, so its pictures don't have to be put on the web.
 
 ### Choose who she talks to
 
@@ -143,7 +152,7 @@ PNG or WebP, transparent background, 8 columns of 192 × 208 pixel cells:
 | 8, 9 | Two fidgets |
 | 10, 11 | Looking in 16 directions, clockwise from straight up (optional) |
 
-That's 1536 × 2288 pixels, or 1536 × 1872 without the last two rows. Other sizes work if the proportions match and it's 768 to 8192 pixels wide. Rows can have fewer than eight frames. If a row is empty she just sits, but the first row can't be empty.
+That's 1536 × 2288 pixels, or 1536 × 1872 without the last two rows. ChatGPT's newer 17-row sheets (1536 × 3536) work too. Other sizes work if the proportions match and it's 768 to 8192 pixels wide. Rows can have fewer than eight frames. If a row is empty she just sits, but the first row can't be empty.
 
 In a zip, the sheet goes at the top level or one folder down. Call it `spritesheet.webp` or `spritesheet.png`, or point to it with `spritesheetPath` in a `pet.json`.
 
@@ -172,6 +181,8 @@ I don't have a server and I don't collect anything.
 - **Your messages** go to whoever you picked, so their privacy policy applies. Apple Intelligence and Ollama models on your Mac stay on your Mac. If your server needs a key, it's saved in your Keychain.
 - **Dictation** happens on your Mac. It might download Apple's speech model the first time.
 - **Accessibility** lets her read the front window of Claude, ChatGPT or Siri to find the right button or text box and check that your message is there. She doesn't save any of it.
+- **Screenshots** are only taken when you click the button, and only go to whoever you picked, with your message. For Claude, ChatGPT and Siri, the picture goes on your clipboard for a moment, then what was there is put back.
+- **Calls:** she checks which app is using the microphone, so she can show a little phone while you're on a call. She doesn't listen, and doesn't know who you're talking to.
 - **Notifications:** she can tell that one popped up, not what it says.
 - **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.
 
