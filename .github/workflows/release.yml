@@ -1,0 +1,70 @@
+# Every push to main builds Code Cat.dmg and publishes it as the next version (1.0.1, 1.0.2, ...).
+# For a bigger step, such as 1.1, publish that release by hand and this carries on from it.
+# To push without a release, put [skip ci] in the commit message.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One at a time, so two pushes never claim the same number.
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the next version
+        run: |
+          if [[ -n "$(git tag --points-at HEAD --list 'v*')" ]]; then
+            echo "This commit already has a release."
+            exit 0
+          fi
+          last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          echo "VERSION=${major:-1}.${minor:-0}.$(( ${patch:-0} + 1 ))" >> "$GITHUB_ENV"
+          echo "LAST=$last" >> "$GITHUB_ENV"
+
+      - name: Build Code Cat.dmg
+        if: env.VERSION
+        run: BUILD=$GITHUB_RUN_NUMBER ./make-dmg.sh
+
+      - name: Check the disk image
+        if: env.VERSION
+        run: |
+          disk=$(mktemp -d)
+          hdiutil attach -quiet -readonly -nobrowse -mountpoint "$disk" "Code Cat.dmg"
+          app="$disk/Code Cat.app"
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -q '^Signature=adhoc'
+          [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$VERSION" ]]
+          [[ -L "$disk/Applications" && -s "$disk/.DS_Store" ]]
+          hdiutil detach -quiet "$disk"
+
+      - name: Publish
+        if: env.VERSION
+        run: |
+          {
+            echo "**What changed**"
+            echo
+            git log --no-merges --format='- %s' "${LAST:+$LAST..}HEAD"
+            echo
+            echo "**To install,** download **Code Cat.dmg** below, open it, and drag Code Cat onto Applications. You need a Mac with an Apple chip (M1 or later) and macOS 26 or later."
+            echo
+            echo "**The first time you open it, your Mac will block it.** Apple hasn't checked this app. The README shows [how to get past the warning](https://github.com/$GITHUB_REPOSITORY#getting-past-the-security-warning)."
+          } > notes.md
+          gh release create "v$VERSION" "Code Cat.dmg#Code Cat.dmg" --target "$GITHUB_SHA" --title "Code Cat $VERSION" --notes-file notes.md

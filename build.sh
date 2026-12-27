@@ -29,6 +29,9 @@ cat > "$A/Info.plist" <<'P'
 <key>NSMicrophoneUsageDescription</key><string>Code Cat listens only while you dictate. Your speech is turned into text on this Mac.</string>
 </dict></plist>
 P
+# Releases set VERSION and BUILD; builds made here stay 1.0 (1).
+plutil -replace CFBundleShortVersionString -string "${VERSION:-1.0}" "$A/Info.plist"
+plutil -replace CFBundleVersion -string "${BUILD:-1}" "$A/Info.plist"
 # A real certificate keeps the Accessibility permission across rebuilds; ad-hoc signing would lose it.
 ID=${SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')}
 codesign --force --sign "${ID:--}" "$APP"
