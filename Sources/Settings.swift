@@ -14,6 +14,8 @@ struct SettingsActions {
     var rename: (String) -> Void
     var gender: () -> Gender
     var setGender: (Gender) -> Void
+    /// Shows a behavior once, right now, even with its switch off.
+    var demo: (BehaviorDemo) -> Void
     var hasHand: () -> Bool
     var handChanged: () -> Void
     var addPet: () -> Void
@@ -156,15 +158,14 @@ private struct GeneralSettings: View {
                 Toggle("Show in the menu bar", isOn: $menuBar)
                 if brain.companion != nil { Toggle("Hide when \(brain.name) is closed", isOn: $follow) }
             }
-            Section("Behavior") {
-                Toggle("Purr when pet", isOn: $purr)
-                Toggle("Look at notifications when they arrive", isOn: $notice)
-                Toggle("Show a phone when the microphone is in use", isOn: $calls)
-                Toggle("Bob along when music plays", isOn: $music)
-                Toggle(isOn: $thoughts) {
-                    Text("Show little thoughts now and then")
-                    Text("\(g.She) picks one that suits what you're doing.")
-                }
+            Section {
+                behavior("Purr when pet", $purr, .purr)
+                behavior("Look at notifications when they arrive", $notice, .notice)
+                behavior("Show a phone when the microphone is in use", $calls, .call)
+                behavior("Bob along when music plays", $music, .music)
+                behavior("Show little thoughts now and then", $thoughts, .thought, more: "\(g.She) picks one that suits what you're doing.")
+            } header: { Text("Behavior") } footer: {
+                Text("Demo shows each one right now, even when it's off. The music demo shuffles your library in Spotify or Music, and your Mac asks once if Code Cat may do that.")
             }
             Section {
                 Toggle("Move out of the way", isOn: $roam)
@@ -175,6 +176,20 @@ private struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .onChange(of: [notice, calls, music, follow, purr, menuBar, roam, perch]) { actions.toggled() }
+    }
+
+    /// A switch with a Demo button beside it.
+    private func behavior(_ title: String, _ on: Binding<Bool>, _ show: BehaviorDemo, more: String? = nil) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let more { Text(more).font(.callout).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            Button("Demo") { actions.demo(show) }.controlSize(.small)
+                .accessibilityLabel("Demo: \(title)")
+            Toggle(title, isOn: on).labelsHidden().toggleStyle(.switch)
+        }
     }
 
     private func movingFooter(_ name: String, _ g: Gender) -> String {
