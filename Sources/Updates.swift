@@ -579,7 +579,7 @@ extension Pet {
 
     @objc func checkForUpdates() {
         settings.close() // opens fresh, on the right tab
-        showSettings()
+        showSettings(tab: SettingsView.Page.updates.rawValue)
         if updates.newer == nil { Task { await updates.check() } }
     }
 }
@@ -591,6 +591,7 @@ struct UpdateSettings: View {
     let update: () -> Void
     @AppStorage("checkUpdates") private var checks = true
     @AppStorage("autoUpdate") private var auto = false
+    private let g = Gender.current
 
     private var status: String {
         switch updates.step {
@@ -635,12 +636,12 @@ struct UpdateSettings: View {
                 if checks {
                     Toggle(isOn: $auto) {
                         Text("Update automatically")
-                        Text("New versions install by themselves when you're not using her, and she comes right back.")
+                        Text("New versions install by themselves when you're not using \(g.her), and \(g.she) comes right back.")
                     }
                 }
             }
         } header: { Text("Updates") } footer: {
-            Text("She asks GitHub which version is newest. Nothing about you is sent. After an update, your Mac asks you again for permissions like Accessibility, because it treats each version as a new app.")
+            Text("\(g.She) asks GitHub which version is newest. Nothing about you is sent. After an update, your Mac asks you again for permissions like Accessibility, because it treats each version as a new app.")
         }
     }
 }

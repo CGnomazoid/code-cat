@@ -9,7 +9,7 @@ rm -rf "$APP" && mkdir -p "$A/MacOS" "$A/Resources"
 # Compiled from a copy, so saving a file mid-build is harmless.
 SRC=$(mktemp -d); trap 'rm -rf "$SRC"' EXIT; cp Sources/*.swift "$SRC/"
 nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
-cp Resources/* "$A/Resources/"
+cp -R Resources/* "$A/Resources/"  # -R for the assistant-icons folder
 cat > "$A/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

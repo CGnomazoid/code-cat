@@ -347,6 +347,21 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func send(_ text: String) {
         guard let app = brain.app else { return ask(text) }
+        // No app: the words go on the clipboard and the website opens to a new chat, for them to paste.
+        if !app.isInstalled, let web = app.website {
+            setBar(.handle)
+            let picture = bar.picture
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString(text, forType: .string)
+            guard NSWorkspace.shared.open(web) else {
+                play(.sad)
+                return say("I couldn't open \(web.host() ?? app.name). Your message is still in my text box.")
+            }
+            bar.setText(""); bar.picture = nil
+            play(.wave)
+            return pasteHint(in: app, picture: picture)
+        }
         setBar(.handle)
         play(.waiting, loop: true)
         let pictures = bar.picture.map { [$0] } ?? []
@@ -934,13 +949,14 @@ final class Pet: NSObject, NSWindowDelegate {
         let opening = !welcome.isOpen || m != nil
         m?.size = scale
         m?.roams = store.bool(forKey: "roam")
-        if let m, m.name.isEmpty { m.name = sprites.name; m.original = sprites.name }
+        if let m, m.name.isEmpty { m.name = sprites.name; m.original = sprites.name; m.gender = Gender.of(store.string(forKey: "pet"), in: store) }
         welcome.onMove = { [weak self] in self?.sitOnGuide() }
         welcome.onClose = { [weak self] in self?.guideClosed() }
         welcome.show(m, current: sprites, in: screenArea,
                      talkTo: { [weak self] in self?.store.set($0.rawValue, forKey: "brain"); self?.brainChanged() },
                      setUpServer: { [weak self] in self?.showSettings(tab: 1) },
                      resize: { [weak self] in self?.resize(to: $0) }, rename: { [weak self] in self?.rename($0) },
+                     setGender: { [weak self] in self?.setGender($0) },
                      preview: { [weak self] in self?.preview($0) }, roam: { [weak self] in self?.setRoaming($0, seeing: $1) }) { [weak self] in self?.usePet($0) }
         if opening {
             setHidden(false)
@@ -1013,6 +1029,9 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.setAccessibilityLabel(sprites.name)
     }
 
+    /// She or he, for whichever pet is out now.
+    func setGender(_ g: Gender) { Gender.set(g, store.string(forKey: "pet"), in: store) }
+
     /// Shows a new pet in her place until it's chosen, or not.
     func preview(_ e: PetShelf.Entry?) {
         if let e, let s = try? PetShelf.open(e) {
@@ -1040,6 +1059,8 @@ final class Pet: NSObject, NSWindowDelegate {
             usePet: { [weak self] in self?.usePet($0) },
             petName: { [weak self] in self?.sprites.name ?? "" },
             rename: { [weak self] in self?.rename($0) },
+            gender: { [weak self] in self.map { Gender.of($0.store.string(forKey: "pet"), in: $0.store) } ?? .unset },
+            setGender: { [weak self] in self?.setGender($0) },
             hasHand: { [weak self] in self?.sprites.hasPettingArt ?? false },
             handChanged: { [weak self] in self?.handChanged() },
             addPet: { [weak self] in self?.addPet() }, sharePet: { [weak self] in self?.sharePet() },
@@ -1075,7 +1096,7 @@ final class Pet: NSObject, NSWindowDelegate {
         p.message = "Send this file to anyone with Code Cat. They double-click it to add \(sprites.name) too."
         NSApp.activate()
         guard p.runModal() == .OK, let to = p.url else { return }
-        do { try PetShelf.share(e, named: sprites.name, to: to); NSWorkspace.shared.activateFileViewerSelecting([to]) } catch { complain("Couldn't save \(sprites.name)", error) }
+        do { try PetShelf.share(e, named: sprites.name, gender: Gender.of(path, in: store), to: to); NSWorkspace.shared.activateFileViewerSelecting([to]) } catch { complain("Couldn't save \(sprites.name)", error) }
     }
     @objc func showPets() {
         try? FileManager.default.createDirectory(at: PetShelf.folder, withIntermediateDirectories: true)

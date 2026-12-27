@@ -14,20 +14,22 @@ enum Advanced {
         var id: String { rawValue }
 
         var title: String {
-            switch self {
+            let g = Gender.current
+            return switch self {
             case .press: "Paste and send for you"
             case .screen: "Peek at the screen"
-            case .dictation: "Dictate in her text box"
+            case .dictation: "Dictate in \(g.hers) text box"
             case .music: "React to the music"
             }
         }
 
         var about: String {
-            switch self {
-            case .press: "She pastes your message and screenshot into Claude or ChatGPT, presses Return, and can start voice mode."
-            case .screen: "Drag out any part of the screen for a screenshot, and find empty spots inside windows when she moves out of the way."
-            case .dictation: "Speak into her own text box, turned into text on this Mac. Without it, the mic button uses your Mac's Dictation."
-            case .music: "She bobs to the real beat of your music app: gently when it's quiet, bigger when it's loud. Nothing is saved."
+            let g = Gender.current
+            return switch self {
+            case .press: "\(g.She) pastes your message and screenshot into Claude or ChatGPT, presses Return, and can start voice mode."
+            case .screen: "Drag out any part of the screen for a screenshot, and find empty spots inside windows when \(g.she) moves out of the way."
+            case .dictation: "Speak into \(g.hers) own text box, turned into text on this Mac. Without it, the mic button uses your Mac's Dictation."
+            case .music: "\(g.She) bobs to the real beat of your music app: gently when it's quiet, bigger when it's loud. Nothing is saved."
             }
         }
 

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The welcome guide's colors, one set for each one your pet can talk to.
@@ -57,7 +58,8 @@ extension Brain {
     /// A few words for its card.
     var short: String {
         switch self {
-        case .claude, .chatGPT, .siri: "Opens its app"
+        case .claude, .chatGPT: usesWebsite ? "Opens the website" : "Opens its app"
+        case .siri: "Opens its app"
         case .apple: "Built into your Mac"
         case .ollama: "Runs on your Mac"
         case .server: "Your own service"
@@ -66,7 +68,8 @@ extension Brain {
     var notReady: String { app != nil || self == .ollama ? "Not installed" : self == .apple ? "Not turned on" : "Not set up" }
     var missing: String {
         switch self {
-        case .claude, .chatGPT, .ollama: "\(name) isn't on this Mac yet."
+        case .claude, .chatGPT: "Get the \(name) app to have messages open there instead."
+        case .ollama: "\(name) isn't on this Mac yet."
         case .siri: "The Siri app isn't on this Mac. It comes with newer versions of macOS."
         case .apple: "Turn on Apple Intelligence in System Settings, if your Mac has it."
         case .server: "It needs an address and a model first."
@@ -131,6 +134,43 @@ struct IconTile: View {
             .frame(width: size, height: size)
             .background(palette.gradient, in: .rect(cornerRadius: size * 0.3, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// An assistant's own icon, where there is one: a PNG in Resources/assistant-icons named after it (claude.png, chatGPT.png,
+/// siri.png, ollama.png, apple.png, server.png), then its app's icon if the app is on this Mac, then a glyph on a tile.
+struct BrainIcon: View {
+    let brain: Brain
+    let palette: Palette
+    var size: CGFloat = 36
+
+    var body: some View {
+        if let art = BrainArt.image(brain) {
+            Image(nsImage: art).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size).accessibilityHidden(true)
+        } else { IconTile(icon: brain.icon, palette: palette, size: size) }
+    }
+}
+
+@MainActor
+enum BrainArt {
+    private static var seen: [String: NSImage] = [:]   // by file, so a newly installed app still shows up
+
+    static func image(_ b: Brain) -> NSImage? {
+        if let u = Bundle.main.url(forResource: b.rawValue, withExtension: "png", subdirectory: "assistant-icons") {
+            return kept(u.path) { NSImage(contentsOf: u) }
+        }
+        for id in b.iconApps {
+            if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return kept(u.path) { NSWorkspace.shared.icon(forFile: u.path) } }
+        }
+        return nil
+    }
+
+    private static func kept(_ path: String, _ load: () -> NSImage?) -> NSImage? {
+        if let i = seen[path] { return i }
+        let i = load()
+        seen[path] = i
+        return i
     }
 }
 
@@ -204,13 +244,10 @@ struct BrainCards: View {
     @State private var open = false
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
-    /// The well-known ones that are on this Mac. All of them if none are, so there's something to get.
-    static func main(_ ready: Set<Brain>) -> [Brain] {
-        let known: [Brain] = [.claude, .chatGPT, .siri], here = known.filter(ready.contains)
-        return here.isEmpty ? known : here
-    }
+    /// Always the well-known three. Claude and ChatGPT work without their apps, through the website.
+    static func main(_ ready: Set<Brain>) -> [Brain] { [.claude, .chatGPT, .siri] }
     /// The rest are tucked away unless one is chosen: they're missing, or fewer people use them.
-    private var rest: [Brain] { [.claude, .chatGPT, .siri, .apple, .ollama].filter { !Self.main(ready).contains($0) } }
+    private var rest: [Brain] { [.apple, .ollama] }
     private var others: Bool { open || !Self.main(ready).contains(pick) }
 
     var body: some View {
@@ -236,7 +273,7 @@ struct BrainCards: View {
         return Button { pick = b } label: {
             VStack(alignment: .leading, spacing: small ? 6 : 8) {
                 HStack(alignment: .top) {
-                    IconTile(icon: b.icon, palette: Palette(b, dark: scheme == .dark), size: small ? 28 : 36).opacity(able || chosen ? 1 : 0.55)
+                    BrainIcon(brain: b, palette: Palette(b, dark: scheme == .dark), size: small ? 28 : 36).opacity(able || chosen ? 1 : 0.55)
                     Spacer()
                     if chosen { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(palette.accent) }
                 }

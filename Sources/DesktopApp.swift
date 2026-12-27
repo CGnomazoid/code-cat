@@ -56,6 +56,14 @@ struct DesktopApp: Sendable {
     }
 
     var isInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil }
+    /// A new chat on the web, for when the app isn't on this Mac.
+    var website: URL? {
+        switch bundleID {
+        case Self.claude.bundleID: URL(string: "https://claude.ai/new")
+        case Self.chatGPT.bundleID: URL(string: "https://chatgpt.com/")
+        default: nil
+        }
+    }
     var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
 
     /// Hands a message over the way a person would: opens a new, empty chat, pastes the words and then each picture

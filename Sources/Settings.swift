@@ -12,6 +12,8 @@ struct SettingsActions {
     var usePet: (PetShelf.Entry?) -> Void
     var petName: () -> String
     var rename: (String) -> Void
+    var gender: () -> Gender
+    var setGender: (Gender) -> Void
     var hasHand: () -> Bool
     var handChanged: () -> Void
     var addPet: () -> Void
@@ -32,9 +34,10 @@ struct SettingsView: View {
     let actions: SettingsActions
     @State var tab = 0
 
-    /// The sidebar's pages. The numbers are the tabs that showSettings(tab:) opens.
+    /// The sidebar's pages, in sidebar order. The numbers are the tabs that showSettings(tab:) opens, so they never change:
+    /// Updates came later and got the next free one.
     enum Page: Int, CaseIterable, Hashable {
-        case general, assistant, pet, claudeCode, advanced, developer
+        case general = 0, assistant = 1, pet = 2, claudeCode = 3, updates = 6, advanced = 4, developer = 5
 
         var name: String {
             switch self {
@@ -42,6 +45,7 @@ struct SettingsView: View {
             case .assistant: "Assistant"
             case .pet: "Pet"
             case .claudeCode: "Claude Code"
+            case .updates: "Updates"
             case .advanced: "Advanced"
             case .developer: "Developer"
             }
@@ -53,6 +57,7 @@ struct SettingsView: View {
             case .assistant: "bubble.left"
             case .pet: "cat"
             case .claudeCode: "terminal"
+            case .updates: "arrow.triangle.2.circlepath"
             case .advanced: "switch.2"
             case .developer: "hammer"
             }
@@ -80,6 +85,7 @@ struct SettingsView: View {
                 case .assistant: BrainSettings(store: store, actions: actions)
                 case .pet: PetSettings(store: store, actions: actions)
                 case .claudeCode: CodeSettings()
+                case .updates: Form { UpdateSettings(updates: actions.updates, update: actions.update) }.formStyle(.grouped)
                 case .advanced: AdvancedSettings(actions: actions)
                 case .developer: if let dev = actions.dev { DevSettings(actions: dev) }
                 case .general: GeneralSettings(actions: actions)
@@ -134,6 +140,7 @@ private struct GeneralSettings: View {
     @AppStorage("brain") private var brain = Brain.claude
 
     var body: some View {
+        let g = actions.gender(), name = actions.petName()
         Form {
             Section {
                 LabeledContent {
@@ -149,7 +156,6 @@ private struct GeneralSettings: View {
                 Toggle("Show in the menu bar", isOn: $menuBar)
                 if brain.companion != nil { Toggle("Hide when \(brain.name) is closed", isOn: $follow) }
             }
-            UpdateSettings(updates: actions.updates, update: actions.update)
             Section("Behavior") {
                 Toggle("Purr when pet", isOn: $purr)
                 Toggle("Look at notifications when they arrive", isOn: $notice)
@@ -158,14 +164,14 @@ private struct GeneralSettings: View {
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
                 Toggle(isOn: $thoughts) {
                     Text("Show little thoughts now and then")
-                    Text("She picks one that suits what you're doing.")
+                    Text("\(g.She) picks one that suits what you're doing.")
                 }
             }
             Section {
                 Toggle("Move out of the way", isOn: $roam)
             } footer: {
-                Text(roam ? "Your pet also naps on top of windows that haven't moved in a while. It likes Claude and ChatGPT best. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
-                     : "When your pet covers a window, it can walk to an empty spot nearby, or nap on top of a window that hasn't moved in a while.")
+                Text(roam ? "\(name) also naps on top of windows that haven't moved in a while. \(g.She) likes Claude and ChatGPT best. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
+                     : "When \(name) covers a window, \(g.she) can walk to an empty spot nearby, or nap on top of a window that hasn't moved in a while.")
             }
             Section {
                 ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
@@ -194,6 +200,7 @@ private struct AdvancedSettings: View {
     private var app: DesktopApp { brain.app ?? .claude }
 
     var body: some View {
+        let g = Gender.current
         Form {
             Section {
                 Text("Code Cat works without any of these. Each one needs a permission, and your Mac only asks when you turn it on.")
@@ -202,7 +209,7 @@ private struct AdvancedSettings: View {
             feature(.press, $press) {
                 if press, allowed.contains(.press) { Toggle("Send right away", isOn: $autoSend) }
             } footer: {
-                Text(press && allowed.contains(.press) ? (autoSend ? "Turn off Send right away to look your message over in \(app.name) before it goes." : "She pastes your message into \(app.name), then leaves it for you to send.")
+                Text(press && allowed.contains(.press) ? (autoSend ? "Turn off Send right away to look your message over in \(app.name) before it goes." : "\(g.She) pastes your message into \(app.name), then leaves it for you to send.")
                      : "Without it, your message is copied and a new chat opens in \(app.name). Press ⌘V, then Return.")
             }
             feature(.screen, $screen) {} footer: {
@@ -278,7 +285,7 @@ private struct BrainSettings: View {
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             } header: { Text("Choose an assistant") } footer: { Text(brain.about) }
 
-            if brain != .server, !ready.contains(brain) {
+            if brain != .server, !ready.contains(brain) || brain.usesWebsite {
                 ButtonRow(brain.missing) { if let u = brain.download { Button("Get \(brain.name)") { NSWorkspace.shared.open(u) } } }
             }
             if brain == .ollama {
@@ -346,6 +353,7 @@ private struct BrainSettings: View {
 private struct PetSettings: View {
     let store: UserDefaults
     @State private var name = ""
+    @State private var gender = Gender.unset
     @State private var hasHand = false
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
@@ -357,6 +365,7 @@ private struct PetSettings: View {
         Form {
             Section {
                 TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
+                LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
                 if hasHand { HandPicker(changed: actions.handChanged) }
             }
             Section("Pets") { row(nil) }
@@ -372,6 +381,7 @@ private struct PetSettings: View {
         .onAppear(perform: refresh)
         .onChange(of: chosen) { refresh() }
         .onChange(of: name) { if name != actions.petName() { actions.rename(name) } }
+        .onChange(of: gender) { if gender != actions.gender() { actions.setGender(gender) } }
     }
 
     private func row(_ e: PetShelf.Entry?) -> some View {
@@ -383,17 +393,18 @@ private struct PetSettings: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { name = actions.petName(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
 private struct CodeSettings: View {
+    private let g = Gender.current
     private let commands = "claude plugin marketplace add CGnomazoid/code-cat\nclaude plugin install code-cat@code-cat"
     @State private var copied = false
 
     var body: some View {
         Form {
             Section("Reacts to Claude Code") {
-                Text("She jumps when a session finishes, droops her ears when one fails, and turns her handle coral when one needs an answer. Click her to go to it.")
+                Text("\(g.She) jumps when a session finishes, droops \(g.hers) ears when one fails, and turns \(g.hers) handle coral when one needs an answer. Click \(g.her) to go to it.")
                 Text(commands).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                 Button(copied ? "Copied" : "Copy Commands") {
                     NSPasteboard.general.clearContents()
@@ -401,7 +412,7 @@ private struct CodeSettings: View {
                     copied = true
                 }
             }
-            Section { Text("Paste those into Terminal to add the plugin. New sessions use it from then on. She's told which session it was, never what was said.").foregroundStyle(.secondary) }
+            Section { Text("Paste those into Terminal to add the plugin. New sessions use it from then on. \(g.She)'s told which session it was, never what was said.").foregroundStyle(.secondary) }
         }
         .formStyle(.grouped)
     }

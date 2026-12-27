@@ -10,6 +10,7 @@ struct WelcomeActions {
     var setUpServer: () -> Void
     var resize: (Double) -> Void
     var rename: (String) -> Void
+    var setGender: (Gender) -> Void         // for the pet on the desktop now
     var roam: (_ on: Bool, _ seeing: Bool) -> Void // seeing: asks for Screen Recording right away
     var preview: (PetShelf.Entry?) -> Void   // shows a pet on the desktop before it's chosen
     var close: () -> Void
@@ -25,6 +26,8 @@ final class WelcomeModel: ObservableObject {
     @Published var makerOn = PetMaker.isOn
     @Published var problem: String?
     @Published var name = ""
+    @Published var gender = Gender.unset           // the pet they're naming on the first page
+    @Published var madeGender: Gender?            // the one they're making, once they've picked
     @Published var details = ""
     @Published var style = PetMaker.styles[0]
     @Published var pocket: PocketPet?              // for the iPhone page
@@ -173,6 +176,7 @@ struct WelcomeView: View {
     private func next() {
         guard model.page == .name else { return }
         actions.rename(model.petName)
+        actions.setGender(model.gender)
         actions.talkTo(model.pick)
         model.next()
     }
@@ -183,7 +187,11 @@ struct WelcomeView: View {
         page {
             VStack(spacing: 0) {
                 headline("Meet your pet", "Give it a name, and choose the AI that answers\nwhen you ask it something.")
-                NameField(name: $model.name, original: model.original, done: next).padding(.top, 16)
+                HStack(spacing: 10) {
+                    NameField(name: $model.name, original: model.original, done: next)
+                    GenderToggle(gender: $model.gender, size: 40)
+                }
+                .padding(.top, 16)
                 BrainCards(pick: $model.pick, ready: model.ready, small: true).padding(.top, 20)
                 HStack(spacing: 18) {
                     if model.ready.contains(model.pick) { Demo(.ask(model.pick), sprites: shown).frame(width: 194, height: 110) } // or how to get it, which needs the room
@@ -201,7 +209,7 @@ struct WelcomeView: View {
     private func about(_ b: Brain) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(b.about).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if !model.ready.contains(b) {
+            if !model.ready.contains(b) || b.usesWebsite {
                 Text(b.missing).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
                 if let u = b.download { Button("Get \(b.name)") { NSWorkspace.shared.open(u) }.buttonStyle(GuideButton()) }
                 if b == .server { Button("Set It Up…") { actions.talkTo(b); actions.setUpServer() }.buttonStyle(GuideButton()) }
@@ -233,7 +241,7 @@ struct WelcomeView: View {
             Toggle(isOn: Binding(get: { model.roams }, set: { model.roams = $0; actions.roam($0, false) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Move out of my way").font(.headline)
-                    Text("\(who) walks to an empty spot when it covers a window").font(.callout).foregroundStyle(.secondary)
+                    Text("\(who) walks to an empty spot when \(model.gender.she) covers a window").font(.callout).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -280,7 +288,7 @@ struct WelcomeView: View {
                 step(3, "Send your photo and this prompt") {
                     Text("ChatGPT opens with the prompt filled in. **Drag your photo into the chat**, then press Return.")
                     Demo(.photo, sprites: current).frame(width: 300, height: 170)
-                    let p = PetMaker.prompt(name: model.name, details: model.details, style: model.style)
+                    let p = PetMaker.prompt(name: model.name, details: model.details, style: model.style, gender: model.madeGender ?? .unset)
                     HStack {
                         Button("Open in ChatGPT") { NSWorkspace.shared.open(PetMaker.link(p)) }.buttonStyle(GuideButton(main: true))
                         CopyButton(text: p)
@@ -304,7 +312,7 @@ struct WelcomeView: View {
             about
             step(2, "Send your photo and this prompt") {
                 Text("Copy the prompt, open ChatGPT, attach your photo and paste.")
-                let p = PetMaker.websitePrompt(name: model.name, details: model.details, style: model.style)
+                let p = PetMaker.websitePrompt(name: model.name, details: model.details, style: model.style, gender: model.madeGender ?? .unset)
                 HStack {
                     CopyButton(text: p, main: true)
                     Button("Open chatgpt.com") { NSWorkspace.shared.open(PetMaker.website) }.buttonStyle(GuideButton())
@@ -322,7 +330,12 @@ struct WelcomeView: View {
             let called = model.name(for: e)
             VStack(spacing: 0) {
                 headline("Here's \(called)!", "Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for \(PetShelf.firstName).", big: true)
-                Button { actions.usePet(e); actions.rename(called); s.name = called; model.use(s) } label: { Text("Use \(called)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
+                Button {
+                    actions.usePet(e); actions.rename(called)
+                    if let g = model.madeGender { actions.setGender(g) }
+                    model.gender = Gender.of(e.sheet.path, in: DesktopApp.settings)
+                    s.name = called; model.use(s)
+                } label: { Text("Use \(called)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
                     .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction).padding(.top, 26)
             }
             .padding(.horizontal, 32)
@@ -397,13 +410,20 @@ struct WelcomeView: View {
 
     // MARK: Pieces
 
-    /// Changes her on the spot, up above the window.
+    /// Changes the pet on the spot, up above the window. A card of its own, so it isn't missed.
     private var sizes: some View {
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Size").font(.headline)
+                    Text("\(model.petName) grows and shrinks right above this window").font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(SizeSlider.sizes[SizeSlider.index(of: model.size)].name).font(.callout.weight(.medium)).foregroundStyle(palette.accent)
+            }
             SizeSlider(scale: model.size) { model.size = $0; actions.resize($0) }
-            Text(SizeSlider.sizes[SizeSlider.index(of: model.size)].name).font(.callout).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 40)
+        .padding(14).background { Panel() }
     }
 
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
@@ -420,7 +440,10 @@ struct WelcomeView: View {
 
     private var about: some View {
         step(1, "Tell it about your pet") {
-            TextField("Name", text: $model.name, prompt: Text("Your pet's name").foregroundStyle(.tertiary)).labelsHidden()
+            HStack(spacing: 10) {
+                TextField("Name", text: $model.name, prompt: Text("Your pet's name").foregroundStyle(.tertiary)).labelsHidden()
+                GenderToggle(gender: Binding(get: { model.madeGender ?? .unset }, set: { model.madeGender = $0 }), size: 28)
+            }
             TextField("Details", text: $model.details, prompt: Text("Anything the photo doesn't show, such as a white tail tip").foregroundStyle(.tertiary), axis: .vertical)
                 .labelsHidden().lineLimit(2...3)
             HStack(spacing: 6) {
@@ -609,7 +632,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     var onClose: () -> Void = {}
 
     func show(_ model: WelcomeModel? = nil, current: Sprites, in area: NSRect? = nil, talkTo: @escaping (Brain) -> Void = { _ in }, setUpServer: @escaping () -> Void = {},
-              resize: @escaping (Double) -> Void = { _ in }, rename: @escaping (String) -> Void = { _ in }, preview: @escaping (PetShelf.Entry?) -> Void = { _ in }, roam: @escaping (Bool, Bool) -> Void = { _, _ in },
+              resize: @escaping (Double) -> Void = { _ in }, rename: @escaping (String) -> Void = { _ in }, setGender: @escaping (Gender) -> Void = { _ in }, preview: @escaping (PetShelf.Entry?) -> Void = { _ in }, roam: @escaping (Bool, Bool) -> Void = { _, _ in },
               usePet: @escaping (PetShelf.Entry?) -> Void) {
         if window?.isVisible != true || model != nil {
             let w = window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -621,7 +644,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             self.model = m
             self.talkTo = talkTo
             let host = NSHostingController(rootView: WelcomeView(
-                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, roam: roam, preview: preview, close: { [weak self] in self?.close() }), current: current))
+                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, setGender: setGender, roam: roam, preview: preview, close: { [weak self] in self?.close() }), current: current))
             host.sizingOptions = [] // or it adds the title bar's height
             w.contentViewController = host
             w.setContentSize(WelcomeView.size(for: m.size))

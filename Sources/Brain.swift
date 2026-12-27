@@ -20,11 +20,11 @@ enum Brain: String, CaseIterable, Identifiable {
 
     var about: String {
         switch self {
-        case .claude: "Opens a new chat in the Claude app."
+        case .claude: usesWebsite ? "The Claude app isn't on this Mac, so your message is copied and claude.ai opens in your browser." : "Opens a new chat in the Claude app."
         case .apple: "Answers in a speech bubble with the model built into your Mac. Private, free and works offline. Best for quick questions."
         case .ollama: "Answers in a speech bubble with a model running on your Mac. Private, free and works offline."
-        case .siri: "Opens the Siri app with your message copied, ready to paste. Turn on Paste and send for you in Settings > Advanced to have her type it in."
-        case .chatGPT: "Opens a new chat in the ChatGPT app."
+        case .siri: "Opens the Siri app with your message copied, ready to paste. Turn on Paste and send for you in Settings > Advanced to have \(Gender.current.her) type it in."
+        case .chatGPT: usesWebsite ? "The ChatGPT app isn't on this Mac, so your message is copied and chatgpt.com opens in your browser." : "Opens a new chat in the ChatGPT app."
         case .server: "Answers in a speech bubble from any OpenAI-compatible service, such as LM Studio or OpenRouter."
         }
     }
@@ -39,24 +39,36 @@ enum Brain: String, CaseIterable, Identifiable {
     }
 
     private static let ollamaApp = "com.electron.ollama"
+    /// Apps whose icon stands for it on its card, best first. Apple Intelligence and servers have none.
+    var iconApps: [String] {
+        switch self {
+        case .claude, .chatGPT: app.map { [$0.bundleID] } ?? []
+        case .siri: [DesktopApp.siri.bundleID, "com.apple.Siri"]
+        case .ollama: [Self.ollamaApp]
+        case .apple, .server: []
+        }
+    }
     /// The app she can come and go with. Siri is only open for a moment, and the others have no app.
     var companion: String? {
         switch self {
-        case .claude, .chatGPT: app?.bundleID
+        case .claude, .chatGPT: usesWebsite ? nil : app?.bundleID
         case .ollama: Self.ollamaApp
         case .siri, .apple, .server: nil
         }
     }
     var companionIsClosed: Bool { companion.map { NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } ?? false }
 
-    var hasVoice: Bool { app != nil }
+    var hasVoice: Bool { app != nil && !usesWebsite }
+    /// Claude and ChatGPT work without their apps: the message is copied and their website opens.
+    var usesWebsite: Bool { (self == .claude || self == .chatGPT) && app?.isInstalled != true }
     /// Models people set up themselves often have their own personality, so she stays out of the way there.
     var actsLikeCatByDefault: Bool { self != .ollama }
 
     /// Whether it can answer without any setting up, so Tab never lands on a dead end.
     func isReady(_ store: UserDefaults) -> Bool {
         switch self {
-        case .claude, .siri, .chatGPT: app?.isInstalled == true
+        case .claude, .chatGPT: true // the app, or the website
+        case .siri: app?.isInstalled == true
         case .apple: SystemLanguageModel.default.isAvailable
         case .ollama: NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.ollamaApp) != nil
         case .server: !(store.string(forKey: "serverURL") ?? "").isEmpty && !(store.string(forKey: "serverModel") ?? "").isEmpty
@@ -68,7 +80,8 @@ enum Brain: String, CaseIterable, Identifiable {
     func isSetUp(_ store: UserDefaults) -> Bool {
         guard isReady(store) else { return false }
         return switch self {
-        case .claude, .chatGPT, .ollama, .server: true
+        case .claude, .chatGPT: !usesWebsite || (store.stringArray(forKey: "picked") ?? []).contains(rawValue)
+        case .ollama, .server: true
         case .siri, .apple: (store.stringArray(forKey: "picked") ?? []).contains(rawValue)
         }
     }
@@ -102,7 +115,7 @@ final class Chat {
         cancel()
         let key = "actLikeCat-\(brain.rawValue)"
         let inCharacter = store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault
-        let system = inCharacter ? "You are \(petName), a small, warm, clever cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed." : nil
+        let system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed." : nil
         asking = message(text, picture)
         task = Task {
             do {

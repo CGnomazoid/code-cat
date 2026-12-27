@@ -20,37 +20,37 @@ enum PetMaker {
         }
     }
 
-    private static func about(_ name: String, _ details: String, _ style: String) -> String {
+    private static func about(_ name: String, _ details: String, _ style: String, _ gender: Gender) -> String {
         func tidy(_ s: String, _ most: Int) -> String {
             String(s.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(most))
         }
         let n = tidy(name, 40), d = tidy(details, 600)
-        return ["Name: " + (n.isEmpty ? "pick a short, cute one" : n), d.isEmpty ? nil : "About my pet: " + d, "Style: " + look(style)]
+        return ["Name: " + (n.isEmpty ? "pick a short, cute one" : n), "My pet is " + gender.kind, d.isEmpty ? nil : "About my pet: " + d, "Style: " + look(style)]
             .compactMap { $0 }.joined(separator: "\n")
     }
 
     /// For the ChatGPT app, whose skill knows the layout and saves the pet where Code Cat looks.
-    static func prompt(name: String, details: String, style: String) -> String {
+    static func prompt(name: String, details: String, style: String, gender: Gender = .unset) -> String {
         """
         Use $hatch-pet to make a desktop pet from the photo I attached.
 
-        \(about(name, details, style))
+        \(about(name, details, style, gender))
 
         - Match the photo: same markings, colors, ears, eyes and body shape. If the two sides look different, don't mirror them.
         - No clothes or accessories unless they're in the photo.
         - Make the idle animation a slow blink, sitting and facing me, with both eyes fully closed in the third frame.
         - When it's finished, save it to my pets folder on this Mac.
 
-        THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, then: "Save that block as thoughts.txt in the pet's folder, next to pet.json."))
+        THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Save that block as thoughts.txt in the pet's folder, next to pet.json."))
         """
     }
 
     /// For ChatGPT anywhere else, which has to be told the whole layout.
-    static func websitePrompt(name: String, details: String, style: String) -> String {
+    static func websitePrompt(name: String, details: String, style: String, gender: Gender = .unset) -> String {
         """
         Make a sprite sheet of the pet in the photo I attached, for an animated desktop pet.
 
-        \(about(name, details, style))
+        \(about(name, details, style, gender))
 
         THE IMAGE: one PNG, exactly 1536 x 2288 pixels, with a transparent background. It's a grid of 8 columns and 11 rows. Every cell is 192 x 208 pixels and holds one frame.
 
@@ -73,7 +73,7 @@ enum PetMaker {
         - Keep the whole pet inside its own cell, with empty space around it.
         - No text, grid lines, shadows, scenery or extra objects.
 
-        AFTER THE IMAGE: \(OwnThoughts.ask(name: name, about: details, then: "Show the block after the image, so I can copy it. I'll paste it into Code Cat: right-click my pet, then Pet > Write New Thoughts > Paste Thoughts."))
+        AFTER THE IMAGE: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Show the block after the image, so I can copy it. I'll paste it into Code Cat: right-click my pet, then Pet > Write New Thoughts > Paste Thoughts."))
         """
     }
 

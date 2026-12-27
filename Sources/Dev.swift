@@ -12,7 +12,7 @@ enum Dev {
 /// Puts her back the way a new install finds her. Deleting the app alone doesn't: macOS keeps its settings in ~/Library.
 enum Reset {
     static var bundleID: String { Bundle.main.bundleIdentifier ?? "local.codecat" }
-    static let signUpKeys = ["welcomed", "brain", "petNames", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked", "phoneOffered"]
+    static let signUpKeys = ["welcomed", "brain", "petNames", "petGenders", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked", "phoneOffered"]
 
     /// Everything she keeps on this Mac: every setting, the server key, Open at login, her folder in Application Support
     /// and the system's caches for her. Pets made in ChatGPT belong to ChatGPT, so they stay. So do permissions; that's its own reset.
@@ -83,19 +83,20 @@ struct DevSettings: View {
     private let pages: [(String, WelcomePage)] = [("First page", .name), ("Second page", .start), ("Bring a pet", .have), ("Make a pet", .make), ("Website", .website), ("Allow the screen", .see)]
 
     var body: some View {
+        let g = Gender.current
         Form {
             Section {
-                row("Reset Code Cat", "Like a brand new install: every setting, the sign-up, her spot, the server key and Open at login.") { Button("Reset…") { ask = .all } }
-                row("Sign-up only", "Forgets the name, AI, pet and size, then opens like the first time.") { Button("Reset…") { ask = .signUp } }
+                row("Reset Code Cat", "Like a brand new install: every setting, the sign-up, \(g.hers) spot, the server key and Open at login.") { Button("Reset…") { ask = .all } }
+                row("Sign-up only", "Forgets the name, gender, AI, pet and size, then opens like the first time.") { Button("Reset…") { ask = .signUp } }
                 row("Permissions", "Turns off everything in Advanced. Your Mac asks again when you turn one back on.") { Button("Reset…") { ask = .permissions } }
             } header: { Text("Start fresh") } footer: {
-                Text("Dragging Code Cat to the Trash leaves her settings behind, so a new copy skips the welcome guide. Reset Code Cat clears them.")
+                Text("Dragging Code Cat to the Trash leaves \(g.hers) settings behind, so a new copy skips the welcome guide. Reset Code Cat clears them.")
             }
             Section("Welcome guide") {
                 row("Open at") { ForEach(pages.prefix(3), id: \.0) { p in Button(p.0) { actions.guide(p.1) } } }
                 row("") { ForEach(pages.dropFirst(3).prefix(3), id: \.0) { p in Button(p.0) { actions.guide(p.1) } } }
             }
-            Section("Try her out") {
+            Section("Try \(g.her) out") {
                 Picker("Phone", selection: $phone) {
                     Text("Real microphone use").tag("real"); Text("On a call").tag("call"); Text("Claude").tag("claude"); Text("ChatGPT").tag("chatGPT"); Text("Another app's microphone").tag("app"); Text("Unknown microphone").tag("other"); Text("Music").tag("music")
                 }
@@ -112,7 +113,7 @@ struct DevSettings: View {
                     .fixedSize()
                 }
                 row("Thought", "Needs the switch in General. Works during calls too.") { Button("Think Now") { actions.think() } }
-                row("Empty space", "Checks right away, even with the switch off. She says so if she stays.") {
+                row("Empty space", "Checks right away, even with the switch off. \(g.She) says so if \(g.she) stays.") {
                     Button("Find a Spot") { actions.findSpot() }
                     Button("Nap on a Window") { actions.nap() }
                 }
@@ -133,7 +134,7 @@ struct DevSettings: View {
             }
         }
         .formStyle(.grouped)
-        .confirmationDialog(ask == .all ? "Reset Code Cat?" : ask == .permissions ? "Reset her permissions?" : "Start sign-up over?",
+        .confirmationDialog(ask == .all ? "Reset Code Cat?" : ask == .permissions ? "Reset \(g.hers) permissions?" : "Start sign-up over?",
                             isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
             switch a {
             case .all:
@@ -147,9 +148,9 @@ struct DevSettings: View {
             Button("Cancel", role: .cancel) {}
         } message: { a in
             switch a {
-            case .all: Text("She quits and opens again like a new install, starting with the welcome guide. Reset Everything also deletes pets you added; pets made in ChatGPT stay. You can't undo this.")
-            case .signUp: Text("She closes and opens again. Pets you've added stay on this Mac. You can't undo this.")
-            case .permissions: Text("She closes and opens again. You'll be asked the next time she needs one.")
+            case .all: Text("\(g.She) quits and opens again like a new install, starting with the welcome guide. Reset Everything also deletes pets you added; pets made in ChatGPT stay. You can't undo this.")
+            case .signUp: Text("\(g.She) closes and opens again. Pets you've added stay on this Mac. You can't undo this.")
+            case .permissions: Text("\(g.She) closes and opens again. You'll be asked the next time \(g.she) needs one.")
             }
         }
     }

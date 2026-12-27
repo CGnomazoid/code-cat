@@ -763,8 +763,8 @@ extension Pet {
             let first = store.string(forKey: "brain")
             let asks = WelcomeModel(page: .name, brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
             let gpt = WelcomeModel(brain: .claude, place: place, hasApp: true, isReady: { [.chatGPT, .siri].contains($0) }), bare = WelcomeModel(brain: .claude, place: place, hasApp: false, isReady: { _ in false })
-            expect("only assistants on this Mac are up front, starting on one of them", BrainCards.main(asks.ready) == [.claude, .chatGPT] && asks.pick == .claude && BrainCards.main(gpt.ready) == [.chatGPT, .siri] && gpt.pick == .chatGPT
-                   && BrainCards.main(bare.ready).count == 3 && bare.pick == .claude)
+            expect("Claude, ChatGPT and Siri are always up front, starting on one that's ready", [asks, gpt, bare].allSatisfy { BrainCards.main($0.ready) == [.claude, .chatGPT, .siri] }
+                   && asks.pick == .claude && gpt.pick == .chatGPT && bare.pick == .claude)
             showWelcome(gpt); await shot("0-no-claude"); gpt.pick = .claude; await shot("0-get-claude")
             showWelcome(asks)
             expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size(for: scale))

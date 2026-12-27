@@ -142,11 +142,11 @@ struct OwnThoughts: Equatable {
     // MARK: Asking for them
 
     /// What to ask an AI for. `then` says what to do with the block, such as save it or show it.
-    static func ask(name: String, about: String, then: String) -> String {
+    static func ask(name: String, about: String, gender: Gender = .unset, then: String) -> String {
         let name = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(40)), n = name.isEmpty ? "my pet" : name
         let a = about.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(600)
         return """
-            Write 30 short thoughts for \(name.isEmpty ? "my desktop pet" : "my desktop pet, \(name),") in its own voice. It sits on my Mac's screen and shows one in a small thought bubble now and then.
+            Write 30 short thoughts for \(name.isEmpty ? "my desktop pet" : "my desktop pet, \(name),") in \(gender.hers) own voice. \(name.isEmpty ? "My pet" : name) is \(gender.kind). \(gender.She) sits on my Mac's screen and shows one in a small thought bubble now and then.
             \(a.isEmpty ? "" : "\nAbout \(n): \(a)\n")
             - Make them dry, kind and about one particular thing. One or two sentences, under 100 characters each.
             - Never claim to have read what's on my screen.
@@ -170,7 +170,7 @@ extension Pet {
         var natures = store.dictionary(forKey: "petNature") as? [String: String] ?? [:]
         let a = NSAlert()
         a.messageText = "New thoughts for \(name)"
-        a.informativeText = (had.map { "\(name) has \($0.count) thoughts of her own. New ones are added to them.\n\n" } ?? "")
+        a.informativeText = (had.map { "\(name) has \($0.count) thoughts of \(Gender.of(path, in: store).hers) own. New ones are added to them.\n\n" } ?? "")
             + "Your AI writes them in \(name)'s voice. Ask it, copy its whole answer, then come back here and choose Paste Thoughts."
         let app = brain.app.flatMap { $0.isInstalled && $0.link != nil ? $0 : nil }
         a.addButton(withTitle: app.map { "Ask \($0.name)" } ?? "Copy the Question")
@@ -187,7 +187,7 @@ extension Pet {
         store.set(natures, forKey: "petNature")
         switch picked {
         case .alertFirstButtonReturn:
-            let q = OwnThoughts.ask(name: name, about: nature.stringValue, then: "Show the block in your answer so I can copy it.")
+            let q = OwnThoughts.ask(name: name, about: nature.stringValue, gender: Gender.of(path, in: store), then: "Show the block in your answer so I can copy it.")
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(q, forType: .string)
             if let app, let link = app.link, let u = URL(string: link(q)) { NSWorkspace.shared.open(u) }
         case .alertSecondButtonReturn: pasteThoughts(had: had)
