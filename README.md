@@ -79,7 +79,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 - **Move her.** Drag her anywhere.
 - **Play some music.** She bobs her head along to Apple Music, Spotify and other music apps. Right-click her and choose **React to This Music** to have her follow the real song.
 - **Read her mind.** Now and then a little thought pops up, usually about herself. Right-click her and choose **Any Thoughts?** to get one now.
-- **Give her a voice of her own.** When ChatGPT makes your pet, it also writes about 30 thoughts in its voice. For any pet, Aster included, right-click it and choose **Pet › Write New Thoughts…**: Code Cat asks your AI for them, and you paste the answer back. Shared pets bring their thoughts along.
+- **Give her a voice of her own.** When ChatGPT makes your pet, it also writes about 30 thoughts in its voice. For any pet, Aster included, right-click it and choose **Choose Pet › Write New Thoughts…**: Code Cat asks your AI for them, and you paste the answer back. Shared pets bring their thoughts along.
 - **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, and curls up to sleep if you're gone for five minutes. Click her to wake her.
 
 A little phone shows up beside her when you're on a call, talking to an AI, playing music or using your microphone. Except on calls, it shows the icon of the app you're using.
@@ -88,24 +88,24 @@ A little phone shows up beside her when you're on a call, talking to an AI, play
 
 ### Bring your own pet
 
-The welcome guide helps you do this. To see it again, right-click her and choose **Pet › Make or Find Your Pet…**
+The welcome guide helps you do this. To see it again, right-click her and choose **Choose Pet › Make or Find Your Pet…**
 
 - **Don't have one yet?** Pick **Make my pet** and choose a style. The guide opens ChatGPT with the prompt filled in. You add a photo and press Return. When ChatGPT saves your pet on this Mac, the guide finds it.
 - **Already made one in ChatGPT?** Pick **I already have a ChatGPT pet**. If it's on this Mac, it's already in the list. If not, drop in its pet file, sprite sheet, zip or folder.
 
 This works best with the ChatGPT app for Mac. There's also a prompt for the ChatGPT website, but it may take a few tries.
 
-Your pet will purr and close its eyes when you pet it, and it can run, play and bob to music. The petting hand, paw licking, yawning and curling up are only drawn for Aster. To switch pets, right-click and open **Pet**.
+Your pet will purr and close its eyes when you pet it, and it can run, play and bob to music. The petting hand, paw licking, yawning and curling up are only drawn for Aster. To switch pets, right-click and open **Choose Pet**.
 
 ### Share your pet
 
-Right-click your pet and choose **Pet › Share**. That saves it as one `.codepet` file you can send to anyone with Code Cat. Only the picture and the pet's name go in it, nothing about you.
+Right-click your pet and choose **Choose Pet › Share**. That saves it as one `.codepet` file you can send to anyone with Code Cat. Only the picture and the pet's name go in it, nothing about you.
 
-To add a pet someone sent you, double-click the file or drop it on your pet. You'll see the new pet first, and it's only added if you say so. **Pet › Add Pet…** works too, and also takes zips, folders and picture sheets.
+To add a pet someone sent you, double-click the file or drop it on your pet. You'll see the new pet first, and it's only added if you say so. **Choose Pet › Add Pet…** works too, and also takes zips, folders and picture sheets.
 
 ### Put your pet on your iPhone
 
-If Claude is your assistant, it can make a Home Screen widget of your pet. Tap it to pet it, and its mood changes through the day. Your pet offers this once, in a thought bubble you can click. To do it any time, right-click your pet and choose **Pet › Put on Your iPhone…** You need a paid Claude plan (Pro, Max or Ultra) and the Claude app on an iPhone with iOS 26.4 or later.
+If Claude is your assistant, it can make a Home Screen widget of your pet. Tap it to pet it, and its mood changes through the day. Your pet offers this once, in a thought bubble you can click. To do it any time, right-click your pet and choose **Choose Pet › Put on Your iPhone…** You need a paid Claude plan (Pro, Max or Ultra) and the Claude app on an iPhone with iOS 26.4 or later.
 
 Your own pet is redrawn inside the widget, so its pictures don't have to be put on the web.
 
