@@ -358,7 +358,8 @@ extension Pet {
             expect("with Send right away off, it waits in the app quietly", waits.mood != .sad && !waits.draft && waits.said == nil)
             expect("a chat that didn't load gets nothing pasted, so she keeps it", stale.draft && stale.said?.contains("didn't load") == true)
             let clipOnly = after(.openedOnly(.notAllowed), .claude), siriPasted = after(.openedOnly(.notAllowed), .siri)
-            expect("without Advanced, the message waits on the clipboard and she says ⌘V", [clipOnly, siriPasted].allSatisfy { !$0.draft && $0.said?.contains("⌘V") == true && $0.mood != .sad })
+            expect("without Advanced, the link fills it in and she says Return; Siri's waits on the clipboard for ⌘V", !clipOnly.draft && clipOnly.said?.contains("Return") == true && clipOnly.mood != .sad
+                   && !siriPasted.draft && siriPasted.said?.contains("⌘V") == true && siriPasted.mood != .sad)
             let pressWas = store.object(forKey: "advPress")
             store.set(false, forKey: "advPress")
             expect("she presses nothing in other apps unless Paste and send for you is on", !DesktopApp.claude.canPress && !DesktopApp.chatGPT.canPress)

@@ -69,16 +69,18 @@ struct DesktopApp: Sendable {
     /// Hands a message over the way a person would: opens a new, empty chat, pastes the words and then each picture
     /// into its box, and presses Return. Nothing comes in through the link, so Claude doesn't show its warning
     /// about prompts sent from other apps. Whatever was on the clipboard goes back once she's done.
-    /// Without "Paste and send for you" she presses nothing: the words go on the clipboard and a new, empty chat opens,
-    /// and she ends with `.openedOnly(.notAllowed)` so they're told to press ⌘V and Return. The picture comes after, from her bubble.
+    /// Without "Paste and send for you" she presses nothing: a link opens a new chat with the words filled in,
+    /// any screenshot is left on the clipboard, and she ends with `.openedOnly(.notAllowed)` so they're told to press ⌘V and Return.
     /// The clipboard isn't put back that way, since reading it first would make the Mac ask about pasting.
     /// With `autoSend` off she stops before Return and says so with `.leftForYou`.
     func send(_ prompt: String, pictures: [CGImage] = [], autoSend: Bool = true, then: @escaping (Outcome) -> Void) {
         guard canPress else {
+            // The link fills in the words, so they always arrive (Claude shows its warning about outside prompts).
+            // A screenshot waits on the clipboard for ⌘V. Siri has no link, so its words go on the clipboard instead.
             let board = NSPasteboard.general
-            board.clearContents()
-            board.setString(prompt, forType: .string)
-            return open(nil, then: then) { _, _, _ in .done }
+            if link == nil { board.clearContents(); board.setString(prompt, forType: .string) }
+            else if let png = pictures.first.flatMap(Screenshot.png) { board.clearContents(); board.setData(png, forType: .png) }
+            return open(link == nil ? nil : prompt, then: then) { _, _, _ in .done }
         }
         let loan = ClipboardLoan()
         let pngs = pictures.compactMap(Screenshot.png)

@@ -56,7 +56,7 @@ Nothing, at first. Code Cat needs no permissions to float, walk around, move out
 
 | In Settings › Advanced | What it adds | Your Mac asks about | Without it |
 | --- | --- | --- | --- |
-| **Paste and send for you** | Pastes your message and screenshot into Claude or ChatGPT and presses Return, starts voice there, and types into Siri. **Send right away** lives here too. | **Accessibility** | Your message is copied and a new chat opens. Press ⌘V, then Return. A screenshot comes next, from a button in her bubble. |
+| **Paste and send for you** | Pastes your message and screenshot into Claude or ChatGPT and presses Return, starts voice there, and types into Siri. **Send right away** lives here too. | **Accessibility** | A new chat opens with your message filled in (Claude shows a warning about prompts from other apps). Press Return to send. A screenshot waits on your clipboard: press ⌘V to add it. |
 | **Peek at the screen** | Drag out any part of the screen for a screenshot, and find empty spots inside windows when she moves out of the way. | **Screen Recording** | The screenshot button lets you click a window or a screen in your Mac's own picker. She only knows where your windows are, not what's in them. |
 | **Dictate in her text box** | Her own dictation, turned into text on this Mac. | **Microphone** | The mic button uses your Mac's Dictation instead. |
 | **React to the music** | Bobs to the real beat of your music app. | **System audio** | She still bobs, just not to the real song. |

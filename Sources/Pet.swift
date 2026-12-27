@@ -414,11 +414,26 @@ final class Pet: NSObject, NSWindowDelegate {
             if why == .notNew { say("I opened \(app.name), but its new chat didn't load, so I didn't paste anything. Your message is still in my text box.") }
             else if unseen, app.link != nil { say("I opened \(app.name), but couldn't tell if your message got there. I kept a copy in my text box.") }
             else if !theyHaveIt { say("I couldn't type that into \(app.name). Your message is still in my text box, so you can copy it or try again.") }
-            else if why == .notAllowed { pasteHint(in: app, picture: pictureLeft) }
+            else if why == .notAllowed { app.link == nil ? pasteHint(in: app, picture: pictureLeft) : linkHint(in: app, picture: picture) }
             else if picture { say("Your message is in \(app.name), but I couldn't send it. If your screenshot isn't there, press ⌘V to add it, then send.") }
             else { say("Your message is in \(app.name), but I couldn't press Send. Press Return there to send it.") }
         }
         pictureLeft = nil
+    }
+
+    /// The way that needs no permission: the link filled in the message, and any screenshot is on the clipboard.
+    /// The first time, with and without a screenshot, she mentions Paste and send, with a way to the switch.
+    func linkHint(in app: DesktopApp, picture: Bool) {
+        var s = picture ? "Your message is in \(app.name). Press ⌘V there to add your screenshot, then Return to send." : "Your message is in \(app.name). Press Return there to send it."
+        var offers: [BubbleText.Offer] = []
+        let tip = picture ? "tipPressPicture" : "tipPress"
+        if !store.bool(forKey: tip) {
+            store.set(true, forKey: tip)
+            s += picture ? " Heads up: I can add screenshots and send for you if you turn on Paste and send for you in Settings > Advanced."
+                         : " Heads up: I can paste and send messages for you if you turn on Paste and send for you in Settings > Advanced."
+            offers = [.init(title: "Open Advanced") { [weak self] in self?.showSettings(tab: SettingsView.Page.advanced.rawValue) }]
+        }
+        say(s, offers: offers)
     }
 
     /// The way that needs no permission: the message is on the clipboard and a new chat is open.
