@@ -164,7 +164,7 @@ extension Pet {
         let bar1 = menuBar.isShown, items = NSMenu()
         menuBar.menuNeedsUpdate(items)
         store.set(false, forKey: "menuBar"); updateMenuBar()
-        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call Astra Here" && items.items.last?.title == "Quit Code Cat" && menu().items.first?.title == "Talk To")
+        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call \(sprites.name) Here" && items.items.last?.title == "Quit Code Cat" && menu().items.first?.title == "Talk To")
         store.set(true, forKey: "calls")
         sit(); onCall = { .call }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
@@ -268,7 +268,7 @@ extension Pet {
         let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: place) }
         func hatch(_ id: String, _ name: String) throws {
-            // Astra's frames in ChatGPT's version 3 layout.
+            // Aster's frames in ChatGPT's version 3 layout.
             let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,
                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             func put(_ i: CGImage, _ row: Int, _ col: Int) { c.draw(i, in: CGRect(x: col * 192, y: 3536 - (row + 1) * 208, width: 192, height: 208)) }
@@ -290,7 +290,7 @@ extension Pet {
         do {
             // Who to talk to: every palette in light and dark, with some of them missing.
             let first = store.string(forKey: "brain")
-            let asks = WelcomeModel(brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
+            let asks = WelcomeModel(page: .talk, brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
             showWelcome(asks)
             expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size(for: scale))
             for dark in [false, true] {
@@ -321,7 +321,12 @@ extension Pet {
             openWelcome(); welcome.model?.page = .make
             openWelcome(); let stays = welcome.model?.page == .make
             restartWelcome()
-            expect("Start Over goes back to the first page", stays && welcome.model?.page == .talk)
+            expect("Start Over goes back to the first page", stays && welcome.model?.page == .name)
+            await shot("0-name")
+            welcome.model?.name = "  Sir  Fluff "; rename(welcome.model!.petName); welcome.model?.page = .start; await shot("1-start-named")
+            let inMenu = menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Sir Fluff" }
+            let named = sprites.name; rename("")
+            expect("a new name is used everywhere, and an empty one goes back to Aster", named == "Sir Fluff" && inMenu && sprites.name == "Aster" && (try? Sprites.astra().name) == "Aster")
             leaveGuide(); welcome.close()
             self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()
             let was = feet
@@ -375,7 +380,7 @@ extension Pet {
             await shot("6-have-two")
             expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
             two.page = .make; await shot("7-make-no-app")
-            // The iPhone widget, for Astra and for someone's own pet. Run the code through Claude's widget checker too.
+            // The iPhone widget, for Aster and for someone's own pet. Run the code through Claude's widget checker too.
             for (who, pet) in [("astra", sprites), ("pixels", m)] {
                 expect("\(who) gets a widget", two.offerPhone(pet) && two.page == .phone)
                 await shot("8-phone-\(who)")

@@ -144,6 +144,7 @@ final class Pet: NSObject, NSWindowDelegate {
         sprite.shadowColor = .black // follows the outline of whichever pet is drawn
         sprite.shadowOpacity = 0.35
         cat.layer?.addSublayer(sprite)
+        if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         cat.setAccessibilityLabel(sprites.name)
         store.register(defaults: ["purr": true, "notice": true, "calls": true, "summon": true, "menuBar": true])
         root.addSubview(cat)
@@ -711,11 +712,11 @@ final class Pet: NSObject, NSWindowDelegate {
         m.addItem(withTitle: "Talk To", action: nil, keyEquivalent: "").submenu = brains
         let pets = NSMenu()
         let chosen = store.string(forKey: "pet")
-        add("Astra", #selector(choosePet(_:)), chosen == nil, to: pets)
+        add(PetShelf.name(nil, in: store), #selector(choosePet(_:)), chosen == nil, to: pets)
         for (heading, list) in [("", PetShelf.added()), ("From ChatGPT", PetShelf.fromChatGPT())] where !list.isEmpty {
             if !heading.isEmpty { pets.addItem(.sectionHeader(title: heading)) }
             for e in list {
-                add(e.name, #selector(choosePet(_:)), chosen == e.sheet.path, to: pets)
+                add(PetShelf.name(e, in: store), #selector(choosePet(_:)), chosen == e.sheet.path, to: pets)
                 pets.items.last?.representedObject = e
             }
         }
@@ -760,12 +761,13 @@ final class Pet: NSObject, NSWindowDelegate {
     func showWelcome(_ m: WelcomeModel?) {
         let opening = !welcome.isOpen || m != nil
         m?.size = scale
+        if let m, m.name.isEmpty { m.name = sprites.name; m.original = sprites.name }
         welcome.onMove = { [weak self] in self?.sitOnGuide() }
         welcome.onClose = { [weak self] in self?.guideClosed() }
         welcome.show(m, current: sprites, in: screenArea,
                      talkTo: { [weak self] in self?.store.set($0.rawValue, forKey: "brain"); self?.brainChanged() },
                      setUpServer: { [weak self] in self?.showSettings(tab: 1) },
-                     resize: { [weak self] in self?.resize(to: $0) },
+                     resize: { [weak self] in self?.resize(to: $0) }, rename: { [weak self] in self?.rename($0) },
                      preview: { [weak self] in self?.preview($0) }) { [weak self] in self?.usePet($0) }
         if opening {
             setHidden(false)
@@ -799,6 +801,14 @@ final class Pet: NSObject, NSWindowDelegate {
         }
     }
 
+    /// An empty name brings back the one it came with.
+    func rename(_ raw: String) {
+        let path = store.string(forKey: "pet")
+        PetShelf.setName(PetShelf.tidy(raw), path, in: store)
+        sprites.name = PetShelf.name(path.flatMap { p in (PetShelf.added() + PetShelf.fromChatGPT()).first { $0.sheet.path == p } }, in: store)
+        cat.setAccessibilityLabel(sprites.name)
+    }
+
     /// Shows a new pet in her place until it's chosen, or not.
     func preview(_ e: PetShelf.Entry?) {
         if let e, let s = try? PetShelf.open(e) {
@@ -823,6 +833,8 @@ final class Pet: NSObject, NSWindowDelegate {
             resize: { [weak self] in self?.resize(to: $0) },
             toggled: { [weak self] in self?.updateShortcut(); self?.updateMenuBar(); self?.nextClaudeCheck = 0; self?.nextCallCheck = 0 },
             usePet: { [weak self] in self?.usePet($0) },
+            petName: { [weak self] in self?.sprites.name ?? "" },
+            rename: { [weak self] in self?.rename($0) },
             addPet: { [weak self] in self?.addPet() },
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
@@ -847,7 +859,9 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func usePet(_ entry: PetShelf.Entry?) {
         do {
-            sprites = try entry.map(PetShelf.open) ?? Sprites.astra()
+            let new = try entry.map(PetShelf.open) ?? Sprites.astra()
+            new.name = PetShelf.name(entry, in: store)
+            sprites = new
             beforePreview = nil
             store.set(entry?.sheet.path, forKey: "pet")
             cat.setAccessibilityLabel(sprites.name)

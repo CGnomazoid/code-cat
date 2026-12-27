@@ -4,7 +4,7 @@ A pet that lives on your Mac, purrs when you stroke it, and knows Claude.
 
 ![A photo of a real tabby kitten, an arrow, and the animated desktop pet based on her, looking around and being petted](docs/cat-to-pet.gif)
 
-**This is just an example.** On the left is my real cat, Astra. On the right is the pet I made from her photo. She comes with the app so you have someone to start with, but **your Code Cat can be your own cat**, or any other pet you make in ChatGPT. [Here's how to add yours](#bring-your-own-pet).
+**This is just an example.** On the left is my real cat. On the right is Aster, the pet I made from her photo. She comes with the app so you have someone to start with, but **your Code Cat can be your own cat**, or any other pet you make in ChatGPT. [Here's how to add yours](#bring-your-own-pet).
 
 Your pet sits on your screen while you work. Hover over it to type or talk to Claude.
 
@@ -39,7 +39,7 @@ You only have to do this once per download. If the button isn't there, try openi
 
 ### Where did the cat go?
 
-Bottom right of your screen. It'll be Astra until you add your own pet, so I'm saying "her" from here on.
+Bottom right of your screen. It'll be Aster until you add your own pet, so I'm saying "her" from here on.
 
 There's also a little cat in the menu bar. Click it to call her over, open settings or quit. You can hide it in settings.
 
@@ -62,7 +62,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 
 ## First things to try
 
-![The buttons under Astra, and her text box with a screenshot in it](docs/buttons.png)
+![The buttons under Aster, and her text box with a screenshot in it](docs/buttons.png)
 
 - **Pet her.** Click her, then rub her head, cheeks or body.
 - **Type to Claude.** Hover over her, click the pencil, type, press Return. Press Tab while typing to ask someone else, such as ChatGPT or Siri.
@@ -82,13 +82,13 @@ The first time you open Code Cat, a guide helps you do this. To see it again, ri
 
 This works best with the ChatGPT app for Mac. There's also a prompt for the ChatGPT website, but it may take a few tries.
 
-Your pet will purr and close its eyes when you pet it, but the hand only shows up for Astra. Pick **Astra** if you want her back.
+Your pet will purr and close its eyes when you pet it, but the hand only shows up for Aster. Pick **Aster** if you want her back.
 
 ### Put your pet on your iPhone
 
 The guide can also have Claude make a Home Screen widget of your pet. It's optional. You need the Claude app on an iPhone with iOS 26.4 or later. To do it later, right-click your pet and choose **Pet › Put on Your iPhone…**
 
-Astra uses her real pictures. Your own pet is drawn as pixel art, so its pictures don't have to be put on the web.
+Aster uses her real pictures. Your own pet is drawn as pixel art, so its pictures don't have to be put on the web.
 
 ### Choose who she talks to
 
@@ -110,7 +110,7 @@ If you don't know what the last two are, you don't need them. If you do, set the
 Hover over her and click the gear, or right-click her and pick **Settings…**. You can:
 
 - pick who she talks to
-- change her size
+- change her name or size
 - start the welcome guide over
 - turn off purring, looking at notifications, the keyboard shortcut or the menu bar icon
 - open her when you log in
@@ -197,4 +197,4 @@ I don't have a server and I don't collect anything.
 
 ## License
 
-The code is [MIT](LICENSE). The art of Astra is [CC BY-NC 4.0](ART-LICENSE.md), so you can share it and change it if you credit me, but not to make money.
+The code is [MIT](LICENSE). The art of Aster is [CC BY-NC 4.0](ART-LICENSE.md), so you can share it and change it if you credit me, but not to make money.

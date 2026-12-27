@@ -9,6 +9,8 @@ struct SettingsActions {
     var resize: (Double) -> Void
     var toggled: () -> Void
     var usePet: (PetShelf.Entry?) -> Void
+    var petName: () -> String
+    var rename: (String) -> Void
     var addPet: () -> Void
     var makePet: () -> Void
     var restartGuide: () -> Void
@@ -24,7 +26,7 @@ struct SettingsView: View {
         TabView(selection: $tab) {
             Tab("General", systemImage: "gearshape", value: 0) { GeneralSettings(actions: actions) }
             Tab("Talks To", systemImage: "bubble.left", value: 1) { BrainSettings(store: store, actions: actions) }
-            Tab("Pet", systemImage: "cat", value: 2) { PetSettings(actions: actions) }
+            Tab("Pet", systemImage: "cat", value: 2) { PetSettings(store: store, actions: actions) }
             Tab("Claude Code", systemImage: "terminal", value: 3) { CodeSettings() }
         }
         .scrollContentBackground(.hidden)
@@ -208,6 +210,8 @@ private struct BrainSettings: View {
 }
 
 private struct PetSettings: View {
+    let store: UserDefaults
+    @State private var name = ""
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
     @Environment(\.palette) private var palette
@@ -216,9 +220,10 @@ private struct PetSettings: View {
 
     var body: some View {
         Form {
-            Section { row("Astra", nil) }
-            if !added.isEmpty { Section("Your pets") { ForEach(added, id: \.sheet) { row($0.name, $0) } } }
-            if !chatGPT.isEmpty { Section("From ChatGPT") { ForEach(chatGPT, id: \.sheet) { row($0.name, $0) } } }
+            Section { TextField("Name", text: $name, prompt: Text(PetShelf.firstName)) }
+            Section("Pets") { row(nil) }
+            if !added.isEmpty { Section("Your pets") { ForEach(added, id: \.sheet) { row($0) } } }
+            if !chatGPT.isEmpty { Section("From ChatGPT") { ForEach(chatGPT, id: \.sheet) { row($0) } } }
             Section {
                 Button("Make or Find Your Pet…") { actions.makePet() }
                 Button("Add a Pet File…") { actions.addPet(); refresh() }
@@ -227,18 +232,19 @@ private struct PetSettings: View {
         .formStyle(.grouped)
         .onAppear(perform: refresh)
         .onChange(of: chosen) { refresh() }
+        .onChange(of: name) { if name != actions.petName() { actions.rename(name) } }
     }
 
-    private func row(_ name: String, _ e: PetShelf.Entry?) -> some View {
+    private func row(_ e: PetShelf.Entry?) -> some View {
         let on = chosen == e?.sheet.path
         return Button { actions.usePet(e) } label: {
-            HStack { Text(name); Spacer(); if on { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(palette.accent) } }.contentShape(.rect)
+            HStack { Text(on && !name.isEmpty ? name : PetShelf.name(e, in: store)); Spacer(); if on { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(palette.accent) } }.contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
 private struct CodeSettings: View {
