@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ServiceManagement
 import SwiftUI
 
@@ -19,6 +20,8 @@ struct SettingsActions {
     var restartGuide: () -> Void
     var allowAccess: () -> Void
     var allowScreen: () -> Void
+    /// Turns on an Advanced feature, which is when the Mac asks for its permission.
+    var turnOn: (Advanced.Feature) -> Void
     var updates: Updates
     var update: () -> Void
     var dev: DevActions?
@@ -31,7 +34,7 @@ struct SettingsView: View {
 
     /// The sidebar's pages. The numbers are the tabs that showSettings(tab:) opens.
     enum Page: Int, CaseIterable, Hashable {
-        case general, assistant, pet, claudeCode, developer
+        case general, assistant, pet, claudeCode, advanced, developer
 
         var name: String {
             switch self {
@@ -39,6 +42,7 @@ struct SettingsView: View {
             case .assistant: "Assistant"
             case .pet: "Pet"
             case .claudeCode: "Claude Code"
+            case .advanced: "Advanced"
             case .developer: "Developer"
             }
         }
@@ -49,12 +53,13 @@ struct SettingsView: View {
             case .assistant: "bubble.left"
             case .pet: "cat"
             case .claudeCode: "terminal"
+            case .advanced: "switch.2"
             case .developer: "hammer"
             }
         }
     }
 
-    /// Developer is only there in nightly builds.
+    /// Developer is only there in nightly builds. Advanced is in every build.
     private var pages: [Page] { Page.allCases.filter { $0 != .developer || actions.dev != nil } }
     private var page: Page { Page(rawValue: tab).flatMap { pages.contains($0) ? $0 : nil } ?? .general }
 
@@ -75,6 +80,7 @@ struct SettingsView: View {
                 case .assistant: BrainSettings(store: store, actions: actions)
                 case .pet: PetSettings(store: store, actions: actions)
                 case .claudeCode: CodeSettings()
+                case .advanced: AdvancedSettings(actions: actions)
                 case .developer: if let dev = actions.dev { DevSettings(actions: dev) }
                 case .general: GeneralSettings(actions: actions)
                 }
@@ -120,16 +126,12 @@ private struct GeneralSettings: View {
     @AppStorage("summon") private var summon = true
     @AppStorage("calls") private var calls = true
     @AppStorage("music") private var music = true
-    @AppStorage("beat") private var beat = false
     @AppStorage("thoughts") private var thoughts = true
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = false
     @AppStorage("roam") private var roam = false
-    @AppStorage("autoSend") private var autoSend = true
-    @State private var sees = Screenshot.isAllowed
     @State private var login = SMAppService.mainApp.status == .enabled
     @AppStorage("brain") private var brain = Brain.claude
-    @State private var trusted = false
 
     var body: some View {
         Form {
@@ -153,12 +155,6 @@ private struct GeneralSettings: View {
                 Toggle("Look at notifications when they arrive", isOn: $notice)
                 Toggle("Show a phone when the microphone is in use", isOn: $calls)
                 Toggle("Bob along when music plays", isOn: $music)
-                if music {
-                    Toggle(isOn: $beat) {
-                        Text("React to the music")
-                        Text("She bobs to the real beat: gently in quiet parts, bigger when it gets loud. Your Mac asks to let her hear the music app. Nothing is saved.")
-                    }
-                }
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
                 Toggle(isOn: $thoughts) {
                     Text("Show little thoughts now and then")
@@ -167,26 +163,9 @@ private struct GeneralSettings: View {
             }
             Section {
                 Toggle("Move out of the way", isOn: $roam)
-                if roam {
-                    ButtonRow("Screen Recording") {
-                        if sees { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                        else { Button("Allow…") { actions.allowScreen() } }
-                    }
-                }
             } footer: {
-                Text(roam ? "Your pet also naps on top of windows that haven't moved in a while. It likes Claude and ChatGPT best.\n\nScreen Recording is optional: it lets your pet find empty spots inside windows too. The pictures are too small to read, and are never saved or sent. If you just allowed it, quit and open Code Cat again."
+                Text(roam ? "Your pet also naps on top of windows that haven't moved in a while. It likes Claude and ChatGPT best. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
                      : "When your pet covers a window, it can walk to an empty spot nearby, or nap on top of a window that hasn't moved in a while.")
-            }
-            Section {
-                ButtonRow("Accessibility for \((brain.app ?? .claude).name)") {
-                    if trusted { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                    else { Button("Allow…") { actions.allowAccess() } }
-                }
-                if trusted { Toggle("Send right away", isOn: $autoSend) }
-            } footer: {
-                Text(trusted ? (autoSend ? "She pastes your message and screenshot into \((brain.app ?? .claude).name) and presses Return for you. Turn off Send right away to look it over first."
-                                         : "She pastes your message and screenshot into \((brain.app ?? .claude).name), then leaves it for you to send.")
-                     : "Lets her paste your message into other apps, press Return and start voice. Without it, your message arrives filled in and you press Return yourself.")
             }
             Section {
                 ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
@@ -195,8 +174,82 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, calls, music, beat, summon, follow, purr, menuBar, roam]) { actions.toggled() }
-        .task(id: brain) { while !Task.isCancelled { trusted = (brain.app ?? .claude).canPress; sees = Screenshot.isAllowed; try? await Task.sleep(for: .seconds(1)) } }
+        .onChange(of: [notice, calls, music, summon, follow, purr, menuBar, roam]) { actions.toggled() }
+    }
+}
+
+/// Everything that needs a permission from the Mac. All off at first, so Code Cat never asks unless they want it to.
+/// Turning one on asks for that one permission. If it's taken away later, it turns itself off again.
+private struct AdvancedSettings: View {
+    let actions: SettingsActions
+    @AppStorage("advPress") private var press = false
+    @AppStorage("advScreen") private var screen = false
+    @AppStorage("advDictation") private var dictation = false
+    @AppStorage("beat") private var beat = false
+    @AppStorage("autoSend") private var autoSend = true
+    @AppStorage("music") private var music = true
+    @AppStorage("brain") private var brain = Brain.claude
+    @State private var allowed: Set<Advanced.Feature> = []
+
+    private var app: DesktopApp { brain.app ?? .claude }
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Code Cat works without any of these. Each one needs a permission, and your Mac only asks when you turn it on.")
+                    .foregroundStyle(.secondary)
+            }
+            feature(.press, $press) {
+                if press, allowed.contains(.press) { Toggle("Send right away", isOn: $autoSend) }
+            } footer: {
+                Text(press && allowed.contains(.press) ? (autoSend ? "Turn off Send right away to look your message over in \(app.name) before it goes." : "She pastes your message into \(app.name), then leaves it for you to send.")
+                     : "Without it, your message is copied and a new chat opens in \(app.name). Press ⌘V, then Return.")
+            }
+            feature(.screen, $screen) {} footer: {
+                Text("Without it, the screenshot button lets you click a window or a screen to send. If you just allowed it, quit and open Code Cat again.")
+            }
+            feature(.dictation, $dictation) {} footer: { EmptyView() }
+            feature(.music, $beat) {} footer: {
+                if !music { Text("Works while Bob along when music plays is on, in General.") }
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: [press, screen, dictation, beat, autoSend]) { actions.toggled() }
+        .task(id: brain) {
+            while !Task.isCancelled {
+                let now = Set(Advanced.Feature.allCases.filter { $0 == .press ? app.trusted : Advanced.allowed($0) })
+                if now != allowed { allowed = now }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func feature<Extra: View, Foot: View>(_ f: Advanced.Feature, _ on: Binding<Bool>, @ViewBuilder extra: () -> Extra, @ViewBuilder footer: () -> Foot) -> some View {
+        Section {
+            Toggle(isOn: Binding(get: { on.wrappedValue }, set: { if $0 { actions.turnOn(f) } else { on.wrappedValue = false } })) {
+                Text(f.title)
+                Text("\(f.about) Needs \(f.permission).")
+            }
+            if on.wrappedValue, f != .music {
+                ButtonRow(f == .press ? "Accessibility for \(app.name)" : f.permission) {
+                    if allowed.contains(f) { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    else { Button("Allow…") { allow(f) } }
+                }
+            }
+            extra()
+        } footer: { footer() }
+    }
+
+    private func allow(_ f: Advanced.Feature) {
+        switch f {
+        case .press: actions.allowAccess()
+        case .screen: actions.allowScreen()
+        case .dictation:
+            // The Mac asks only once. After a no, it's the switch in System Settings.
+            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { actions.turnOn(.dictation) }
+            else { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) }
+        case .music: break
+        }
     }
 }
 

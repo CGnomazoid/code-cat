@@ -277,7 +277,8 @@ extension Pet {
 
     /// Her menu offers this while music plays, until it's on.
     var canListen: Bool { musicOn && store.bool(forKey: "music") && !store.bool(forKey: "beat") }
-    @objc func listenToMusic() { store.set(true, forKey: "beat"); nextCallCheck = 0 }
+    /// Hearing the music needs a permission, so it's turned on in Settings > Advanced, where it says so.
+    @objc func listenToMusic() { showSettings(tab: SettingsView.Page.advanced.rawValue) }
 
     /// Bobbing along, unless something else needs her.
     var isDancing: Bool { musicOn && !isCalm && waiting.isEmpty && home == nil && secondsAway() < 300 }

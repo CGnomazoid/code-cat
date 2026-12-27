@@ -128,6 +128,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var playing: Playing?, treats: [Double] = []
     var goingHome: (to: CGPoint, when: Double)?
     var nextThought = 0.0, phoneOfferAt = 0.0, thinking = false
+    var pictureLeft: CGImage?      // the screenshot that goes with a message left on the clipboard
     /// Kept between launches so she doesn't repeat herself. The lines as written, so never an app's name.
     lazy var recentThoughts = store.stringArray(forKey: "recentThoughts") ?? [] { didSet { store.set(recentThoughts, forKey: "recentThoughts") } }
     var attention = Attention(), nextIdleLook = 0.0
@@ -154,7 +155,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
     var windowFrame: (Int) -> CGRect? = { Space.frame(of: $0) }
     lazy var look: (@escaping (Space.Picture?) -> Void) -> Void = { [weak self] then in
-        guard let self, Screenshot.isAllowed, let screen = NSScreen.screens.first(where: { $0.visibleFrame == self.screenArea }) else { return then(nil) }
+        guard let self, Advanced.ready(.screen, self.store), let screen = NSScreen.screens.first(where: { $0.visibleFrame == self.screenArea }) else { return then(nil) }
         let mine = self.ownPanels
         Task { then(await Space.picture(of: screen, without: mine)) }
     }
@@ -197,6 +198,8 @@ final class Pet: NSObject, NSWindowDelegate {
         sprites.paint(Hand(store))
         cat.setAccessibilityLabel(sprites.name)
         store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": false, "thoughts": true, "autoSend": true])
+        DesktopApp.settings = store
+        if store == .standard { Advanced.carryOver(store) }
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -347,6 +350,7 @@ final class Pet: NSObject, NSWindowDelegate {
         setBar(.handle)
         play(.waiting, loop: true)
         let pictures = bar.picture.map { [$0] } ?? []
+        pictureLeft = pictures.first
         app.send(text, pictures: pictures, autoSend: store.bool(forKey: "autoSend")) { [weak self] outcome in
             self?.sent(outcome, to: app, picture: !pictures.isEmpty)
         }
@@ -356,7 +360,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func sent(_ outcome: DesktopApp.Outcome, to app: DesktopApp, picture: Bool) {
         // Stopped before the message got there: the only copy is hers, so she keeps it.
         var unseen = false
-        if case .openedOnly(let why) = outcome { unseen = [.noMessage, .noWindow, .notNew].contains(why) || (why == .notAllowed && app.link == nil) }
+        if case .openedOnly(let why) = outcome { unseen = [.noMessage, .noWindow, .notNew].contains(why) }
         let theyHaveIt = outcome == .done || (outcome != .failed && !unseen)
         if theyHaveIt { bar.setText(""); bar.picture = nil }
         switch outcome {
@@ -370,20 +374,30 @@ final class Pet: NSObject, NSWindowDelegate {
             if why == .notNew { say("I opened \(app.name), but its new chat didn't load, so I didn't paste anything. Your message is still in my text box.") }
             else if unseen, app.link != nil { say("I opened \(app.name), but couldn't tell if your message got there. I kept a copy in my text box.") }
             else if !theyHaveIt { say("I couldn't type that into \(app.name). Your message is still in my text box, so you can copy it or try again.") }
+            else if why == .notAllowed { pasteHint(in: app, picture: pictureLeft) }
             else if picture { say("Your message is in \(app.name), but I couldn't send it. If your screenshot isn't there, press ⌘V to add it, then send.") }
-            else if why == .notAllowed { say("Your message is in \(app.name). Press Return there to send it.") }
             else { say("Your message is in \(app.name), but I couldn't press Send. Press Return there to send it.") }
-            // After the message is over there, so the two don't open on top of each other.
-            if why == .notAllowed { offerAccessOnce("askedForSend") }
         }
+        pictureLeft = nil
     }
 
+    /// The way that needs no permission: the message is on the clipboard and a new chat is open.
+    /// Her bubble never takes the keyboard, so the screenshot button leaves the chat ready for a second ⌘V.
+    func pasteHint(in app: DesktopApp, picture: CGImage?) {
+        guard let picture else { return say("Press ⌘V, then Return, to send it in \(app.name).") }
+        say("Press ⌘V in \(app.name) to paste your message. Then click below for the screenshot.", offers: [.init(title: "Copy the Screenshot") { [weak self] in
+            guard let png = Screenshot.png(picture) else { return }
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setData(png, forType: .png)
+            self?.say("Press ⌘V again to add it, then Return.")
+        }])
+    }
+
+    /// With Peek at the screen on, they drag out any area. Otherwise macOS's own picker lets them click a window or a screen,
+    /// which needs no permission, because they chose what's shared.
     func takeScreenshot() {
-        guard Screenshot.isAllowed else {
-            play(.sad)
-            askForScreen()
-            return say("To take screenshots, allow Code Cat to record your screen in System Settings. Then quit and open me again.")
-        }
+        let drag = Advanced.ready(.screen, store)
         setBar(.handle)
         Task {
             let mine = [panel, bubble.panel, thought.panel] + [playing?.toy.panel].compactMap { $0 }
@@ -394,10 +408,13 @@ final class Pet: NSObject, NSWindowDelegate {
             let clicks = mine.map(\.ignoresMouseEvents)
             mine.forEach { $0.sharingType = .none; $0.ignoresMouseEvents = true }
             if !stays { fade(0); try? await Task.sleep(for: .milliseconds(200)) }
-            let shot = await Screenshot.take()
+            let shot = drag ? await Screenshot.take() : await PickedShot.take()
             for (w, c) in zip(mine, clicks) { w.sharingType = .readOnly; w.ignoresMouseEvents = c }
             if !stays { fade(1) }
-            guard let shot else { return }
+            guard let shot else {
+                if !drag, PickedShot.failed { say("I couldn't take that screenshot. To drag one out instead, turn on Peek at the screen in Settings > Advanced.") }
+                return
+            }
             bar.picture = shot
             compose()
         }
@@ -486,6 +503,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func dictate() {
         if dictation.listening { return dictation.stop() }
+        guard Advanced.isOn(.dictation, store) else { return systemDictation() }
         Task {
             // Ask first: the permission window takes the keyboard, which would close the box.
             guard await Dictation.microphoneAllowed() else {
@@ -495,6 +513,18 @@ final class Pet: NSObject, NSWindowDelegate {
             }
             compose()
             startListening()
+        }
+    }
+
+    /// macOS's own Dictation, into her text box. It needs no permission from Code Cat.
+    /// It types into the app in front, so she comes to the front first.
+    func systemDictation() {
+        compose()
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(bar.field)
+        if !NSApp.sendAction(Selector(("startDictation:")), to: nil, from: self) {
+            say("Press the Dictation key, or Fn twice, to talk into my box. Dictation is in System Settings > Keyboard.")
         }
     }
 
@@ -519,10 +549,12 @@ final class Pet: NSObject, NSWindowDelegate {
             return
         }
         guard let app = brain.app else { return finish(.failed) }
-        guard app.canPress else { // voice can't start without it
-            sit()
-            say("To start voice in \(app.name) for you, I need Accessibility. Turn it on, then try again.")
-            return askForAccess()
+        guard app.canPress else { // pressing its voice button for them needs Paste and send for you
+            return app.openChat { [weak self] ok in
+                guard let self else { return }
+                self.play(ok ? .wave : .sad)
+                self.say(ok ? "\(app.name) is open. Click its voice button to start talking." : "I couldn't open \(app.name).")
+            }
         }
         app.voice { [weak self] in self?.finish($0, voiceIn: app.name) }
     }
@@ -536,11 +568,17 @@ final class Pet: NSObject, NSWindowDelegate {
         }
     }
 
-    func offerAccessOnce(_ key: String) {
-        let key = "\(key)-\(brain.rawValue)"
-        guard brain.app?.canPress == false, !store.bool(forKey: key) else { return }
-        store.set(true, forKey: key)
-        askForAccess()
+    /// Turns on one Advanced feature, and only then asks the Mac for its permission.
+    func turnOn(_ f: Advanced.Feature) {
+        store.set(true, forKey: f.rawValue)
+        Advanced.noteAsked(f, store)
+        nextCallCheck = 0
+        switch f {
+        case .press: if !(brain.app ?? .claude).trusted { askForAccess() }
+        case .screen: if !Advanced.allowed(.screen) { askForScreen() }
+        case .dictation: if !Advanced.allowed(.dictation) { Task { _ = await Dictation.microphoneAllowed() } } // the Mac's own question
+        case .music: break // the Mac asks the first time she listens
+        }
     }
 
     /// Opens the right page of System Settings, with a card beside it showing what to switch on.
@@ -823,7 +861,7 @@ final class Pet: NSObject, NSWindowDelegate {
             m.addItem(.separator())
         }
         if canListen {
-            add("React to This Music", #selector(listenToMusic), to: m)
+            add("React to This Music…", #selector(listenToMusic), to: m)
             m.addItem(.separator())
         }
         if canPlay || playing != nil {
@@ -935,7 +973,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func setRoaming(_ on: Bool, seeing: Bool) {
         store.set(on, forKey: "roam")
         store.set(on && seeing, forKey: "guideWaiting")
-        if on, seeing, testClock == nil, !Screenshot.isAllowed { askForScreen() }
+        if on, seeing, testClock == nil { turnOn(.screen) }
     }
 
     /// Back after that restart: the second page, or the steps again if it isn't allowed yet.
@@ -1008,6 +1046,7 @@ final class Pet: NSObject, NSWindowDelegate {
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
             allowAccess: { [weak self] in self?.askForAccess() }, allowScreen: { [weak self] in self?.askForScreen() },
+            turnOn: { [weak self] in self?.turnOn($0) },
             updates: updates, update: { [weak self] in self?.updateNow() },
             dev: devActions), tab: tab)
         settings.onClose = { [weak self] in

@@ -52,15 +52,16 @@ To talk to Claude you need the [Claude app](https://claude.ai/download), which i
 
 ### What your Mac will ask
 
-It only asks when you use something that needs it. You can say no to all of these and still pet her and type to her.
+Nothing, at first. Code Cat needs no permissions to float, walk around, move out of the way, react, think, take screenshots and hand your messages to Claude or ChatGPT. A few extras need one, and they're all off in **Settings › Advanced** until you turn them on. Only then does your Mac ask, and only for that one.
 
-| Your Mac asks about | What it's for | If you say no |
-| --- | --- | --- |
-| **Accessibility** | Pasting your message and screenshot into Claude or ChatGPT and pressing Return, starting voice there, and typing into Siri. Your Mac will say she wants to control your computer. | Your message still shows up in Claude or ChatGPT, filled in through a link, so Claude shows its warning about outside prompts and you press Return yourself. No voice in those apps, and no typing to Siri. |
-| **Local network** | Using an AI model on another computer in your house, if you have one. | That model won't answer. |
-| **Microphone** | Dictation. | No dictation. |
-| **Screen Recording** | Screenshots when you click that button, and finding empty spots inside windows if you let your pet move out of the way. | No screenshots. She can still move out of the way, but she only knows where your windows are, not what's in them. |
-| **System audio** | Hearing your music app, if you turn on **React to the music**. | She still bobs, just not to the real song. |
+| In Settings › Advanced | What it adds | Your Mac asks about | Without it |
+| --- | --- | --- | --- |
+| **Paste and send for you** | Pastes your message and screenshot into Claude or ChatGPT and presses Return, starts voice there, and types into Siri. **Send right away** lives here too. | **Accessibility** | Your message is copied and a new chat opens. Press ⌘V, then Return. A screenshot comes next, from a button in her bubble. |
+| **Peek at the screen** | Drag out any part of the screen for a screenshot, and find empty spots inside windows when she moves out of the way. | **Screen Recording** | The screenshot button lets you click a window or a screen in your Mac's own picker. She only knows where your windows are, not what's in them. |
+| **Dictate in her text box** | Her own dictation, turned into text on this Mac. | **Microphone** | The mic button uses your Mac's Dictation instead. |
+| **React to the music** | Bobs to the real beat of your music app. | **System audio** | She still bobs, just not to the real song. |
+
+If you take a permission away later, its switch turns itself off and she goes back to the way without it. Using a model on another computer in your house asks about **Local network**.
 
 For Accessibility, a little card pops up next to System Settings and shows you what to click. On macOS 27.3 or later, pick **Choose Apps**, add the app she talks to, and set it to **At Any Time**. If you see a red page about your whole Mac, click **Cancel**: she doesn't need that.
 
@@ -117,7 +118,7 @@ This is the AI that answers when you ask her something. It's Claude by default. 
 | --- | --- | --- |
 | Claude | The Claude app | The Claude app |
 | ChatGPT | The ChatGPT app | The ChatGPT app |
-| Siri | The Siri app | The Siri app, and Accessibility allowed for typing |
+| Siri | The Siri app | The Siri app. Paste your message there, or turn on **Paste and send for you** to have her type it |
 | Apple Intelligence | A speech bubble | Apple Intelligence turned on |
 | Ollama | A speech bubble | [Ollama](https://ollama.com) and a model, on your Mac |
 | Another server | A speech bubble | The address of an OpenAI-compatible server |
@@ -147,7 +148,7 @@ When she's covering part of a window, she looks for an empty spot nearby and wal
 
 When things are quiet, she curls up on top of a window that hasn't moved in a while. Claude and ChatGPT are her favorites. Drag the window and she rides along.
 
-It works without any permission, but then she only knows where your windows are. If one window fills your screen, the best she can do is go to its edge. Allow **Screen Recording** and she can find empty spots inside windows too. Code Cat has to quit and reopen after you allow it, and your Mac may check with you again now and then.
+It works without any permission, but then she only knows where your windows are. If one window fills your screen, the best she can do is go to its edge. Turn on **Peek at the screen** in **Settings › Advanced** and she can find empty spots inside windows too. Your Mac asks for Screen Recording then, Code Cat has to quit and reopen after you allow it, and your Mac may check with you again now and then.
 
 ### Updates
 

@@ -226,7 +226,7 @@ struct WelcomeView: View {
         }
     }
 
-    /// Off unless they turn it on. Looking at the screen is a second, separate yes.
+    /// Off unless they turn it on. It needs no permission: peeking at the screen as well is in Settings > Advanced.
     private var outOfTheWay: some View {
         let who = model.petName
         return VStack(alignment: .leading, spacing: 10) {
@@ -238,19 +238,6 @@ struct WelcomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
-            if model.roams {
-                Divider()
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Peek at the screen (optional)").fontWeight(.medium)
-                        Text("Finds empty spots inside windows too. \(who) only sees a tiny picture, too small to read. It's never saved and **never leaves your Mac**.")
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    if model.canSee() { Label("Allowed", systemImage: "checkmark.circle.fill").font(.callout).foregroundStyle(.green) }
-                    else { Button("Allow…") { model.page = .see; actions.roam(true, true) }.buttonStyle(GuideButton()) }
-                }
-            }
         }
         .padding(14).background { Panel() }
         .animation(still ? nil : .easeInOut(duration: 0.2), value: model.roams)

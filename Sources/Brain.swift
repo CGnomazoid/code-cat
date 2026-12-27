@@ -23,7 +23,7 @@ enum Brain: String, CaseIterable, Identifiable {
         case .claude: "Opens a new chat in the Claude app."
         case .apple: "Answers in a speech bubble with the model built into your Mac. Private, free and works offline. Best for quick questions."
         case .ollama: "Answers in a speech bubble with a model running on your Mac. Private, free and works offline."
-        case .siri: "Opens the Siri app and types your message there. Needs Accessibility."
+        case .siri: "Opens the Siri app with your message copied, ready to paste. Turn on Paste and send for you in Settings > Advanced to have her type it in."
         case .chatGPT: "Opens a new chat in the ChatGPT app."
         case .server: "Answers in a speech bubble from any OpenAI-compatible service, such as LM Studio or OpenRouter."
         }

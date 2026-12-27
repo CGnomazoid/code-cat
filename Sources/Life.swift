@@ -116,6 +116,7 @@ extension Pet {
         guard t > nextClaudeCheck else { return }
         nextClaudeCheck = t + 2
         isCalm = calm()
+        if testClock == nil { Advanced.tidy(store, busy: AccessGuide.isOpen) }
         setHidden(store.bool(forKey: "follow") && brain.companionIsClosed && !welcome.isOpen && testClock == nil && bar.mode != .compose && !bubble.isOpen)
     }
 

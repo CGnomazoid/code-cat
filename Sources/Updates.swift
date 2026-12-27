@@ -440,7 +440,7 @@ extension Pet {
     /// macOS ties these to the app's exact signature, and an ad-hoc one is different in every version. So an update loses them.
     static func allowedNow(brain: Brain) -> [String] {
         var a: [String] = []
-        if [brain.app, .claude, .chatGPT, .siri].contains(where: { $0?.canPress == true }) { a.append("press") }
+        if [brain.app, .claude, .chatGPT, .siri].contains(where: { $0?.trusted == true }) { a.append("press") }
         if Screenshot.isAllowed { a.append("screen") }
         if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized { a.append("microphone") }
         if Keychain.hasKey { a.append("key") }
@@ -543,6 +543,8 @@ extension Pet {
     func noticeUpdate() {
         let before = store.string(forKey: "ranVersion").flatMap(Version.init), had = store.stringArray(forKey: "allowed") ?? []
         let notes = store.stringArray(forKey: "updateNotes") ?? []
+        // Only what's turned on in Advanced is worth asking for again. Read now, before a lost one turns itself off.
+        let using = Set(Advanced.Feature.allCases.filter { Advanced.isOn($0, store) }.compactMap(\.allowedName))
         store.set("\(updates.mine)", forKey: "ranVersion")
         store.removeObject(forKey: "updateNotes")
         guard let before, before < updates.mine else { return }
@@ -552,7 +554,7 @@ extension Pet {
             let have = Self.allowedNow(brain: brain)
             if had.contains("login"), !have.contains("login") { try? SMAppService.mainApp.register() } // they had it on
             guard !welcome.isOpen, bar.mode != .compose else { return }
-            greet(lost: had.filter { !have.contains($0) }, had: had, notes: notes)
+            greet(lost: had.filter { !have.contains($0) && (using.contains($0) || ["key", "login"].contains($0)) }, had: had, notes: notes)
         }
     }
 
@@ -564,9 +566,9 @@ extension Pet {
             s += "\n\nYour Mac treats every new version of me as a different app, so I need your OK again to \(words.formatted(.list(type: .and).locale(Locale(identifier: "en")))). Nothing went wrong, and your settings are all still here."
             if lost.contains("press") {
                 s += "\n\nIf I'm already on the Accessibility list, take me off it and add me again."
-                offers.append(.init(title: "Allow Accessibility", stays: true) { [weak self] in self?.askForAccess() })
+                offers.append(.init(title: "Allow Accessibility", stays: true) { [weak self] in self?.turnOn(.press) })
             }
-            if lost.contains("screen") { offers.append(.init(title: "Allow Screen", stays: true) { [weak self] in self?.askForScreen() }) }
+            if lost.contains("screen") { offers.append(.init(title: "Allow Screen", stays: true) { [weak self] in self?.turnOn(.screen) }) }
             if words.count == 1, lost.contains("microphone") { s += " Your Mac will ask the next time you dictate." }
         }
         if had.contains("key"), brain == .server {

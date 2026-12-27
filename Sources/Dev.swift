@@ -87,7 +87,7 @@ struct DevSettings: View {
             Section {
                 row("Reset Code Cat", "Like a brand new install: every setting, the sign-up, her spot, the server key and Open at login.") { Button("Reset…") { ask = .all } }
                 row("Sign-up only", "Forgets the name, AI, pet and size, then opens like the first time.") { Button("Reset…") { ask = .signUp } }
-                row("Permissions", "Your Mac asks again for Accessibility, Microphone and Screen Recording.") { Button("Reset…") { ask = .permissions } }
+                row("Permissions", "Turns off everything in Advanced. Your Mac asks again when you turn one back on.") { Button("Reset…") { ask = .permissions } }
             } header: { Text("Start fresh") } footer: {
                 Text("Dragging Code Cat to the Trash leaves her settings behind, so a new copy skips the welcome guide. Reset Code Cat clears them.")
             }
@@ -177,6 +177,8 @@ extension Pet {
                 p.executableURL = URL(filePath: "/usr/bin/tccutil")
                 p.arguments = ["reset", "All", Reset.bundleID]
                 do { try p.run(); p.waitUntilExit() } catch {}
+                for f in Advanced.Feature.allCases { UserDefaults.standard.set(false, forKey: f.rawValue) } // back to needing none
+                UserDefaults.standard.set(true, forKey: "advancedSetUp")
                 Reset.relaunch()
             },
             guide: { [weak self] page in self?.restartWelcome(); self?.welcome.model?.page = page },
@@ -202,7 +204,7 @@ extension Pet {
                 Code Cat \(i["CFBundleShortVersionString"] ?? "?"), \(Dev.build ?? "?")
                 macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
                 Assistant: \(self.brain.rawValue), pet art rows: \(self.sprites.hasGaze ? "with gaze" : "basic"), size: \(self.scale)
-                Accessibility: \(self.brain.app?.canPress ?? false), Screen Recording: \(Screenshot.isAllowed), moves out of the way: \(self.store.bool(forKey: "roam"))
+                Accessibility: \(self.brain.app?.trusted ?? false) (Paste and send \(self.store.bool(forKey: "advPress") ? "on" : "off")), Screen Recording: \(Screenshot.isAllowed) (Peek \(self.store.bool(forKey: "advScreen") ? "on" : "off")), moves out of the way: \(self.store.bool(forKey: "roam"))
                 Using the microphone: \(Calls.listeners().joined(separator: ", "))
                 Playing sound: \(Calls.sounds().filter(\.isPlaying).map(\.bundle).joined(separator: ", "))
                 Beat: \(self.groove.beat.map { "\(Int((60 / $0.length).rounded())) a minute" } ?? "none"), energy: \(self.groove.energy.map { "\(Int($0 * 100))%" } ?? "not heard")

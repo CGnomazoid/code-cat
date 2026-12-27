@@ -1,7 +1,9 @@
 import AppKit
+import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// macOS's own screenshot picker: drag out an area, or press Space and click a window.
+/// macOS's own screenshot picker: drag out an area, or press Space and click a window. Needs Screen Recording,
+/// so it's only used with Peek at the screen on in Settings > Advanced. Otherwise `PickedShot` takes it.
 enum Screenshot {
     static var isAllowed: Bool { CGPreflightScreenCaptureAccess() }
 
@@ -48,5 +50,73 @@ enum Screenshot {
                 return item
             })
         }
+    }
+}
+
+/// macOS's own sharing picker: they click a window or a whole screen, and only that is captured.
+/// Code Cat needs no permission for this, because they chose what she sees, the same as sharing a window on a call.
+@MainActor
+final class PickedShot: NSObject, SCContentSharingPickerObserver {
+    private static var current: PickedShot?
+    /// The last one went wrong, rather than being cancelled.
+    private(set) static var failed = false
+    private var done: CheckedContinuation<CGImage?, Never>?
+
+    /// Nil if they cancelled, or it didn't work.
+    static func take() async -> CGImage? {
+        current?.finish(nil)
+        failed = false
+        let shot = PickedShot()
+        current = shot
+        return await withCheckedContinuation { c in
+            shot.done = c
+            var config = SCContentSharingPickerConfiguration()
+            config.allowedPickerModes = [.singleWindow, .singleDisplay]
+            config.excludedBundleIDs = [Bundle.main.bundleIdentifier ?? "local.codecat"]
+            config.allowsChangingSelectedContent = false
+            let picker = SCContentSharingPicker.shared
+            picker.defaultConfiguration = config
+            picker.add(shot)
+            picker.isActive = true
+            picker.present()
+        }
+    }
+
+    nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
+        Task { @MainActor in self.finish(nil) }
+    }
+
+    nonisolated func contentSharingPickerStartDidFailWithError(_ error: any Error) {
+        Task { @MainActor in
+            record.error("screenshot picker: \(error.localizedDescription, privacy: .public)")
+            Self.failed = true
+            self.finish(nil)
+        }
+    }
+
+    nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
+        Task { @MainActor in
+            let c = SCStreamConfiguration()
+            let r = filter.contentRect, scale = CGFloat(filter.pointPixelScale)
+            // No bigger than the models look at anyway.
+            let shrink = min(1, 2000 / max(r.width * scale, r.height * scale, 1))
+            c.width = max(1, Int(r.width * scale * shrink)); c.height = max(1, Int(r.height * scale * shrink))
+            c.showsCursor = false
+            do { self.finish(try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: c)) }
+            catch {
+                record.error("picked screenshot: \(error.localizedDescription, privacy: .public)")
+                Self.failed = true
+                self.finish(nil)
+            }
+        }
+    }
+
+    private func finish(_ i: CGImage?) {
+        let picker = SCContentSharingPicker.shared
+        picker.remove(self)
+        picker.isActive = false
+        done?.resume(returning: i)
+        done = nil
+        if Self.current === self { Self.current = nil }
     }
 }

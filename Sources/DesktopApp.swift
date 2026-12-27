@@ -6,8 +6,8 @@ import OSLog
 let record = Logger(subsystem: "local.codecat", category: "steps")
 
 /// An AI app on this Mac that she hands messages to.
-/// With Accessibility allowed she opens an empty new chat, pastes the message in like a person, and presses Return.
-/// Without it, a link opens the new chat with the text filled in, and they press Return themselves.
+/// By default she needs no permission: the message goes on the clipboard and an empty new chat opens, for them to paste and send.
+/// With "Paste and send for you" on in Settings > Advanced, and Accessibility allowed, she pastes it in like a person and presses Return.
 struct DesktopApp: Sendable {
     let name: String
     let bundleID: String
@@ -28,16 +28,22 @@ struct DesktopApp: Sendable {
         sendButtons: ["Send", "Send message"], voiceButtons: ["Start voice", "Start Voice", "Start voice chat"])
     static let siri = DesktopApp(name: "Siri AI", bundleID: "com.apple.campo", link: nil, sendButtons: [], voiceButtons: [])
 
-    static let maxPrompt = 14_336 // Claude's own limit for link text, which is how it goes without Accessibility
+    static let maxPrompt = 14_336 // Claude's own limit for link text
+
+    /// Where the Advanced switch is read. Her own settings, so the self-check's stay apart.
+    nonisolated(unsafe) static var settings: UserDefaults = .standard
 
     /// `openedOnly` says how far she got.
     enum Outcome: Equatable { case done, openedOnly(Stop), failed }
-    enum Stop: String { case notAllowed = "not allowed to press buttons", noWindow = "couldn't see the app's window", noMessage = "didn't find the message in its box"
+    enum Stop: String { case notAllowed = "left on the clipboard for you to paste", noWindow = "couldn't see the app's window", noMessage = "didn't find the message in its box"
         case notFront = "the app went to the back", leftForYou = "left it for you to send"
         case noPicture = "the picture didn't show up", noButton = "didn't find the button", notNew = "the new chat didn't load" }
 
-    /// Whether she may press buttons in this app. From macOS 27.3 people can allow single apps.
-    var canPress: Bool {
+    /// Whether she presses keys and buttons in this app: turned on in Settings > Advanced, and allowed by the Mac.
+    var canPress: Bool { Self.settings.bool(forKey: "advPress") && trusted }
+
+    /// Whether the Mac lets her press buttons in this app. From macOS 27.3 people can allow single apps. Never asks.
+    var trusted: Bool {
         guard AXIsProcessTrusted() else { return false }
         guard #available(macOS 27.3, *) else { return true }
         return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID] as CFDictionary)
@@ -55,15 +61,18 @@ struct DesktopApp: Sendable {
     /// Hands a message over the way a person would: opens a new, empty chat, pastes the words and then each picture
     /// into its box, and presses Return. Nothing comes in through the link, so Claude doesn't show its warning
     /// about prompts sent from other apps. Whatever was on the clipboard goes back once she's done.
-    /// Without Accessibility she can't paste or press keys, so the link fills in the words instead,
-    /// and the first picture is left on the clipboard for them to paste.
+    /// Without "Paste and send for you" she presses nothing: the words go on the clipboard and a new, empty chat opens,
+    /// and she ends with `.openedOnly(.notAllowed)` so they're told to press ⌘V and Return. The picture comes after, from her bubble.
+    /// The clipboard isn't put back that way, since reading it first would make the Mac ask about pasting.
     /// With `autoSend` off she stops before Return and says so with `.leftForYou`.
     func send(_ prompt: String, pictures: [CGImage] = [], autoSend: Bool = true, then: @escaping (Outcome) -> Void) {
-        let loan = ClipboardLoan()
         guard canPress else {
-            if let png = pictures.first.flatMap(Screenshot.png) { loan.put(png: png) } // left there for them
-            return open(prompt, then: then) { _, _, _ in .done }
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString(prompt, forType: .string)
+            return open(nil, then: then) { _, _, _ in .done }
         }
+        let loan = ClipboardLoan()
         let pngs = pictures.compactMap(Screenshot.png)
         let feed = Feed()
         let tries = pngs.isEmpty ? 2 : 4 // pictures can take a while to upload before Return takes
@@ -140,6 +149,21 @@ struct DesktopApp: Sendable {
             guard (newChatPath != nil && page.path == newChatPath) || waited > 3 else { return .wait(page.isEmpty ? .noWindow : .notNew) }
             guard let b = page.button(voiceButtons), b.enabled else { return .wait(page.isEmpty ? .noWindow : .noButton) }
             return b.press() ? .done : .wait(.noButton)
+        }
+    }
+
+    /// Only opens a new chat: nothing typed, nothing pressed, so no permission. True if the app opened.
+    func openChat(then: @escaping (Bool) -> Void) {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return then(false) }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        let opened: @Sendable (NSRunningApplication?, Error?) -> Void = { running, error in
+            DispatchQueue.main.async { then(running != nil && error == nil) }
+        }
+        if let link, let url = URL(string: link(nil)) {
+            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: config, completionHandler: opened)
+        } else {
+            NSWorkspace.shared.openApplication(at: app, configuration: config, completionHandler: opened)
         }
     }
 
