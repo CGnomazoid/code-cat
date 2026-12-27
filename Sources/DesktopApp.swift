@@ -6,8 +6,8 @@ import OSLog
 let record = Logger(subsystem: "local.codecat", category: "steps")
 
 /// An AI app on this Mac that she hands messages to.
-/// Links open a new chat with the text filled in, but can't press Send or start voice,
-/// so with Accessibility allowed she presses those buttons herself.
+/// With Accessibility allowed she opens an empty new chat, pastes the message in like a person, and presses Return.
+/// Without it, a link opens the new chat with the text filled in, and they press Return themselves.
 struct DesktopApp: Sendable {
     let name: String
     let bundleID: String
@@ -28,11 +28,12 @@ struct DesktopApp: Sendable {
         sendButtons: ["Send", "Send message"], voiceButtons: ["Start voice", "Start Voice", "Start voice chat"])
     static let siri = DesktopApp(name: "Siri AI", bundleID: "com.apple.campo", link: nil, sendButtons: [], voiceButtons: [])
 
-    static let maxPrompt = 14_336 // Claude's own limit for link text
+    static let maxPrompt = 14_336 // Claude's own limit for link text, which is how it goes without Accessibility
 
     /// `openedOnly` says how far she got.
     enum Outcome: Equatable { case done, openedOnly(Stop), failed }
     enum Stop: String { case notAllowed = "not allowed to press buttons", noWindow = "couldn't see the app's window", noMessage = "didn't find the message in its box"
+        case notFront = "the app went to the back", leftForYou = "left it for you to send"
         case noPicture = "the picture didn't show up", noButton = "didn't find the button", notNew = "the new chat didn't load" }
 
     /// Whether she may press buttons in this app. From macOS 27.3 people can allow single apps.
@@ -51,53 +52,132 @@ struct DesktopApp: Sendable {
     var isInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) != nil }
     var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
 
-    /// With `pasting`, there's a picture on the clipboard to add first. It's only sent once that shows up in the chat.
-    func send(_ prompt: String, pasting: Bool = false, then: @escaping (Outcome) -> Void) {
-        let paste = Paste()
-        open(prompt, then: then) { page, waited, pid in
-            guard page.composerContains(prompt) else {
-                // No link to fill it in: type into the empty message box, then check it on the next look.
-                if link == nil, let box = page.fields.first(where: { $0.text.isEmpty }) { box.node.type(prompt) }
-                return page.isEmpty ? .noWindow : .noMessage
+    /// Hands a message over the way a person would: opens a new, empty chat, pastes the words and then each picture
+    /// into its box, and presses Return. Nothing comes in through the link, so Claude doesn't show its warning
+    /// about prompts sent from other apps. Whatever was on the clipboard goes back once she's done.
+    /// Without Accessibility she can't paste or press keys, so the link fills in the words instead,
+    /// and the first picture is left on the clipboard for them to paste.
+    /// With `autoSend` off she stops before Return and says so with `.leftForYou`.
+    func send(_ prompt: String, pictures: [CGImage] = [], autoSend: Bool = true, then: @escaping (Outcome) -> Void) {
+        let loan = ClipboardLoan()
+        guard canPress else {
+            if let png = pictures.first.flatMap(Screenshot.png) { loan.put(png: png) } // left there for them
+            return open(prompt, then: then) { _, _, _ in .done }
+        }
+        let pngs = pictures.compactMap(Screenshot.png)
+        let feed = Feed()
+        let tries = pngs.isEmpty ? 2 : 4 // pictures can take a while to upload before Return takes
+        open(nil, limit: pngs.isEmpty ? 15 : 35, then: { outcome in
+            // A picture that never showed up stays on the clipboard, so ⌘V there adds it.
+            if outcome != .openedOnly(.noPicture) { loan.giveBack() }
+            then(outcome)
+        }) { page, waited, pid in
+            // Keys only ever go to the app in front, so wait for it, and stop if they switch away.
+            guard Self.isFront(pid) else {
+                if waited < 4 { Self.bringForward(pid); return .wait(.noWindow) }
+                return .give(feed.step == 0 ? .noWindow : .notFront)
             }
-            if pasting {
-                guard let before = paste.before else {
-                    guard let box = page.composer(prompt) else { return .noMessage }
-                    AXUIElementSetAttributeValue(box.el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-                    paste.before = page.extras; paste.at = waited
-                    Self.key(9, .maskCommand, pid) // command-V
-                    return .noPicture
+            // The words: pasted into the new chat's box, never into the chat that was open before.
+            if feed.step == 0 {
+                if !feed.pasted {
+                    if let new = newChatPath, page.path != new, page.path != nil || waited < 3 {
+                        return waited > 8 ? .give(.notNew) : .wait(page.isEmpty ? .noWindow : .notNew)
+                    }
+                    guard waited > 0.6, let box = page.messageBox else { return .wait(page.isEmpty ? .noWindow : .noMessage) }
+                    box.focus()
+                    if link == nil { box.type(prompt) } // Siri's box takes typing
+                    else {
+                        DispatchQueue.main.sync { loan.put(prompt) }
+                        guard Self.paste() else { return .wait(.noMessage) }
+                    }
+                    feed.box = box; feed.pasted = true; feed.at = waited
+                    return .wait(.noMessage)
                 }
-                guard page.extras > before, waited - paste.at > 1.5 else { return .noPicture }
+                guard page.holds(prompt, in: feed.box) else { return waited - feed.at > 5 ? .give(.noMessage) : .wait(.noMessage) }
+                feed.step = 1; feed.pasted = false
             }
-            if link == nil { return Self.key(36, [], pid) ? nil : .noButton } // return
-            guard let b = page.button(sendButtons), b.enabled else { return .noButton }
-            return b.press() ? nil : .noButton
+            // Each picture, one at a time, waiting for its thumbnail before the next.
+            if feed.step <= pngs.count {
+                if !feed.pasted {
+                    feed.box?.focus()
+                    DispatchQueue.main.sync { loan.put(png: pngs[feed.step - 1]) }
+                    feed.before = page.extras
+                    guard Self.paste() else { return .wait(.noPicture) }
+                    feed.pasted = true; feed.at = waited
+                    return .wait(.noPicture)
+                }
+                guard page.extras > feed.before, waited - feed.at > 1 else { return waited - feed.at > 8 ? .give(.noPicture) : .wait(.noPicture) }
+                feed.step += 1; feed.pasted = false
+                return .wait(.noPicture)
+            }
+            guard autoSend else { return .give(.leftForYou) }
+            // Return, then check it really went: the box empties, or the new chat becomes a conversation.
+            if feed.returns == 0 {
+                if feed.ready == nil { feed.ready = waited }
+                let since = waited - (feed.ready ?? waited)
+                // Claude dims Send while pictures upload, and Return does nothing until then.
+                if let b = page.button(sendButtons), !b.enabled { return since > 25 ? .give(.noButton) : .wait(.noButton) }
+                guard since > 0.4 else { return .wait(.noButton) }
+                guard Self.key(36, [], pid) else { return .wait(.noButton) }
+                feed.returns = 1; feed.at = waited
+                return link == nil ? .done : .wait(.noButton) // Siri has no box to watch empty, so one Return it is
+
+            }
+            if page.wasSent(prompt, from: feed.box, newChat: newChatPath) { return .done }
+            guard waited - feed.at > 2 else { return .wait(.noButton) }
+            guard feed.returns < tries else { return .give(.noButton) }
+            feed.returns += 1; feed.at = waited
+            // Return didn't take: press Send itself, or Return again.
+            if let b = page.button(sendButtons), b.enabled, b.press() { return .wait(.noButton) }
+            Self.key(36, [], pid)
+            return .wait(.noButton)
         }
     }
 
     func voice(then: @escaping (Outcome) -> Void) {
         open(nil, then: then) { page, waited, _ in
             // Don't start voice in whatever chat was open before the new one loads.
-            guard (newChatPath != nil && page.path == newChatPath) || waited > 3 else { return page.isEmpty ? .noWindow : .notNew }
-            guard let b = page.button(voiceButtons), b.enabled else { return page.isEmpty ? .noWindow : .noButton }
-            return b.press() ? nil : .noButton
+            guard (newChatPath != nil && page.path == newChatPath) || waited > 3 else { return .wait(page.isEmpty ? .noWindow : .notNew) }
+            guard let b = page.button(voiceButtons), b.enabled else { return .wait(page.isEmpty ? .noWindow : .noButton) }
+            return b.press() ? .done : .wait(.noButton)
         }
     }
 
-    private final class Paste { var before: Int?; var at = 0.0 }
+    /// After each look: keep looking, stop here, or finished.
+    private enum Look { case wait(Stop), give(Stop), done }
 
+    /// How far a send has got.
+    private final class Feed {
+        var step = 0 // 0 is the words, then each picture in turn, then Return
+        var pasted = false
+        var at = 0.0
+        var before = 0
+        var box: Node?
+        var ready: Double?
+        var returns = 0
+    }
+
+    private static func isFront(_ pid: pid_t) -> Bool { NSRunningApplication(processIdentifier: pid)?.isActive == true }
+    private static func bringForward(_ pid: pid_t) { NSRunningApplication(processIdentifier: pid)?.activate() }
+
+    /// Command-V.
+    private static func paste() -> Bool { key(9, CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x8), nil) }
+
+    /// Presses a key as if on the keyboard, but only while the app is still in front, so it never lands anywhere else.
+    /// Electron apps tend to ignore keys sent straight to them, so this goes through the session like real typing.
     @discardableResult
-    private static func key(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t) -> Bool {
+    private static func key(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t?) -> Bool {
+        if let pid, !isFront(pid) { return false }
+        let source = CGEventSource(stateID: .combinedSessionState)
         for down in [true, false] {
-            guard let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else { return false }
+            guard let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return false }
             e.flags = flags
-            e.postToPid(pid)
+            e.post(tap: .cgSessionEventTap)
         }
         return true
     }
 
-    private func open(_ prompt: String?, then: @escaping (Outcome) -> Void, attempt: @escaping (Page, Double, pid_t) -> Stop?) {
+    private func open(_ prompt: String?, limit: Double = 15, then: @escaping (Outcome) -> Void, attempt: @escaping (Page, Double, pid_t) -> Look) {
         let then: (Outcome) -> Void = { [name] o in
             switch o {
             case .done: record.info("\(name, privacy: .public): done")
@@ -121,18 +201,49 @@ struct DesktopApp: Sendable {
                 if shown != .success, link != nil { record.notice("\(name, privacy: .public): wouldn't show its buttons (\(shown.rawValue))") }
                 defer { AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanFalse) }
                 let start = Date()
-                var stuck: Stop? = .noWindow
-                while stuck != nil, Date().timeIntervalSince(start) < 15 {
+                var last = Look.wait(.noWindow)
+                while case .wait = last, Date().timeIntervalSince(start) < limit {
                     Thread.sleep(forTimeInterval: 0.3)
-                    stuck = attempt(Page(app: root), Date().timeIntervalSince(start), pid)
+                    last = attempt(Page(app: root), Date().timeIntervalSince(start), pid)
                 }
-                DispatchQueue.main.async { [stuck] in then(stuck.map { .openedOnly($0) } ?? .done) }
+                let outcome: Outcome
+                switch last {
+                case .done: outcome = .done
+                case .wait(let why), .give(let why): outcome = .openedOnly(why)
+                }
+                DispatchQueue.main.async { then(outcome) }
             }
         }
         if let link, let url = URL(string: link(prompt)) {
             NSWorkspace.shared.open([url], withApplicationAt: app, configuration: config, completionHandler: opened)
         } else {
             NSWorkspace.shared.openApplication(at: app, configuration: config, completionHandler: opened)
+        }
+    }
+
+    /// Lends the clipboard for pasting, and puts back what was on it, unless they copy something meanwhile.
+    final class ClipboardLoan: @unchecked Sendable {
+        private let board: NSPasteboard
+        private let old: [[NSPasteboard.PasteboardType: Data]]
+        private var mark: Int
+
+        init(board: NSPasteboard = .general) {
+            self.board = board
+            old = (board.pasteboardItems ?? []).map { item in Dictionary(uniqueKeysWithValues: item.types.compactMap { t in item.data(forType: t).map { (t, $0) } }) }
+            mark = board.changeCount
+        }
+
+        func put(_ text: String) { board.clearContents(); board.setString(text, forType: .string); mark = board.changeCount }
+        func put(png: Data) { board.clearContents(); board.setData(png, forType: .png); mark = board.changeCount }
+
+        func giveBack() {
+            guard board.changeCount == mark else { return }
+            board.clearContents()
+            board.writeObjects(old.map { kinds in
+                let item = NSPasteboardItem()
+                for (t, d) in kinds { item.setData(d, forType: t) }
+                return item
+            })
         }
     }
 
@@ -150,8 +261,11 @@ struct DesktopApp: Sendable {
             return ""
         }
         var enabled: Bool { attr(kAXEnabledAttribute) as? Bool ?? false }
+        var text: String { attr(kAXValueAttribute) as? String ?? "" }
+        var isTextBox: Bool { ["AXTextArea", "AXTextField"].contains(role) && attr(kAXSubroleAttribute) as? String != "AXSearchField" }
+        func focus() { AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue) }
         func type(_ s: String) {
-            AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            focus()
             AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, s as CFString)
         }
         func press() -> Bool { AXUIElementPerformAction(el, kAXPressAction as CFString) == .success }
@@ -163,12 +277,15 @@ struct DesktopApp: Sendable {
         private(set) var fields: [(node: Node, text: String)] = []
         private(set) var path: String?
         private(set) var images = 0
+        /// The text box with the cursor in it, if any.
+        private(set) var focused: Node?
         /// Goes up when a picture is added to the message: its thumbnail and remove button.
         var extras: Int { buttons.count + images }
         var isEmpty: Bool { buttons.isEmpty && fields.isEmpty }
 
         init(app: AXUIElement) {
             let top = Node(el: app)
+            if let f = top.attr(kAXFocusedUIElementAttribute) { let n = Node(el: f as! AXUIElement); if n.isTextBox { focused = n } }
             guard let win = top.attr(kAXFocusedWindowAttribute) ?? top.attr(kAXMainWindowAttribute) else { return }
             var queue = [Node(el: win as! AXUIElement)]
             var i = 0
@@ -178,7 +295,7 @@ struct DesktopApp: Sendable {
                 case "AXButton": buttons.append(n)
                 case "AXImage": images += 1
                 case "AXTextArea", "AXTextField":
-                    if n.attr(kAXSubroleAttribute) as? String != "AXSearchField" { fields.append((n, n.attr(kAXValueAttribute) as? String ?? "")) }
+                    if n.isTextBox { fields.append((n, n.text)) }
                 case "AXWebArea": if path == nil, let u = n.attr("AXURL") as? URL { path = u.path }
                 default: break
                 }
@@ -188,12 +305,25 @@ struct DesktopApp: Sendable {
 
         func button(_ labels: [String]) -> Node? { buttons.first { labels.contains($0.label) } }
 
-        func composerContains(_ prompt: String) -> Bool { composer(prompt) != nil }
+        /// Where a new message goes: the box with the cursor in it, or else the first empty one.
+        var messageBox: Node? { focused ?? fields.first { $0.text.isEmpty }?.node }
 
-        func composer(_ prompt: String) -> Node? {
-            func squash(_ s: String) -> String { s.filter { !$0.isWhitespace } }
-            let want = squash(prompt)
-            return fields.first { squash($0.text) == want }?.node
+        /// Whether the message is in that box, or any box. Only letters and digits are compared,
+        /// since a chat box can turn pasted Markdown into formatting, and long text may be read back cut short.
+        func holds(_ prompt: String, in box: Node?) -> Bool {
+            let want = String(Self.squash(prompt).prefix(80))
+            guard !want.isEmpty else { return true }
+            return ([box?.text].compactMap { $0 } + fields.map(\.text)).contains { Self.squash($0).contains(want) }
         }
+
+        /// Sent once the box lets go of the message, or the new chat has turned into a conversation.
+        func wasSent(_ prompt: String, from box: Node?, newChat: String?) -> Bool {
+            if let newChat, let path, path != newChat { return true }
+            // Nothing to compare, like a lone emoji: sent once the box is empty.
+            guard !Self.squash(prompt).isEmpty else { return (box?.text ?? "").allSatisfy(\.isWhitespace) }
+            return !holds(prompt, in: box)
+        }
+
+        static func squash(_ s: String) -> String { String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init)).lowercased() }
     }
 }

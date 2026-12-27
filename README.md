@@ -56,7 +56,7 @@ It only asks when you use something that needs it. You can say no to all of thes
 
 | Your Mac asks about | What it's for | If you say no |
 | --- | --- | --- |
-| **Accessibility** | Pressing Send and starting voice in Claude or ChatGPT, and typing into Siri. Your Mac will say she wants to control your computer. | Your message still shows up in Claude or ChatGPT, but you have to press Return yourself. No voice in those apps, and no typing to Siri. |
+| **Accessibility** | Pasting your message and screenshot into Claude or ChatGPT and pressing Return, starting voice there, and typing into Siri. Your Mac will say she wants to control your computer. | Your message still shows up in Claude or ChatGPT, filled in through a link, so Claude shows its warning about outside prompts and you press Return yourself. No voice in those apps, and no typing to Siri. |
 | **Local network** | Using an AI model on another computer in your house, if you have one. | That model won't answer. |
 | **Microphone** | Dictation. | No dictation. |
 | **Screen Recording** | Screenshots when you click that button, and finding empty spots inside windows if you let your pet move out of the way. | No screenshots. She can still move out of the way, but she only knows where your windows are, not what's in them. |
@@ -253,7 +253,7 @@ I don't have a server and I don't collect anything.
 
 ## Limits
 
-- Auto-send and voice look for buttons by their English names, so they won't work if Claude or ChatGPT is in another language, and an update could break them. Your message will still get filled in. An update could break typing to Siri too.
+- Voice looks for its button by its English name, so it won't work if Claude or ChatGPT is in another language, and an update could break it. Sending pastes and presses Return instead, but an update to either app could still trip it up; your message stays in her text box when she can't tell it got there. An update could break typing to Siri too.
 - She also looks over when you open Notification Center yourself. She can't tell the difference.
 - Dictation only works in languages Apple supports.
 - Apple Intelligence can only look at screenshots on macOS 27 or later. With Ollama or your own server, you need a model that can look at pictures.

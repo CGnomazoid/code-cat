@@ -125,6 +125,7 @@ private struct GeneralSettings: View {
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = false
     @AppStorage("roam") private var roam = false
+    @AppStorage("autoSend") private var autoSend = true
     @State private var sees = Screenshot.isAllowed
     @State private var login = SMAppService.mainApp.status == .enabled
     @AppStorage("brain") private var brain = Brain.claude
@@ -181,8 +182,11 @@ private struct GeneralSettings: View {
                     if trusted { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     else { Button("Allow…") { actions.allowAccess() } }
                 }
+                if trusted { Toggle("Send right away", isOn: $autoSend) }
             } footer: {
-                Text("Lets her press Send and start voice for you in other apps. Without it, you press Return yourself.")
+                Text(trusted ? (autoSend ? "She pastes your message and screenshot into \((brain.app ?? .claude).name) and presses Return for you. Turn off Send right away to look it over first."
+                                         : "She pastes your message and screenshot into \((brain.app ?? .claude).name), then leaves it for you to send.")
+                     : "Lets her paste your message into other apps, press Return and start voice. Without it, your message arrives filled in and you press Return yourself.")
             }
             Section {
                 ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }

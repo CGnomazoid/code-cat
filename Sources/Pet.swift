@@ -196,7 +196,7 @@ final class Pet: NSObject, NSWindowDelegate {
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         sprites.paint(Hand(store))
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": false, "thoughts": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": false, "thoughts": true, "autoSend": true])
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -346,34 +346,33 @@ final class Pet: NSObject, NSWindowDelegate {
         guard let app = brain.app else { return ask(text) }
         setBar(.handle)
         play(.waiting, loop: true)
-        let borrowed = bar.picture.flatMap { Screenshot.borrowClipboard(for: $0) }
-        app.send(text, pasting: borrowed != nil) { [weak self] outcome in
-            guard let self else { return }
-            // Left on the clipboard for them to paste, if she couldn't.
-            var leave = false
-            if borrowed != nil, case .openedOnly = outcome { leave = true }
-            if !leave { borrowed?.giveBack() }
-            self.sent(outcome, to: app, picture: borrowed != nil)
+        let pictures = bar.picture.map { [$0] } ?? []
+        app.send(text, pictures: pictures, autoSend: store.bool(forKey: "autoSend")) { [weak self] outcome in
+            self?.sent(outcome, to: app, picture: !pictures.isEmpty)
         }
     }
 
     /// What she does once a message is on its way, or isn't. She's only happy when it was really sent.
     func sent(_ outcome: DesktopApp.Outcome, to app: DesktopApp, picture: Bool) {
-        // Claude and ChatGPT open with the message filled in. Siri can't, so the only copy is hers: keep it.
-        let unseen = outcome == .openedOnly(.noMessage) || outcome == .openedOnly(.noWindow)
-        let theyHaveIt = outcome == .done || (outcome != .failed && app.link != nil && !unseen)
+        // Stopped before the message got there: the only copy is hers, so she keeps it.
+        var unseen = false
+        if case .openedOnly(let why) = outcome { unseen = [.noMessage, .noWindow, .notNew].contains(why) || (why == .notAllowed && app.link == nil) }
+        let theyHaveIt = outcome == .done || (outcome != .failed && !unseen)
         if theyHaveIt { bar.setText(""); bar.picture = nil }
         switch outcome {
         case .done: play(.jump)
         case .failed:
             play(.sad)
             say("I couldn't open \(app.name). Your message is still in my text box.")
+        case .openedOnly(.leftForYou): play(.wave)
         case .openedOnly(let why):
             play(theyHaveIt ? .wave : .sad)
-            if unseen, app.link != nil { say("I opened \(app.name), but couldn't tell if your message got there. I kept a copy in my text box.") }
+            if why == .notNew { say("I opened \(app.name), but its new chat didn't load, so I didn't paste anything. Your message is still in my text box.") }
+            else if unseen, app.link != nil { say("I opened \(app.name), but couldn't tell if your message got there. I kept a copy in my text box.") }
             else if !theyHaveIt { say("I couldn't type that into \(app.name). Your message is still in my text box, so you can copy it or try again.") }
             else if picture { say("Your message is in \(app.name), but I couldn't send it. If your screenshot isn't there, press ⌘V to add it, then send.") }
-            else if why != .notAllowed { say("Your message is in \(app.name), but I couldn't press Send. Press Return there to send it.") }
+            else if why == .notAllowed { say("Your message is in \(app.name). Press Return there to send it.") }
+            else { say("Your message is in \(app.name), but I couldn't press Send. Press Return there to send it.") }
             // After the message is over there, so the two don't open on top of each other.
             if why == .notAllowed { offerAccessOnce("askedForSend") }
         }

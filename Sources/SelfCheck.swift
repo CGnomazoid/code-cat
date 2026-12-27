@@ -350,6 +350,19 @@ extension Pet {
             expect("only jumps for joy when it was really sent", ok.mood == .jump && [lost, pic, siri, shut, unseen].allSatisfy { $0.mood != .jump })
             expect("says what to do when it wasn't", ok.said == nil && lost.said?.contains("Return") == true && pic.said?.contains("⌘V") == true && siri.said != nil && shut.said != nil)
             expect("keeps your message unless the app has it", !ok.draft && !lost.draft && siri.draft && shut.draft && unseen.draft)
+            let waits = after(.openedOnly(.leftForYou), .claude), stale = after(.openedOnly(.notNew), .claude)
+            expect("with Send right away off, it waits in the app quietly", waits.mood != .sad && !waits.draft && waits.said == nil)
+            expect("a chat that didn't load gets nothing pasted, so she keeps it", stale.draft && stale.said?.contains("didn't load") == true)
+            let squash = DesktopApp.Page.squash
+            expect("compares only letters and digits", squash("**Why** is it\n- purple?") == squash("Why is it purple") && squash("🙂").isEmpty)
+            let lent = NSPasteboard.withUniqueName()
+            lent.clearContents(); lent.setString("mine", forType: .string)
+            let loan = DesktopApp.ClipboardLoan(board: lent)
+            loan.put("Buy milk"); let words = lent.string(forType: .string) == "Buy milk"
+            loan.put(png: Screenshot.png(sprites.frame(.idle, 0)) ?? Data()); let pasted = lent.data(forType: .png) != nil && lent.string(forType: .string) == nil
+            loan.giveBack()
+            expect("pastes words, then a picture, then gives the clipboard back", words && pasted && lent.string(forType: .string) == "mine")
+            lent.releaseGlobally()
             finish(.openedOnly(.noButton), voiceIn: "Claude")
             expect("says why voice didn't start", anim == .sad && bubble.model.answer.contains("voice")); closeBubble()
             chat = Chat(brain: .server, store: store); bubble.model.answer = "Half an ans"; bubble.model.busy = true; bubble.open()
