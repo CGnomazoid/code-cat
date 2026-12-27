@@ -199,7 +199,7 @@ private struct GeneralSettings: View {
                      : "When it's off, \(g.she) stays on screen over full-screen apps and videos.")
             }
             Section("Support the Developer") {
-                ButtonRow("Code Cat is free and made by one person") {
+                ButtonRow("Code Cat is free") {
                     Button("Support the Developer…") { NSWorkspace.shared.open(Support.page) }
                 }
             }
