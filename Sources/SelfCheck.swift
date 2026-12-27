@@ -160,6 +160,22 @@ extension Pet {
         summon()
         _ = wait(2, mouse: spot) { bar.mode == .compose }
         expect("summon opens the text box", bar.mode == .compose && run == nil)
+        do {
+            // Tab goes round everyone who's ready and comes back, and what's typed survives.
+            let before = store.string(forKey: "brain"), first = brain
+            let ready = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
+            func press(_ s: Selector) { _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: s) }
+            bar.setText(""); shot("8-tab-hint")
+            bar.setText("What should I name my boat? Something with a pun")
+            var seen = [brain]
+            for _ in ready.dropFirst() { press(#selector(NSResponder.insertTab(_:))); seen.append(brain); shot("9-tab-\(brain)") }
+            press(#selector(NSResponder.insertTab(_:)))
+            expect("tab goes round \(ready.map(\.rawValue)) and back", seen == ready.sorted { a, b in seen.firstIndex(of: a)! < seen.firstIndex(of: b)! } && Set(seen) == Set(ready) && brain == first)
+            press(#selector(NSResponder.insertBacktab(_:)))
+            expect("shift-tab goes back one", brain == seen.last)
+            expect("the draft survives switching", bar.field.stringValue.hasPrefix("What should I name") && bar.mode == .compose)
+            store.set(before, forKey: "brain"); brainChanged(); bar.setText("")
+        }
         summon()
         expect("summon again closes it", bar.mode == .handle)
 

@@ -186,6 +186,7 @@ final class Pet: NSObject, NSWindowDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keepOnScreen() }
         }
+        bar.onSwitch = { [weak self] in self?.switchBrain($0) }
         brainChanged()
         bubble.model.close = { [weak self] in self?.closeBubble() }
         panel.orderFrontRegardless()
@@ -256,6 +257,7 @@ final class Pet: NSObject, NSWindowDelegate {
     // MARK: Talking
 
     func compose() {
+        bar.canSwitch = Brain.allCases.contains { $0 != brain && $0.isReady(store) } // apps come and go
         setBar(.compose)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(bar.field)
@@ -316,6 +318,16 @@ final class Pet: NSObject, NSWindowDelegate {
         if anim == .paw, loops { sit() }
     }
 
+    /// Tab in the text box: the next one that's ready to answer. What's typed stays.
+    func switchBrain(_ step: Int) {
+        let all = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
+        guard all.count > 1, let i = all.firstIndex(of: brain) else { return }
+        store.set(all[(i + step + all.count) % all.count].rawValue, forKey: "brain")
+        brainChanged()
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+            .announcement: "Asking \(bar.askWho)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
     func brainChanged() {
         brain = Brain.current(store)
         AccessGuide.dismiss() // it may be about the last app
@@ -373,7 +385,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     /// Opens the right page of System Settings, with a card beside it showing what to switch on.
     func askForAccess() {
-        AccessGuide.show(for: brain.app ?? .claude, cat: sprites.hasGaze ? sprites.gaze(4) : sprites.frame(.idle, 0)) { [weak self] in self?.play(.jump) }
+        AccessGuide.show(for: brain.app ?? .claude, cat: sprites.hasGaze ? sprites.gaze(14) : sprites.frame(.idle, 0)) { [weak self] in self?.play(.jump) }
     }
 
     // MARK: Animation

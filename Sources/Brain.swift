@@ -42,6 +42,16 @@ enum Brain: String, CaseIterable, Identifiable {
     /// Models people set up themselves often have their own personality, so she stays out of the way there.
     var actsLikeCatByDefault: Bool { self != .ollama }
 
+    /// Whether it can answer without any setting up, so Tab never lands on a dead end.
+    func isReady(_ store: UserDefaults) -> Bool {
+        switch self {
+        case .claude, .siri, .chatGPT: app?.isInstalled == true
+        case .apple: SystemLanguageModel.default.isAvailable
+        case .ollama: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.electron.ollama") != nil
+        case .server: !(store.string(forKey: "serverURL") ?? "").isEmpty && !(store.string(forKey: "serverModel") ?? "").isEmpty
+        }
+    }
+
     static func current(_ store: UserDefaults) -> Brain { store.string(forKey: "brain").flatMap(Brain.init) ?? .claude }
 }
 

@@ -29,6 +29,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     var onSend: (String) -> Void = { _ in }
     var onCancel: () -> Void = {}
     var onType: () -> Void = {}
+    var onSwitch: (_ step: Int) -> Void = { _ in }
 
     let field = NSTextField()
     private lazy var write = IconButton("square.and.pencil", "Write", size: 15, target: self, action: #selector(tapCompose))
@@ -37,6 +38,8 @@ final class Bar: NSView, NSTextFieldDelegate {
     private lazy var dictate = IconButton("mic", "Dictate", size: 15, target: self, action: #selector(tapDictate))
     private lazy var mic = IconButton("mic", "Dictate", size: 14, target: self, action: #selector(tapDictate))
     private let dividers = [NSView(), NSView()]
+    private let who = NSTextField(labelWithString: "") // who gets the message, once it covers the hint
+    private lazy var tab = NSButton(title: "", target: self, action: #selector(tapSwitch))
     private let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
 
     var listening = false {
@@ -44,6 +47,7 @@ final class Bar: NSView, NSTextFieldDelegate {
             mic.contentTintColor = listening ? coral : NSColor(white: 0.8, alpha: 1)
             mic.toolTip = listening ? "Stop dictating" : "Dictate"
             setHint(listening ? "Listening…" : "Ask \(askWho)")
+            layoutText()
         }
     }
 
@@ -52,7 +56,9 @@ final class Bar: NSView, NSTextFieldDelegate {
             .foregroundColor: NSColor(white: 1, alpha: 0.45), .font: NSFont.systemFont(ofSize: 14)])
     }
 
-    var askWho = "Claude" { didSet { if !listening { setHint("Ask \(askWho)") } } }
+    var askWho = "Claude" { didSet { if !listening { setHint("Ask \(askWho)") }; layoutText() } }
+    /// Shows the Tab hint when there's someone else to switch to.
+    var canSwitch = false { didSet { layoutText() } }
     var hasVoice = true { didSet { if hasVoice != oldValue { apply(mode) } } }
 
     /// Turns the handle coral when a Claude Code session is waiting.
@@ -96,7 +102,21 @@ final class Bar: NSView, NSTextFieldDelegate {
         field.setAccessibilityLabel("Message")
         send.layer?.cornerRadius = 13
 
-        ([write, dictate, voice, mic, field, send] + dividers).forEach(addSubview)
+        who.font = .systemFont(ofSize: 11)
+        who.textColor = NSColor(white: 1, alpha: 0.45)
+        who.alignment = .right
+        who.lineBreakMode = .byTruncatingTail
+        tab.isBordered = false
+        tab.wantsLayer = true
+        tab.layer?.cornerRadius = 4
+        tab.layer?.borderWidth = 1
+        tab.layer?.borderColor = NSColor(white: 1, alpha: 0.18).cgColor
+        tab.attributedTitle = NSAttributedString(string: "tab", attributes: [
+            .foregroundColor: NSColor(white: 1, alpha: 0.38), .font: NSFont.systemFont(ofSize: 10, weight: .medium)])
+        tab.toolTip = "Press Tab to ask someone else"
+        tab.setAccessibilityLabel("Ask someone else")
+
+        ([write, dictate, voice, mic, field, who, tab, send] + dividers).forEach(addSubview)
         apply(.handle)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -129,14 +149,34 @@ final class Bar: NSView, NSTextFieldDelegate {
         dividers[0].frame = NSRect(x: 40, y: 10, width: 1, height: 18)
         dividers[1].frame = NSRect(x: 77, y: 10, width: 1, height: 18)
         mic.frame = NSRect(x: 7, y: 5, width: 30, height: 30)
-        field.frame = NSRect(x: 40, y: 10, width: 248, height: 20)
         send.frame = NSRect(x: 296, y: 7, width: 26, height: 26)
         refreshSend()
     }
 
     private var text: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// The text field gives up only as much room as the hint beside it needs.
+    private func layoutText() {
+        let writing = mode == .compose
+        tab.isHidden = !writing || !canSwitch
+        who.isHidden = !writing || !canSwitch || (field.stringValue.isEmpty && !listening)
+        var right: CGFloat = 288
+        if !tab.isHidden {
+            tab.frame = NSRect(x: right - 28, y: 12, width: 28, height: 16)
+            right -= 34
+        }
+        if !who.isHidden {
+            who.stringValue = askWho == "Apple Intelligence" ? "Apple" : askWho
+            let w = min(ceil(who.attributedStringValue.size().width) + 6, 96) // labels need a little slack
+            who.frame = NSRect(x: right - w, y: 13, width: w, height: 14)
+            right -= w + 6
+        }
+        let f = NSRect(x: 40, y: 10, width: right - 40, height: 20)
+        if field.frame != f { field.frame = f }
+    }
+
     func refreshSend() {
+        layoutText()
         send.isEnabled = !text.isEmpty
         send.layer?.backgroundColor = (text.isEmpty ? NSColor(white: 0.34, alpha: 1)
             : coral).cgColor
@@ -154,6 +194,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     @objc private func tapCompose() { onCompose() }
     @objc private func tapVoice() { onVoice() }
     @objc private func tapDictate() { onDictate() }
+    @objc private func tapSwitch() { onSwitch(1) }
     @objc private func tapSend() { if !text.isEmpty { onSend(String(text.prefix(DesktopApp.maxPrompt))) } }
 
     func controlTextDidChange(_ obj: Notification) { refreshSend(); onType() }
@@ -162,6 +203,8 @@ final class Bar: NSView, NSTextFieldDelegate {
         switch sel {
         case #selector(NSResponder.insertNewline(_:)): tapSend(); return true
         case #selector(NSResponder.cancelOperation(_:)): onCancel(); return true
+        case #selector(NSResponder.insertTab(_:)): onSwitch(1); return true
+        case #selector(NSResponder.insertBacktab(_:)): onSwitch(-1); return true
         default: return false
         }
     }
