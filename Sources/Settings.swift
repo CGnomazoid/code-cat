@@ -29,56 +29,61 @@ struct SettingsView: View {
     let actions: SettingsActions
     @State var tab = 0
 
+    private struct Page { let name: String, icon: String, color: Color }
+    private static let pages = [
+        Page(name: "General", icon: "gearshape.fill", color: .gray), Page(name: "Assistant", icon: "bubble.left.fill", color: .orange),
+        Page(name: "Pet", icon: "cat.fill", color: .pink), Page(name: "Claude Code", icon: "terminal.fill", color: .indigo),
+        Page(name: "Dev", icon: "hammer.fill", color: .red),
+    ]
+
+    /// Laid out like the Mac's own System Settings: the list and the buttons are the system's Liquid Glass.
     var body: some View {
-        VStack(spacing: 0) {
-            TabBar(tab: $tab, dev: actions.dev != nil)
-            switch tab {
-            case 1: BrainSettings(store: store, actions: actions)
-            case 2: PetSettings(store: store, actions: actions)
-            case 3: CodeSettings()
-            case 4: if let dev = actions.dev { DevSettings(actions: dev) }
-            default: GeneralSettings(actions: actions)
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            List(selection: Binding(get: { tab }, set: { tab = $0 ?? tab })) {
+                ForEach(0..<(actions.dev == nil ? 4 : 5), id: \.self) { n in
+                    let p = Self.pages[n]
+                    Label {
+                        Text(p.name)
+                    } icon: {
+                        Image(systemName: p.icon).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                            .frame(width: 22, height: 22).background(p.color.gradient, in: .rect(cornerRadius: 6, style: .continuous))
+                    }
+                    .tag(n)
+                }
             }
+            .navigationSplitViewColumnWidth(176)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            Group {
+                switch tab {
+                case 1: BrainSettings(store: store, actions: actions)
+                case 2: PetSettings(store: store, actions: actions)
+                case 3: CodeSettings()
+                case 4: if let dev = actions.dev { DevSettings(actions: dev) }
+                default: GeneralSettings(actions: actions)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .scrollEdgeEffectStyle(.hard, for: .top) // so the title stays readable
+            .navigationTitle(Self.pages[tab].name)
         }
-        .ignoresSafeArea(edges: .top)
-        .scrollContentBackground(.hidden)
-        .buttonStyle(GuideButton())
+        .buttonStyle(GlassButton())
         .modifier(Themed())
         .defaultAppStorage(store)
     }
 
-    static let size = CGSize(width: 540, height: 600)
+    static let size = CGSize(width: 680, height: 600)
 }
 
-private struct TabBar: View {
-    @Binding var tab: Int
-    let dev: Bool
+/// Clear Liquid Glass, with the words in the assistant's color.
+private struct GlassButton: ButtonStyle {
     @Environment(\.palette) private var palette
-
-    var body: some View {
-        HStack(spacing: 4) {
-            item(0, "General", "gearshape.fill")
-            item(1, "Assistant", "bubble.left.fill")
-            item(2, "Pet", "cat.fill")
-            item(3, "Claude Code", "terminal.fill")
-            if dev { item(4, "Dev", "hammer.fill", Color(red: 1, green: 0.13, blue: 0.13)) }
-        }
-        .padding(.top, 34).padding(.bottom, 2)
-    }
-
-    private func item(_ n: Int, _ name: String, _ icon: String, _ color: Color? = nil) -> some View {
-        let on = tab == n
-        return Button { tab = n } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 17)).frame(height: 20).foregroundStyle(color ?? (on ? palette.accent : .secondary))
-                Text(name).font(.system(size: 11, weight: on ? .semibold : .regular)).foregroundStyle(on ? .primary : .secondary)
-            }
-            .frame(width: 84, height: 46)
-            .background { if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.accent.opacity(0.15)) } }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.font(.body.weight(.medium)).lineLimit(1).foregroundStyle(palette.accent)
+            .padding(.horizontal, 13).padding(.vertical, 6)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .contentShape(.capsule).opacity(enabled ? 1 : 0.45)
     }
 }
 
@@ -119,7 +124,6 @@ private struct GeneralSettings: View {
     @AppStorage("thoughts") private var thoughts = true
     @AppStorage("follow") private var follow = false
     @AppStorage("menuBar") private var menuBar = false
-    static let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") + (Dev.build == nil ? "" : " (test build)")
     @AppStorage("roam") private var roam = false
     @State private var sees = Screenshot.isAllowed
     @State private var login = SMAppService.mainApp.status == .enabled
@@ -130,7 +134,7 @@ private struct GeneralSettings: View {
         Form {
             Section {
                 LabeledContent {
-                    SizeSlider(scale: scale) { actions.resize($0) }.frame(width: 240)
+                    SizeSlider(scale: scale) { actions.resize($0) }.frame(width: 220)
                 } label: {
                     Text("Size")
                     Text(SizeSlider.sizes[SizeSlider.index(of: scale)].name)
@@ -184,9 +188,6 @@ private struct GeneralSettings: View {
                 ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
             } footer: {
                 Text("Choose an assistant and choose or make a pet, from the first page. Nothing changes until you pick something new.")
-            }
-            Section {
-                LabeledContent("Version", value: Self.version).textSelection(.enabled)
             }
         }
         .formStyle(.grouped)
@@ -350,22 +351,24 @@ private struct CodeSettings: View {
 }
 
 @MainActor
-final class SettingsWindow {
+final class SettingsWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    var onClose: () -> Void = {}
 
     func show(store: UserDefaults, actions: SettingsActions, tab: Int = 0) {
         if window == nil {
             let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Code Cat Settings"
             w.isReleasedWhenClosed = false
-            w.titlebarAppearsTransparent = true
-            w.titleVisibility = .hidden
+            w.toolbarStyle = .unified
+            w.delegate = self
             window = w
         }
         // Fresh each time, so it shows what's true now.
         if window?.isVisible != true {
             let host = NSHostingController(rootView: SettingsView(store: store, actions: actions, tab: tab))
             host.sizingOptions = []
+            host.sceneBridgingOptions = [.title, .toolbars]
             window?.contentViewController = host
             window?.setContentSize(SettingsView.size)
             window?.center()
@@ -376,5 +379,8 @@ final class SettingsWindow {
 
     var content: NSView? { window?.contentView }
     var isOpen: Bool { window?.isVisible == true }
+    var frame: NSRect? { window?.isVisible == true ? window?.frame : nil }
+    func move(to p: NSPoint) { window?.setFrameOrigin(p) }
+    func windowWillClose(_ n: Notification) { onClose() }
     func close() { window?.close() }
 }

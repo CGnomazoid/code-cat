@@ -39,13 +39,10 @@ You only have to do this once per download. If the button isn't there, try openi
 
 ### The first time you open it
 
-A short guide opens, with your pet standing in it. You choose:
+A short guide opens, with your pet standing in it. It's two pages:
 
-1. a name
-2. which assistant answers you, such as Claude or ChatGPT
-3. what it looks like and how big it is: keep Aster, or [bring your own pet](#bring-your-own-pet)
-4. whether it should [move out of the way](#moving-out-of-the-way) of your windows
-5. whether you want it [on your iPhone](#put-your-pet-on-your-iphone) too
+1. a name, and which assistant answers you, such as Claude or ChatGPT
+2. how big it is, what it looks like (keep Aster, or [bring your own pet](#bring-your-own-pet)), and whether it should [move out of the way](#moving-out-of-the-way) of your windows
 
 When you're done, your pet runs to the top right of your screen. It's Aster until you add your own, so I'm saying "her" from here on.
 
@@ -107,7 +104,7 @@ To add a pet someone sent you, double-click the file or drop it on your pet. You
 
 ### Put your pet on your iPhone
 
-At the end of the guide, Claude can make a Home Screen widget of your pet. Tap it to pet it, and its mood changes through the day. You need the Claude app on an iPhone with iOS 26.4 or later. To do it later, right-click your pet and choose **Pet › Put on Your iPhone…**
+If Claude is your assistant, it can make a Home Screen widget of your pet. Tap it to pet it, and its mood changes through the day. Your pet offers this once, in a thought bubble you can click. To do it any time, right-click your pet and choose **Pet › Put on Your iPhone…** You need a paid Claude plan (Pro, Max or Ultra) and the Claude app on an iPhone with iOS 26.4 or later.
 
 Your own pet is redrawn inside the widget, so its pictures don't have to be put on the web.
 

@@ -49,11 +49,11 @@ enum Thoughts {
     }
 }
 
-/// A small thought bubble by her head. Clicks go through it, and it leaves by itself.
+/// A small thought bubble by her head. It leaves by itself, and clicks go through it unless it offers something.
 @MainActor
 final class ThoughtBubble {
     enum Side { case above, left, right }
-    @MainActor @Observable final class Model { var text = ""; var side = Side.above; var shift = 0.0; var shown = false }
+    @MainActor @Observable final class Model { var text = ""; var side = Side.above; var shift = 0.0; var shown = false; var click: (() -> Void)? }
     let model = Model()
     let panel = NSPanel(contentRect: NSRect(origin: .zero, size: ThoughtView.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private(set) var until = 0.0
@@ -69,12 +69,14 @@ final class ThoughtBubble {
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.title = "Code Cat thought"
-        let host = NSHostingView(rootView: ThoughtView(model: model))
+        let host = ThoughtHost(rootView: ThoughtView(model: model))
         host.sizingOptions = []
         panel.contentView = host
     }
 
-    func open(_ text: String, until: Double) {
+    func open(_ text: String, until: Double, click: (() -> Void)? = nil) {
+        model.click = click
+        panel.ignoresMouseEvents = click == nil
         model.text = text
         self.until = until
         panel.orderFrontRegardless()
@@ -85,6 +87,7 @@ final class ThoughtBubble {
         guard isOpen else { return }
         until = 0
         model.shown = false
+        panel.ignoresMouseEvents = true
         Task { try? await Task.sleep(for: .milliseconds(350)); if !isOpen { panel.orderOut(nil) } }
     }
 
@@ -104,6 +107,11 @@ final class ThoughtBubble {
         p = CGPoint(x: p.x.rounded(), y: p.y.rounded()) // so the art's squares stay sharp
         if p != panel.frame.origin { panel.setFrameOrigin(p) }
     }
+}
+
+/// Takes the first click, even while another app is in front.
+private final class ThoughtHost: NSHostingView<ThoughtView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 struct ThoughtView: View {
@@ -135,6 +143,9 @@ struct ThoughtView: View {
                 }
             }
             .compositingGroup()
+            .contentShape(.rect)
+            .onTapGesture { model.click?() }
+            .accessibilityAddTraits(model.click == nil ? [] : .isButton)
             .scaleEffect(model.shown || still ? 1 : 0.8, anchor: model.side == .above ? .bottom : model.side == .right ? .leading : .trailing)
             .opacity(model.shown ? 1 : 0)
             .animation(still ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0.3), value: model.shown)
@@ -188,10 +199,22 @@ extension Pet {
             if t > thought.until || !canShowThought { thought.close() } else { thought.place(head: headOnScreen, in: screenArea) }
         }
         if t >= nextIdleLook { nextIdleLook = t + 2; attention.idle(secondsAway(), at: t) }
+        offerPhone(t)
         if nextThought == 0 { nextThought = t + .random(in: 120...300) } // not the moment she opens
         guard t >= nextThought else { return }
         nextThought = t + .random(in: 480...1200) // every 8 to 20 minutes
         if mayThink { think() }
+    }
+
+    /// Once, a few minutes in, for people who use Claude: a widget of her for their iPhone. It stays in her Pet menu either way.
+    func offerPhone(_ t: Double) {
+        if phoneOfferAt == 0 { phoneOfferAt = t + 180 }
+        guard t >= phoneOfferAt, brain == .claude, !store.bool(forKey: "phoneOffered") else { return }
+        phoneOfferAt = t + 20
+        guard canShowThought, !thinking, !thought.isOpen, phoneFor == nil || phoneFor?.isMusic == true, secondsAway() < 30, PocketPet(sprites) != nil else { return }
+        store.set(true, forKey: "phoneOffered")
+        thought.open("Want me on your iPhone too? Click here!", until: t + 15) { [weak self] in self?.thought.close(); self?.openPhone() }
+        thought.place(head: headOnScreen, in: screenArea)
     }
 
     /// `anyway` is when you ask for one: it works on battery and during calls too, and always gets an answer.

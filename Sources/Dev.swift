@@ -29,7 +29,7 @@ struct DevSettings: View {
     @State private var ask: Ask?
     @State private var phone = "real"
     @State private var copied = false
-    private let pages: [(String, WelcomePage)] = [("Name", .name), ("Assistant", .talk), ("Look and size", .start), ("Bring a pet", .have), ("Make a pet", .make), ("Website", .website), ("Stay out of the way", .space), ("See the screen", .see)]
+    private let pages: [(String, WelcomePage)] = [("First page", .name), ("Second page", .start), ("Bring a pet", .have), ("Make a pet", .make), ("Website", .website), ("Allow the screen", .see)]
 
     var body: some View {
         Form {
@@ -41,7 +41,6 @@ struct DevSettings: View {
             Section("Welcome guide") {
                 row("Open at") { ForEach(pages.prefix(3), id: \.0) { p in Button(p.0) { actions.guide(p.1) } } }
                 row("") { ForEach(pages.dropFirst(3).prefix(3), id: \.0) { p in Button(p.0) { actions.guide(p.1) } } }
-                row("") { ForEach(pages.dropFirst(6), id: \.0) { p in Button(p.0) { actions.guide(p.1) } } }
             }
             Section("Try her out") {
                 Picker("Phone", selection: $phone) {
@@ -148,7 +147,7 @@ extension Pet {
             })
     }
 
-    func forgetSignUp() { for k in ["welcomed", "brain", "petNames", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked"] { store.removeObject(forKey: k) } }
+    func forgetSignUp() { for k in ["welcomed", "brain", "petNames", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked", "phoneOffered"] { store.removeObject(forKey: k) } }
 
     /// Closes and opens again, so it starts the way a new launch does.
     private func reopen() {

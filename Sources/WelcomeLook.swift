@@ -204,14 +204,23 @@ struct BrainCards: View {
     @State private var open = false
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
-    /// Fewer people use these, so they're tucked away unless one is chosen.
-    private var others: Bool { open || ![.claude, .chatGPT, .siri].contains(pick) }
+    /// The well-known ones that are on this Mac. All of them if none are, so there's something to get.
+    static func main(_ ready: Set<Brain>) -> [Brain] {
+        let known: [Brain] = [.claude, .chatGPT, .siri], here = known.filter(ready.contains)
+        return here.isEmpty ? known : here
+    }
+    /// The rest are tucked away unless one is chosen: they're missing, or fewer people use them.
+    private var rest: [Brain] { [.claude, .chatGPT, .siri, .apple, .ollama].filter { !Self.main(ready).contains($0) } }
+    private var others: Bool { open || !Self.main(ready).contains(pick) }
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 10) { card(.claude); card(.chatGPT); card(.siri) }
+            HStack(spacing: 10) { ForEach(Self.main(ready), id: \.self) { card($0) } }
             if others {
-                HStack(spacing: 10) { card(.apple); card(.ollama) }
+                let wide = rest.count == 3 ? 3 : 2
+                ForEach(Array(stride(from: 0, to: rest.count, by: wide)), id: \.self) { i in
+                    HStack(spacing: 10) { ForEach(rest[i..<min(i + wide, rest.count)], id: \.self) { card($0) } }
+                }
                 ServerLink(pick: $pick).padding(.top, 2)
             } else {
                 Button { open = true } label: {

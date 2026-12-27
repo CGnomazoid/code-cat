@@ -62,7 +62,13 @@ final class Pet: NSObject, NSWindowDelegate {
     let sprite = CALayer()
     let bar = Bar()
     let dictation = Dictation()
-    let store = CommandLine.arguments.contains { $0.hasPrefix("--check") } ? UserDefaults(suiteName: "local.codecat.check")! : .standard
+    /// Settings for one run of the checks, so two at once don't get in each other's way. In the temporary folder, which the Mac empties.
+    static let checkStore: UserDefaults = {
+        let place = FileManager.default.temporaryDirectory.appending(path: "codecat-settings-\(getpid())").path
+        try? FileManager.default.removeItem(atPath: place + ".plist")
+        return UserDefaults(suiteName: place)!
+    }()
+    let store = CommandLine.arguments.contains { $0.hasPrefix("--check") } ? Pet.checkStore : .standard
     let purr = Purr()
     var shortcut: Shortcut?
     let bubble = Bubble()
@@ -121,7 +127,7 @@ final class Pet: NSObject, NSWindowDelegate {
     let thought = ThoughtBubble()
     var playing: Playing?, treats: [Double] = []
     var goingHome: (to: CGPoint, when: Double)?
-    var nextThought = 0.0, thinking = false
+    var nextThought = 0.0, phoneOfferAt = 0.0, thinking = false
     /// Kept between launches so she doesn't repeat herself. The lines as written, so never an app's name.
     lazy var recentThoughts = store.stringArray(forKey: "recentThoughts") ?? [] { didSet { store.set(recentThoughts, forKey: "recentThoughts") } }
     var pluggedIn: () -> Bool = Thoughts.isPluggedIn
@@ -849,7 +855,7 @@ final class Pet: NSObject, NSWindowDelegate {
         add("Make or Find Your Pet…", #selector(openWelcome), to: pets)
         add("Add Pet…", #selector(addPet), to: pets)
         if chosen != nil { add("Share \(sprites.name)…", #selector(sharePet), to: pets) }
-        add("Put on Your iPhone…", #selector(openPhone), to: pets)
+        if brain == .claude { add("Put on Your iPhone…", #selector(openPhone), to: pets) }
         add("Show Pets in Finder", #selector(showPets), to: pets)
         m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets
         m.addItem(.separator())
@@ -884,12 +890,13 @@ final class Pet: NSObject, NSWindowDelegate {
     @objc func openPhone() {
         let m = WelcomeModel(brain: brain)
         guard m.offerPhone(sprites) else { return }
-        m.widgetStarted = true // they came for this, so there's nothing to skip
+        store.set(true, forKey: "phoneOffered")
         showWelcome(m)
     }
     func showWelcome(_ m: WelcomeModel?) {
         let opening = !welcome.isOpen || m != nil
         m?.size = scale
+        m?.roams = store.bool(forKey: "roam")
         if let m, m.name.isEmpty { m.name = sprites.name; m.original = sprites.name }
         welcome.onMove = { [weak self] in self?.sitOnGuide() }
         welcome.onClose = { [weak self] in self?.guideClosed() }
@@ -902,8 +909,17 @@ final class Pet: NSObject, NSWindowDelegate {
             setHidden(false)
             if home == nil { home = feet }
             sitOnGuide()
+            makeRoom()
             play(.wave)
         }
+    }
+
+    /// The guide and Settings side by side, when both are open.
+    func makeRoom() {
+        guard let g = welcome.frame, let s = settings.frame else { return }
+        let a = screenArea, gap = 16.0, x = max(a.minX, a.midX - (g.width + gap + s.width) / 2)
+        settings.move(to: NSPoint(x: min(x + g.width + gap, a.maxX - s.width).rounded(), y: max(a.minY, min(g.maxY, a.maxY) - s.height)))
+        welcome.slide(to: x, animate: !isCalm)
     }
 
     /// She stands in the top of the guide's window, as if she were part of it.
@@ -923,12 +939,12 @@ final class Pet: NSObject, NSWindowDelegate {
         if on, seeing, testClock == nil, !Screenshot.isAllowed { askForScreen() }
     }
 
-    /// Back after that restart: on to the next page, or the same one if it isn't allowed yet.
+    /// Back after that restart: the second page, or the steps again if it isn't allowed yet.
     func resumeWelcome(canSee: @escaping () -> Bool = { Screenshot.isAllowed }) -> Bool {
         guard store.bool(forKey: "guideWaiting") else { return false }
         let m = WelcomeModel(brain: brain)
         m.canSee = canSee
-        if !canSee() { m.page = .see; m.asked = true } else if !m.offerPhone(sprites) { store.removeObject(forKey: "guideWaiting"); return false }
+        m.page = canSee() ? .start : .see
         showWelcome(m)
         return true
     }
@@ -995,6 +1011,11 @@ final class Pet: NSObject, NSWindowDelegate {
             allowAccess: { [weak self] in self?.askForAccess() }, allowScreen: { [weak self] in self?.askForScreen() },
             updates: updates, update: { [weak self] in self?.updateNow() },
             dev: devActions), tab: tab)
+        settings.onClose = { [weak self] in
+            guard let self, let g = welcome.frame else { return }
+            welcome.slide(to: screenArea.midX - g.width / 2, animate: !isCalm)
+        }
+        makeRoom()
     }
 
     @objc func choosePet(_ i: NSMenuItem) { usePet(i.representedObject as? PetShelf.Entry) }

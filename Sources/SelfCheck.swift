@@ -682,7 +682,7 @@ extension Pet {
 
             let e = PetShelf.added()[0], guide = WelcomeModel(page: .name, place: at("none"), hasApp: true)
             guide.bring(e); let waits = guide.page == .name
-            guide.page = .talk; guide.chosen(keep: false)
+            guide.next()
             expect("a new person answers the first questions, then meets the pet", waits && guide.page == .ready && guide.fresh?.sheet == e.sheet)
         } catch { expect("pet files: \(error)", false) }
     }
@@ -727,7 +727,11 @@ extension Pet {
         do {
             // Who to talk to: every palette in light and dark, with some of them missing.
             let first = store.string(forKey: "brain")
-            let asks = WelcomeModel(page: .talk, brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
+            let asks = WelcomeModel(page: .name, brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
+            let gpt = WelcomeModel(brain: .claude, place: place, hasApp: true, isReady: { [.chatGPT, .siri].contains($0) }), bare = WelcomeModel(brain: .claude, place: place, hasApp: false, isReady: { _ in false })
+            expect("only assistants on this Mac are up front, starting on one of them", BrainCards.main(asks.ready) == [.claude, .chatGPT] && asks.pick == .claude && BrainCards.main(gpt.ready) == [.chatGPT, .siri] && gpt.pick == .chatGPT
+                   && BrainCards.main(bare.ready).count == 3 && bare.pick == .claude)
+            showWelcome(gpt); await shot("0-no-claude"); gpt.pick = .claude; await shot("0-get-claude")
             showWelcome(asks)
             expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size(for: scale))
             for dark in [false, true] {
@@ -752,6 +756,12 @@ extension Pet {
                     v.cacheDisplay(in: v.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-\(tab)-\(b.rawValue).png"))
                 }
+                // Glass only shows in a real picture of the window.
+                if let n = settings.content?.window?.windowNumber {
+                    let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture")
+                    p.arguments = ["-x", "-o", "-l", "\(n)", URL(filePath: dir).appending(path: "real-\(tab)-\(b.rawValue).png").path]
+                    try? p.run(); while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
+                }
                 settings.close()
             }
             store.set(first, forKey: "brain"); brainChanged()
@@ -775,31 +785,43 @@ extension Pet {
             expect("a new name is used everywhere, and an empty one goes back to Aster", named == "Sir Fluff" && inMenu && sprites.name == "Aster" && (try? Sprites.astra().name) == "Aster")
             for dark in [false, true] {
                 welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                welcome.model?.offerSpace(sprites); await shot("7-space-\(dark ? "dark" : "light")")
-                welcome.model?.page = .see; await shot("7-see-\(dark ? "dark" : "light")")
-                welcome.model?.canSee = { false }; welcome.model?.asked = true; await shot("7-allow-\(dark ? "dark" : "light")"); welcome.model?.asked = false
+                welcome.model?.canSee = { false }; welcome.model?.roams = false; welcome.model?.page = .start; await shot("7-second-\(dark ? "dark" : "light")")
+                welcome.model?.roams = true; await shot("7-second-moves-\(dark ? "dark" : "light")")
+                welcome.model?.page = .see; await shot("7-allow-\(dark ? "dark" : "light")")
             }
-            let long = try Sprites.astra(); long.name = String(repeating: "Mister Fluff ", count: 3).trimmingCharacters(in: .whitespaces)
-            welcome.model?.offerSpace(long); await shot("7-space-long")
             setRoaming(true, seeing: true); let both = store.bool(forKey: "roam") && store.bool(forKey: "guideWaiting")
             setRoaming(true, seeing: false); let some = store.bool(forKey: "roam") && !store.bool(forKey: "guideWaiting")
             setRoaming(false, seeing: false)
             expect("moving out of the way is only on after a yes, and only asks about the screen after another", both && some && !store.bool(forKey: "roam") && !store.bool(forKey: "guideWaiting"))
             // Allowed while the guide waits: it goes on by itself.
-            welcome.model?.page = .see; welcome.model?.asked = true; try? await Task.sleep(for: .milliseconds(300))
             let waits = welcome.model?.page == .see
             welcome.model?.canSee = { true }; try? await Task.sleep(for: .milliseconds(1500))
-            expect("the guide waits for the screen permission, then goes on by itself", waits && welcome.model?.page == .phone)
-            await shot("8-phone-skip"); let skips = welcome.model?.widgetStarted == false
-            welcome.model?.widgetStarted = true; await shot("8-phone-finish")
-            openPhone(); expect("the iPhone page can be skipped in the guide, but not when it's opened from the menu", skips && welcome.model?.widgetStarted == true)
+            expect("the guide waits for the screen permission, then goes back by itself", waits && welcome.model?.page == .start)
+            await shot("7-allowed")
+            // Settings beside it.
+            let calmWas = isCalm; isCalm = true
+            let middle = welcome.frame!.midX
+            showSettings(tab: 1); let g = welcome.frame!, st = settings.frame!, roomy = screenArea.width >= g.width + st.width + 16
+            expect("the guide moves over for Settings", (!g.intersects(st) || !roomy) && g.minX >= screenArea.minX && st.maxX <= screenArea.maxX && abs(feet.x - g.midX) < 1)
+            settings.close(); expect("and goes back when Settings closes", abs(welcome.frame!.midX - middle) < 2); isCalm = calmWas
             // Restarted by macOS in the middle.
             leaveGuide(); welcome.close(); try? await Task.sleep(for: .milliseconds(100))
             let none = !resumeWelcome(canSee: { true })
-            store.set(true, forKey: "guideWaiting"); let on = resumeWelcome(canSee: { true }) && welcome.model?.page == .phone
-            let still = resumeWelcome(canSee: { false }) && welcome.model?.page == .see && welcome.model?.asked == true
+            store.set(true, forKey: "guideWaiting"); let on = resumeWelcome(canSee: { true }) && welcome.model?.page == .start
+            let still = resumeWelcome(canSee: { false }) && welcome.model?.page == .see
             leaveGuide(); welcome.close(); try? await Task.sleep(for: .milliseconds(100))
             expect("the guide carries on after a restart, and closing it ends that", none && on && still && !store.bool(forKey: "guideWaiting"))
+            // The iPhone widget is offered once, in a thought, and only with Claude.
+            let offered = store.object(forKey: "phoneOffered"), awayWas = secondsAway, thinks = store.object(forKey: "thoughts")
+            store.removeObject(forKey: "phoneOffered"); store.set(true, forKey: "thoughts"); secondsAway = { 0 }; thought.close(); setHidden(false); stopRunning(); if dozing { wake() }
+            func offer(_ b: Brain) -> Bool { store.set(b.rawValue, forKey: "brain"); brainChanged(); phoneOfferAt = now - 1; offerPhone(now); return thought.isOpen }
+            let notChatGPT = !offer(.chatGPT) && !store.bool(forKey: "phoneOffered"), withClaude = offer(.claude)
+            thought.model.click?(); let took = welcome.model?.page == .phone && !thought.isOpen
+            welcome.close(); home = nil; let once = !offer(.claude)
+            expect("the iPhone widget is offered once, with Claude only, and a click opens it (\(notChatGPT) \(withClaude) \(took) \(once))", notChatGPT && withClaude && took && once)
+            func hasPhone(_ b: Brain) -> Bool { store.set(b.rawValue, forKey: "brain"); brainChanged(); return menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Put on Your iPhone…" } }
+            expect("and it's only in the menu with Claude", hasPhone(.claude) && !hasPhone(.chatGPT))
+            store.set(offered, forKey: "phoneOffered"); store.set(thinks, forKey: "thoughts"); secondsAway = awayWas; store.set(first, forKey: "brain"); brainChanged()
             let new = AccessGuide.picture(for: .claude, cat: sprites.gaze(14), perApp: true), old = AccessGuide.picture(for: .claude, cat: sprites.gaze(14), perApp: false)
             try? new.png?.write(to: URL(filePath: dir).appending(path: "access-new.png")); try? old.png?.write(to: URL(filePath: dir).appending(path: "access-old.png"))
             expect("the permission card fits this macOS", new.words.contains("Choose Apps") && new.words.contains("At Any Time") && !old.words.contains("Choose Apps") && old.words.contains("switch"))
@@ -826,8 +848,9 @@ extension Pet {
             isCalm = true; welcome.close()
             expect("goes to the top right when the guide closes", screenArea.maxX - feet.x < catSize.width && screenArea.maxY - feet.y < catSize.height + 20 && home == nil && store.string(forKey: "feet") == NSStringFromPoint(feet))
             showWelcome(asks)
-            asks.pick = .siri; asks.chosen(keep: false)
-            expect("skipping keeps the one in use", asks.page == .start && asks.pick == .claude && store.string(forKey: "brain") == first)
+            asks.pick = .siri
+            expect("looking at another assistant changes nothing yet", store.string(forKey: "brain") == first)
+            asks.next(); expect("two pages, then done", asks.page == .start)
             welcome.talkTo(.chatGPT)
             expect("a choice is saved and used", store.string(forKey: "brain") == "chatGPT" && brain == .chatGPT)
             store.set(first, forKey: "brain"); brainChanged()
@@ -1562,6 +1585,7 @@ extension Pet {
             updates = w; w.app = back; w.mine = mine; w.isHomemade = false; w.isOn = true; w.clock = { date }; w.source = here; w.opener = u.opener
             date += 3 * 86400; sit()
             await go { w.step == .ready }
+            if w.step != .ready { print("updates: still \(w.step), busy with \(busyWith ?? "nothing"), \(w.problem.map { "\($0)" } ?? "no problem"), due \(w.isDue)") }
             await installUpdate { _, _ in .init(isGone: { true }, stop: {}) }
             expect("a version that won't start is undone", version(back) == "1.0.6" && w.problem == .didntStart && w.isBad && panel.isVisible)
             closeBubble(); date += 86400
