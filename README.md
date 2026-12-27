@@ -54,6 +54,7 @@ You can say no to all of these and still pet her and type to her.
 | **Accessibility** | Pressing Send and starting voice in Claude or ChatGPT, and typing into Siri. Your Mac will say she wants to control your computer. | Your message still shows up in Claude or ChatGPT, but you have to press Return yourself. No voice in those apps, and no typing to Siri. |
 | **Local network** | Using an AI model on another computer in your house, if you have one. | That model won't answer. |
 | **Microphone** | Dictation. | No dictation. |
+| **Screen Recording** | Screenshots, only when you click that button. | No screenshots. |
 
 For Accessibility, a little card pops up next to System Settings and shows you what to click. On macOS 27.3 or later you can allow just the app she's talking to instead of your whole Mac. Pick that one.
 
@@ -65,7 +66,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 
 - **Pet her.** Click her, then rub her head, cheeks or body.
 - **Type to Claude.** Hover over her, click the pencil, type, press Return. Press Tab while typing to ask someone else, such as ChatGPT or Siri.
-- **Talk to Claude.** The microphone is dictation. The sound wave is voice chat.
+- **Talk to Claude.** The microphone is dictation. The camera takes a screenshot: drag out an area, or press Space and click a window. The sound wave is voice chat.
 - **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
 - **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, gets a little phone when you're on a call, and curls up to sleep if you're gone for five minutes.
@@ -180,6 +181,7 @@ I don't have a server and I don't collect anything.
 - **Your messages** go to whoever you picked, so their privacy policy applies. Apple Intelligence and Ollama models on your Mac stay on your Mac. If your server needs a key, it's saved in your Keychain.
 - **Dictation** happens on your Mac. It might download Apple's speech model the first time.
 - **Accessibility** lets her read the front window of Claude, ChatGPT or Siri to find the right button or text box and check that your message is there. She doesn't save any of it.
+- **Screenshots** are only taken when you click the button, and only go to whoever you picked, with your message. For Claude, ChatGPT and Siri, the picture goes on your clipboard for a moment, then what was there is put back.
 - **Calls:** she checks which app is using the microphone, so she can show a little phone while you're on a call. She doesn't listen, and doesn't know who you're talking to.
 - **Notifications:** she can tell that one popped up, not what it says.
 - **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.

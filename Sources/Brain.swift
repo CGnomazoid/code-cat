@@ -58,7 +58,7 @@ enum Brain: String, CaseIterable, Identifiable {
 /// A conversation that happens in her bubble, kept only while the bubble is open.
 @MainActor
 final class Chat {
-    private var history: [[String: String]] = []
+    private var history: [[String: Any]] = []
     private var apple: LanguageModelSession?
     private var task: Task<Void, Never>?
     private let store: UserDefaults
@@ -69,24 +69,31 @@ final class Chat {
     func cancel() { task?.cancel(); task = nil }
 
     /// `onText` gets the whole answer so far each time it grows.
-    func ask(_ text: String, as petName: String, onText: @escaping (String) -> Void, onEnd: @escaping (Error?) -> Void) {
+    func ask(_ text: String, picture: CGImage? = nil, as petName: String, onText: @escaping (String) -> Void, onEnd: @escaping (Error?) -> Void) {
         cancel()
         let key = "actLikeCat-\(brain.rawValue)"
         let inCharacter = store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault
         let system = inCharacter ? "You are \(petName), a small, warm, clever cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed." : nil
         task = Task {
             do {
-                let answer = brain == .apple ? try await askApple(text, system, onText) : try await askServer(text, system, onText)
+                let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, onText)
                 guard !Task.isCancelled else { return }
                 guard !answer.isEmpty else { throw PetProblem(errorDescription: "The model didn't say anything back.") }
-                history += [["role": "user", "content": text], ["role": "assistant", "content": answer]]
+                history += [message(text, picture), ["role": "assistant", "content": answer]]
                 history = Array(history.suffix(40))
                 onEnd(nil)
             } catch { if !Task.isCancelled { onEnd(error) } }
         }
     }
 
-    private func askApple(_ text: String, _ system: String?, _ onText: (String) -> Void) async throws -> String {
+    /// Ollama and OpenAI-style servers take pictures differently.
+    private func message(_ text: String, _ picture: CGImage?) -> [String: Any] {
+        guard let data = picture.flatMap(Screenshot.png)?.base64EncodedString() else { return ["role": "user", "content": text] }
+        if brain == .ollama { return ["role": "user", "content": text, "images": [data]] }
+        return ["role": "user", "content": [["type": "text", "text": text], ["type": "image_url", "image_url": ["url": "data:image/png;base64," + data]]]]
+    }
+
+    private func askApple(_ text: String, _ picture: CGImage?, _ system: String?, _ onText: (String) -> Void) async throws -> String {
         switch SystemLanguageModel.default.availability {
         case .available: break
         case .unavailable(.appleIntelligenceNotEnabled): throw PetProblem(errorDescription: "Turn on Apple Intelligence in System Settings first.")
@@ -96,12 +103,17 @@ final class Chat {
         let session = apple ?? LanguageModelSession(instructions: system ?? "Answer helpfully and briefly in plain text.")
         apple = session
         var all = ""
-        for try await part in session.streamResponse(to: text) { all = part.content; onText(all) }
+        if let picture {
+            guard #available(macOS 27.0, *) else { throw PetProblem(errorDescription: "Apple's model can only look at pictures on macOS 27 or later.") }
+            for try await part in session.streamResponse(to: Prompt { text; Attachment(picture) }) { all = part.content; onText(all) }
+        } else {
+            for try await part in session.streamResponse(to: text) { all = part.content; onText(all) }
+        }
         return all
     }
 
-    private func askServer(_ text: String, _ system: String?, _ onText: (String) -> Void) async throws -> String {
-        var messages = history + [["role": "user", "content": text]]
+    private func askServer(_ text: String, _ picture: CGImage?, _ system: String?, _ onText: (String) -> Void) async throws -> String {
+        var messages = history + [message(text, picture)]
         if let system { messages.insert(["role": "system", "content": system], at: 0) }
         var body: [String: Any] = ["messages": messages, "stream": true]
         var request: URLRequest
@@ -111,6 +123,7 @@ final class Chat {
             guard let model = store.string(forKey: "ollamaModel").flatMap({ models.contains($0) ? $0 : nil }) ?? models.first else {
                 throw PetProblem(errorDescription: "Ollama has no chat models yet. Get one in the Ollama app.")
             }
+            if picture != nil, try await !Ollama.canSee(model) { throw PetProblem(errorDescription: "\(model) can't look at pictures. Pick a model that can in Settings.") }
             request = URLRequest(url: Ollama.base.appending(path: "api/chat"))
             body["model"] = model
             body["think"] = false // straight to the answer
@@ -166,6 +179,13 @@ enum Ollama {
         let (d, _) = try await Server.session.data(from: base.appending(path: "api/tags"))
         return try JSONDecoder().decode(Tags.self, from: d).models
             .filter { $0.capabilities?.contains("completion") ?? !$0.name.contains("embed") }.map(\.name)
+    }
+
+    /// Whether a model takes pictures. Older versions don't say, so it's worth a try.
+    static func canSee(_ model: String) async throws -> Bool {
+        struct Tags: Decodable { struct M: Decodable { let name: String; let capabilities: [String]? }; let models: [M] }
+        let (d, _) = try await Server.session.data(from: base.appending(path: "api/tags"))
+        return try JSONDecoder().decode(Tags.self, from: d).models.first { $0.name == model }?.capabilities?.contains("vision") ?? true
     }
 
     static func isAwake() async -> Bool {

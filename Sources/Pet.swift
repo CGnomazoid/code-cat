@@ -170,6 +170,8 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
         bar.onCompose = { [weak self] in self?.compose() }
+        bar.onResize = { [weak self] in self?.layoutBar(animated: false) }
+        bar.onScreenshot = { [weak self] in self?.takeScreenshot() }
         bar.onVoice = { [weak self] in self?.talk() }
         bar.onSend = { [weak self] in self?.send($0) }
         bar.onCancel = { [weak self] in self?.setBar(.handle) }
@@ -279,21 +281,57 @@ final class Pet: NSObject, NSWindowDelegate {
         setBar(.handle)
         play(.waiting, loop: true)
         offerAccessOnce("askedForSend")
-        app.send(text) { [weak self] outcome in
-            if outcome != .failed { self?.bar.setText("") } // keep the draft if the app never opened
-            self?.finish(outcome)
+        let borrowed = bar.picture.flatMap { Screenshot.borrowClipboard(for: $0) }
+        app.send(text, pasting: borrowed != nil) { [weak self] outcome in
+            guard let self else { return }
+            if outcome != .failed { self.bar.setText(""); self.bar.picture = nil } // keep the draft if the app never opened
+            self.finish(outcome)
+            if borrowed != nil, outcome == .openedOnly {
+                // Left on the clipboard for them to paste.
+                self.say("I couldn't send that one by myself. If your screenshot isn't in the chat, press ⌘V there to add it, then send.")
+            } else { borrowed?.giveBack() }
         }
+    }
+
+    func takeScreenshot() {
+        guard Screenshot.isAllowed else {
+            play(.sad)
+            // The first time, macOS asks. After that, only System Settings can change it.
+            if !CGRequestScreenCaptureAccess(), store.bool(forKey: "askedForScreen") {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+            }
+            store.set(true, forKey: "askedForScreen")
+            return say("To take screenshots, allow Code Cat to record your screen in System Settings. Then quit and open me again.")
+        }
+        setBar(.handle)
+        Task {
+            panel.alphaValue = 0 // out of the way of whatever is behind her
+            let shot = await Screenshot.take()
+            panel.alphaValue = 1
+            guard let shot else { return }
+            bar.picture = shot
+            compose()
+        }
+    }
+
+    /// Something she has to tell you herself, in her bubble.
+    func say(_ s: String) {
+        closeBubble()
+        bubble.model.problem = nil; bubble.model.busy = false; bubble.model.answer = s
+        bubble.open()
     }
 
     /// Asks a model that answers in her bubble. The text box stays open for a follow-up.
     func ask(_ text: String) {
         dictation.stop()
         bar.setText("")
+        let picture = bar.picture
+        bar.picture = nil
         if chat?.brain != brain { chat = Chat(brain: brain, store: store) }
         bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.busy = true
         bubble.open()
         play(.paw, loop: true)
-        chat?.ask(text, as: sprites.name, onText: { [weak self] all in
+        chat?.ask(text, picture: picture, as: sprites.name, onText: { [weak self] all in
             guard let self else { return }
             if self.bubble.model.answer.isEmpty, self.anim == .paw { self.sit() }
             self.bubble.model.answer = all
@@ -302,7 +340,7 @@ final class Pet: NSObject, NSWindowDelegate {
             self.bubble.model.busy = false
             if let problem {
                 self.bubble.model.problem = Self.plain(problem)
-                if self.bar.mode == .compose, self.bar.field.stringValue.isEmpty { self.bar.setText(text) } // give the question back
+                if self.bar.mode == .compose, self.bar.field.stringValue.isEmpty { self.bar.setText(text); self.bar.picture = picture } // give the question back
                 self.play(.sad)
             }
         })

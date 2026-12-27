@@ -202,6 +202,26 @@ extension Pet {
             expect("the draft survives switching", bar.field.stringValue.hasPrefix("What should I name") && bar.mode == .compose)
             store.set(before, forKey: "brain"); brainChanged(); bar.setText("")
         }
+        do {
+            var sent: String?
+            let was = bar.onSend
+            bar.onSend = { sent = $0 }
+            bar.setText(""); bar.picture = sprites.frame(.idle, 0); shot("10-picture")
+            _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            expect("a screenshot can go without words", sent == "Take a look at this screenshot.")
+            bar.setText("Why is this button purple?"); shot("10-picture-text")
+            bar.picture = nil; bar.setText(""); sent = nil
+            _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            expect("nothing to send without either", sent == nil)
+            bar.onSend = was
+            let board = NSPasteboard.withUniqueName()
+            board.clearContents(); board.setString("mine", forType: .string)
+            let borrowed = Screenshot.borrowClipboard(for: sprites.frame(.idle, 0), on: board)
+            let held = board.data(forType: .png) != nil
+            borrowed?.giveBack(to: board)
+            expect("the clipboard is given back", held && board.string(forType: .string) == "mine")
+            board.releaseGlobally()
+        }
         summon()
         expect("summon again closes it", bar.mode == .handle)
 
@@ -319,6 +339,13 @@ extension Pet {
             ask(q)
             while bubble.model.busy { try? await Task.sleep(for: .milliseconds(100)) }
             print(String(format: "%.1fs", Date().timeIntervalSince(start)), bubble.model.problem.map { "PROBLEM " + $0 } ?? bubble.model.answer)
+        }
+        do {
+            compose(); bar.picture = sprites.frame(.idle, 0)
+            ask("What animal is in this picture? One word.")
+            while bubble.model.busy { try? await Task.sleep(for: .milliseconds(100)) }
+            print("picture:", bubble.model.problem.map { "PROBLEM " + $0 } ?? bubble.model.answer, "| given back:", bar.picture != nil)
+            bar.picture = nil; bar.setText("")
         }
         try? await Task.sleep(for: .milliseconds(300))
         shot(bubble.panel.contentView, "bubble-\(args[0])")

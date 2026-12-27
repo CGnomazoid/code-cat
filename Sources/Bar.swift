@@ -18,7 +18,7 @@ final class IconButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// The pill under the cat: a small handle, three buttons on hover, or a text box.
+/// The pill under the cat: a small handle, a few buttons on hover, or a text box.
 final class Bar: NSView, NSTextFieldDelegate {
     enum Mode { case handle, buttons, compose }
 
@@ -26,6 +26,8 @@ final class Bar: NSView, NSTextFieldDelegate {
     var onCompose: () -> Void = {}
     var onVoice: () -> Void = {}
     var onDictate: () -> Void = {}
+    var onScreenshot: () -> Void = {}
+    var onResize: () -> Void = {}
     var onSend: (String) -> Void = { _ in }
     var onCancel: () -> Void = {}
     var onType: () -> Void = {}
@@ -37,7 +39,10 @@ final class Bar: NSView, NSTextFieldDelegate {
     private lazy var send = IconButton("arrow.up", "Send", size: 12, target: self, action: #selector(tapSend))
     private lazy var dictate = IconButton("mic", "Dictate", size: 15, target: self, action: #selector(tapDictate))
     private lazy var mic = IconButton("mic", "Dictate", size: 14, target: self, action: #selector(tapDictate))
-    private let dividers = [NSView(), NSView()]
+    private lazy var shoot = IconButton("camera.viewfinder", "Screenshot", size: 15, target: self, action: #selector(tapScreenshot))
+    private let thumb = NSImageView()
+    private lazy var drop = IconButton("xmark.circle.fill", "Remove picture", size: 11, target: self, action: #selector(tapDrop))
+    private let dividers = [NSView(), NSView(), NSView()]
     private let who = NSTextField(labelWithString: "") // who gets the message, once it covers the hint
     private lazy var tab = NSButton(title: "", target: self, action: #selector(tapSwitch))
     private let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
@@ -60,6 +65,16 @@ final class Bar: NSView, NSTextFieldDelegate {
     /// Shows the Tab hint when there's someone else to switch to.
     var canSwitch = false { didSet { layoutText() } }
     var hasVoice = true { didSet { if hasVoice != oldValue { apply(mode) } } }
+
+    /// A screenshot waiting to go with the message.
+    var picture: CGImage? {
+        didSet {
+            thumb.image = picture.map { NSImage(cgImage: $0, size: .zero) }
+            if !listening { setHint("Ask \(askWho)") }
+            refreshSend()
+            onResize()
+        }
+    }
 
     /// Turns the handle coral when a Claude Code session is waiting.
     var alert = false { didSet { if alert != oldValue { apply(mode) } } }
@@ -101,6 +116,12 @@ final class Bar: NSView, NSTextFieldDelegate {
         field.delegate = self
         field.setAccessibilityLabel("Message")
         send.layer?.cornerRadius = 13
+        thumb.imageScaling = .scaleProportionallyUpOrDown
+        thumb.wantsLayer = true
+        thumb.layer?.cornerRadius = 5
+        thumb.layer?.masksToBounds = true
+        thumb.layer?.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
+        thumb.setAccessibilityLabel("Screenshot")
 
         who.font = .systemFont(ofSize: 11)
         who.textColor = NSColor(white: 1, alpha: 0.45)
@@ -116,7 +137,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         tab.toolTip = "Press Tab to ask someone else"
         tab.setAccessibilityLabel("Ask someone else")
 
-        ([write, dictate, voice, mic, field, who, tab, send] + dividers).forEach(addSubview)
+        ([write, dictate, shoot, voice, mic, thumb, drop, field, who, tab, send] + dividers).forEach(addSubview)
         apply(.handle)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -124,8 +145,8 @@ final class Bar: NSView, NSTextFieldDelegate {
     func size(_ m: Mode) -> CGSize {
         switch m {
         case .handle: return CGSize(width: 24, height: 6)
-        case .buttons: return CGSize(width: hasVoice ? 118 : 81, height: 38)
-        case .compose: return CGSize(width: 330, height: 40)
+        case .buttons: return CGSize(width: hasVoice ? 155 : 118, height: 38)
+        case .compose: return CGSize(width: picture == nil ? 330 : 374, height: 40)
         }
     }
 
@@ -138,18 +159,18 @@ final class Bar: NSView, NSTextFieldDelegate {
         write.isHidden = m != .buttons
         voice.isHidden = m != .buttons || !hasVoice
         dictate.isHidden = m != .buttons
+        shoot.isHidden = m != .buttons
         dividers.forEach { $0.isHidden = m != .buttons }
-        dividers[1].isHidden = voice.isHidden
+        dividers[2].isHidden = voice.isHidden
         mic.isHidden = m != .compose
         field.isHidden = m != .compose
         send.isHidden = m != .compose
         write.frame = NSRect(x: 4, y: 0, width: 36, height: 38)
         dictate.frame = NSRect(x: 41, y: 0, width: 36, height: 38)
-        voice.frame = NSRect(x: 78, y: 0, width: 36, height: 38)
-        dividers[0].frame = NSRect(x: 40, y: 10, width: 1, height: 18)
-        dividers[1].frame = NSRect(x: 77, y: 10, width: 1, height: 18)
+        shoot.frame = NSRect(x: 78, y: 0, width: 36, height: 38)
+        voice.frame = NSRect(x: 115, y: 0, width: 36, height: 38)
+        for (i, d) in dividers.enumerated() { d.frame = NSRect(x: 40 + 37 * CGFloat(i), y: 10, width: 1, height: 18) }
         mic.frame = NSRect(x: 7, y: 5, width: 30, height: 30)
-        send.frame = NSRect(x: 296, y: 7, width: 26, height: 26)
         refreshSend()
     }
 
@@ -159,15 +180,23 @@ final class Bar: NSView, NSTextFieldDelegate {
     /// The text field gives up only as much room as that needs.
     private func layoutText() {
         let show = mode == .compose && canSwitch
+        let shown = mode == .compose && picture != nil
+        thumb.isHidden = !shown
+        drop.isHidden = !shown
+        thumb.frame = NSRect(x: 40, y: 7, width: 34, height: 26)
+        drop.frame = NSRect(x: 66, y: 24, width: 14, height: 14)
+        let left: CGFloat = shown ? 84 : 40
         tab.isHidden = !show
         who.isHidden = !show
-        var right: CGFloat = 288
+        let end = size(.compose).width
+        send.frame = NSRect(x: end - 34, y: 7, width: 26, height: 26)
+        var right = end - 42
         if show {
             func width(_ s: String) -> CGFloat { who.stringValue = s; return min(ceil(who.attributedStringValue.size().width) + 6, 96) } // labels need a little slack
             if field.stringValue.isEmpty, !listening {
                 let hint = ceil(field.placeholderAttributedString?.size().width ?? 0) + 12
                 var w = width("to switch AI")
-                if 40 + hint + 28 + 4 + w > right { w = width("to switch") }
+                if left + hint + 28 + 4 + w > right { w = width("to switch") }
                 who.alignment = .left
                 who.frame = NSRect(x: right - w, y: 13, width: w, height: 14)
                 tab.frame = NSRect(x: right - w - 31, y: 12, width: 28, height: 16)
@@ -180,14 +209,15 @@ final class Bar: NSView, NSTextFieldDelegate {
                 right -= w + 40
             }
         }
-        let f = NSRect(x: 40, y: 10, width: right - 40, height: 20)
+        let f = NSRect(x: left, y: 10, width: right - left, height: 20)
         if field.frame != f { field.frame = f }
     }
 
     func refreshSend() {
         layoutText()
-        send.isEnabled = !text.isEmpty
-        send.layer?.backgroundColor = (text.isEmpty ? NSColor(white: 0.34, alpha: 1)
+        let empty = text.isEmpty && picture == nil
+        send.isEnabled = !empty
+        send.layer?.backgroundColor = (empty ? NSColor(white: 0.34, alpha: 1)
             : coral).cgColor
     }
 
@@ -204,7 +234,12 @@ final class Bar: NSView, NSTextFieldDelegate {
     @objc private func tapVoice() { onVoice() }
     @objc private func tapDictate() { onDictate() }
     @objc private func tapSwitch() { onSwitch(1) }
-    @objc private func tapSend() { if !text.isEmpty { onSend(String(text.prefix(DesktopApp.maxPrompt))) } }
+    @objc private func tapScreenshot() { onScreenshot() }
+    @objc private func tapDrop() { picture = nil }
+    @objc private func tapSend() {
+        guard !text.isEmpty || picture != nil else { return }
+        onSend(text.isEmpty ? "Take a look at this screenshot." : String(text.prefix(DesktopApp.maxPrompt)))
+    }
 
     func controlTextDidChange(_ obj: Notification) { refreshSend(); onType() }
 
