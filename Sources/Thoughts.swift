@@ -159,7 +159,7 @@ final class ThoughtBubble {
     enum Side { case above, left, right }
     @MainActor @Observable final class Model { var text = ""; var side = Side.above; var shift = 0.0; var shown = false }
     let model = Model()
-    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 260, height: 110), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    let panel = NSPanel(contentRect: NSRect(origin: .zero, size: ThoughtView.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private(set) var until = 0.0
     var isOpen: Bool { until > 0 }
 
@@ -205,43 +205,49 @@ final class ThoughtBubble {
             model.side = head.maxX + gap + s.width <= area.maxX ? .right : .left
             p = CGPoint(x: model.side == .right ? head.maxX + gap : head.minX - gap - s.width, y: min(head.midY + 9 - s.height / 2, area.maxY - s.height))
         }
-        if hypot(p.x - panel.frame.minX, p.y - panel.frame.minY) > 0.5 { panel.setFrameOrigin(p) }
+        p = CGPoint(x: p.x.rounded(), y: p.y.rounded()) // so the art's squares stay sharp
+        if p != panel.frame.origin { panel.setFrameOrigin(p) }
     }
 }
 
 struct ThoughtView: View {
     static let margin = 6.0 // room for the shadow
+    static let size = CGSize(width: 264, height: 142) // four lines of text, and the dots
+    private static let dots = 28.0 // from the cloud to the end of the smaller dot
     let model: ThoughtBubble.Model
     @Environment(\.accessibilityReduceMotion) private var still
 
+    private var headSide: Edge { switch model.side { case .above: .bottom; case .right: .leading; case .left: .trailing } }
+
     var body: some View {
-        let words = Text(model.text)
+        Text(model.text)
             .font(.system(size: 13, weight: .medium, design: .rounded))
-            .foregroundStyle(.primary)
+            .foregroundStyle(BubbleArt.ink)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .frame(maxWidth: 200)
-            .background(puff, in: .rect(cornerRadius: 21, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(.primary.opacity(0.18)) }
+            .padding(.horizontal, 18).padding(.vertical, 13)
+            .frame(maxWidth: 206)
             .fixedSize(horizontal: false, vertical: true)
-        Group {
-            switch model.side {
-            case .above: VStack(spacing: 3) { words; dot(10).offset(x: model.shift); dot(6).offset(x: model.shift) }.frame(maxHeight: .infinity, alignment: .bottom)
-            case .right: HStack(spacing: 3) { dot(6).offset(y: 9); dot(10).offset(y: 4); words }.frame(maxWidth: .infinity, alignment: .leading)
-            case .left: HStack(spacing: 3) { words; dot(10).offset(y: 4); dot(6).offset(y: 9) }.frame(maxWidth: .infinity, alignment: .trailing)
+            .anchorPreference(key: Cloud.self, value: .bounds) { $0 }
+            .padding(Edge.Set(headSide), Self.dots)
+            .padding(Self.margin)
+            .frame(width: Self.size.width, height: Self.size.height, alignment: model.side == .above ? .bottom : model.side == .right ? .leading : .trailing)
+            .backgroundPreferenceValue(Cloud.self) { cloud in
+                GeometryReader { g in
+                    if let r = cloud.map({ g[$0] }) {
+                        BubbleArtView(kind: .thought(r, side: headSide, at: model.side == .above ? r.midX + model.shift : r.midY + 9))
+                    }
+                }
             }
-        }
-        .padding(Self.margin)
-        .frame(width: 260, height: 110)
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.28), radius: 4, y: 2)
-        .scaleEffect(model.shown || still ? 1 : 0.8, anchor: model.side == .above ? .bottom : model.side == .right ? .leading : .trailing)
-        .opacity(model.shown ? 1 : 0)
-        .animation(still ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0.3), value: model.shown)
+            .compositingGroup()
+            .scaleEffect(model.shown || still ? 1 : 0.8, anchor: model.side == .above ? .bottom : model.side == .right ? .leading : .trailing)
+            .opacity(model.shown ? 1 : 0)
+            .animation(still ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0.3), value: model.shown)
     }
 
-    private var puff: Color { Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 0.24, alpha: 1) : .white }) }
-    private func dot(_ size: CGFloat) -> some View { Circle().fill(puff).strokeBorder(.primary.opacity(0.18)).frame(width: size, height: size) }
+    private struct Cloud: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+    }
 }
 
 extension Pet {

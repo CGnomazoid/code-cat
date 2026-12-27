@@ -834,7 +834,19 @@ extension Pet {
                 }
             }
         }
+        // The longest a thought gets: four lines, all inside the window.
+        move(feet: CGPoint(x: screenArea.midX, y: screenArea.midY)); thought.panel.appearance = NSAppearance(named: .aqua)
+        thought.open("They're moving all of the windows around again because my favorite spot is under this one.", until: now + 9)
+        thought.place(head: headOnScreen, in: screenArea)
+        try? await Task.sleep(for: .milliseconds(600))
+        if let v = thought.panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "t-long.png"))
+            expect("the longest thought fits its window", !(0..<rep.pixelsWide).contains { (rep.colorAt(x: $0, y: 0)?.alphaComponent ?? 0) > 0.5 })
+        }
+        thought.panel.appearance = nil
         thought.close()
+        await checkSpeech(into: dir, expect)
         checkAttention(expect)
         let apps = [("com.anthropic.claudefordesktop", "Claude"), ("com.apple.Safari", "Safari"), ("com.apple.dt.Xcode", "Xcode"), ("com.apple.Music", "Music"), ("com.apple.MobileSMS", "Messages"), ("com.apple.mail", "Mail"), ("com.apple.Notes", "Notes"), ("ca.derivative.TouchDesigner", "TouchDesigner"),
                     ("com.apple.Terminal", "Terminal"), ("com.apple.finder", "Finder"), ("com.openai.codex", "ChatGPT"), ("com.apple.FinalCut", "Final Cut Pro"), ("com.example.unknown", "Skyfall")].map { AppInFront(id: $0.0, name: $0.1) }
@@ -849,6 +861,85 @@ extension Pet {
         }
         if count > 0, Thoughts.isReady() { expect("a thought always comes, within 3 seconds", seen.count == min(count, 30) && slowest < 3) }
         exit(0)
+    }
+
+    /// Her speech bubble with a short answer, a long one that scrolls, waiting and an error, then on each side of her at every size.
+    private func checkSpeech(into dir: String, _ expect: (String, Bool) -> Void) async {
+        let was = (scale, feet), m = bubble.model
+        let long = (1...14).map { "\($0). A nap in the sun is *never* wasted, and neither is a second one after lunch." }.joined(separator: "\n")
+        let corner: (String) -> CGPoint = { side in
+            let a = self.screenArea, y = a.maxY - self.catSize.height
+            return side == "above" ? CGPoint(x: a.midX, y: a.midY - 150) : side == "edge" ? CGPoint(x: a.maxX - self.catSize.width / 2, y: a.midY - 150) : CGPoint(x: side == "left" ? a.maxX - 80 : a.minX + 80, y: y)
+        }
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            bubble.panel.appearance = NSAppearance(named: look)
+            let shade = look == .aqua ? "light" : "dark"
+            func shot(_ name: String) {
+                guard let v = bubble.panel.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return expect("picture of \(name)", false) }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                let catAt = CGRect(x: feet.x - catSize.width / 2, y: feet.y, width: catSize.width, height: catSize.height), all = catAt.union(bubble.panel.frame).insetBy(dx: -10, dy: -10)
+                let both = NSImage(size: all.size, flipped: false) { _ in
+                    NSColor(white: look == .aqua ? 0.75 : 0.12, alpha: 1).setFill(); NSRect(origin: .zero, size: all.size).fill()
+                    NSImage(cgImage: self.sprites.frame(.idle, 0), size: catAt.size).draw(in: catAt.offsetBy(dx: -all.minX, dy: -all.minY))
+                    rep.draw(in: self.bubble.panel.frame.offsetBy(dx: -all.minX, dy: -all.minY), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+                    return true
+                }
+                if let t = both.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "speech-\(name)-\(shade).png")) }
+            }
+            func settle() async {
+                bubble.open()
+                for _ in 0..<4 { try? await Task.sleep(for: .milliseconds(40)); bubble.place(feet: feet, cat: catSize, in: screenArea) }
+            }
+            move(feet: corner("above"))
+            for (name, answer, problem, busy) in [("short", "That's **12**. Easy one!", nil, false), ("long", long, nil, false), ("waiting", "", nil, true), ("error", "", "Couldn't reach the server. Check that it's running.", false)] as [(String, String, String?, Bool)] {
+                m.answer = answer; m.problem = problem; m.busy = busy
+                await settle(); shot(name)
+                let h = bubble.panel.frame.height - 2 * BubbleView.margin
+                expect("speech bubble fits: \(name), \(shade)", name == "long" ? (300...360).contains(h) : (50...100).contains(h))
+            }
+            m.answer = "That's **12**. Easy one!"; m.problem = nil; m.busy = false
+            for size in [0.75, 1, 1.5, 2] {
+                scale = size
+                for (side, edge) in [("above", Edge.bottom), ("left", .trailing), ("right", .leading), ("edge", .bottom)] {
+                    move(feet: corner(side)); await settle(); shot("\(side)-\(size)")
+                    let box = bubble.panel.frame.insetBy(dx: BubbleView.margin, dy: BubbleView.margin)
+                    expect("speech bubble \(side) at \(size), \(shade)", m.side == edge && screenArea.contains(box))
+                }
+            }
+            scale = was.0
+        }
+        // The art on a Retina screen: only its few flat colors, since smoothing would add ones in between.
+        for (dark, look) in [(false, BubbleArt.Look.light), (true, .dark)] {
+            let box = CGRect(x: 20, y: 20, width: 220, height: 84), own = [look.line, look.fill, look.shade, look.shine].map { BubbleArt.ns($0) }
+            var solid = 0, seen: Set<String> = []
+            for kind in [BubbleArt.Kind.thought(box, side: .bottom, at: 130), .speech(box, side: .leading, at: 60)] {
+                let r = ImageRenderer(content: BubbleArtView(kind: kind).frame(width: 260, height: 150).environment(\.colorScheme, dark ? .dark : .light))
+                r.scale = 2
+                guard let i = r.cgImage else { continue }
+                let rep = NSBitmapImageRep(cgImage: i)
+                for y in stride(from: 0, to: rep.pixelsHigh, by: 3) {
+                    for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
+                        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.99 else { continue }
+                        solid += 1
+                        seen.insert([c.redComponent, c.greenComponent, c.blueComponent].map { "\(Int(($0 * 255).rounded()))" }.joined(separator: " "))
+                    }
+                }
+            }
+            expect("bubble art is sharp in \(dark ? "dark" : "light")", solid > 5000 && (3...Set(own).count).contains(seen.count))
+            func light(_ c: NSColor) -> Double {
+                let v = [c.redComponent, c.greenComponent, c.blueComponent].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+                return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+            }
+            var worst = 99.0
+            NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                for c in [BubbleArt.ink, BubbleArt.softInk, BubbleArt.warning] {
+                    let a = light(NSColor(c).usingColorSpace(.sRGB)!), b = light(own[1])
+                    worst = min(worst, (max(a, b) + 0.05) / (min(a, b) + 0.05))
+                }
+            }
+            expect(String(format: "bubble text is easy to read in \(dark ? "dark" : "light"), %.1f to 1", worst), worst >= 4.5)
+        }
+        bubble.close(); bubble.panel.appearance = nil; m.answer = ""; scale = was.0; move(feet: was.1)
     }
 
     /// What she knows about the app in front, on a made-up clock, and the lines written by hand.
