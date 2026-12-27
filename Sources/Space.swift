@@ -164,6 +164,7 @@ extension Pet {
         var click: (at: CGPoint, time: Double)?
         var still: [Int: (frame: CGRect, since: Double)] = [:]
         var perch: Perch?
+        var focus = Focus()
     }
 
     var ownPanels: [Int] { [panel, bubble.panel, thought.panel].map(\.windowNumber) }
@@ -175,7 +176,8 @@ extension Pet {
 
     /// Why she shouldn't move right now, or nil if she may.
     func reasonToStay(_ t: Double, mouse: CGPoint, asked: Bool = false) -> String? {
-        if !asked, !store.bool(forKey: "roam") { return "off" }
+        if !asked, !store.bool(forKey: "roam"), !perches { return "off" }
+        if stayPut { return "staying put" }
         if hidden { return "hidden" }
         if home != nil || welcome.isOpen { return "guide" }
         if playing != nil || goingHome != nil { return "playing" }
@@ -183,8 +185,9 @@ extension Pet {
         if pose != nil || strokes.active { return "petted" }
         if bar.mode != .handle { return "in use" }
         if bubble.isOpen || thought.isOpen { return "talking" }
-        if run != nil || (anim != nil && loops) { return "busy" }
-        if dozing || secondsAway() > 180 { return "nobody here" }
+        if run != nil || (anim != nil && loops && !isNapping) { return "busy" }
+        if (dozing && !isNapping) || secondsAway() > 180 { return "nobody here" } // asleep on a window is fine if you're here
+
         if NSEvent.pressedMouseButtons != 0 { return "mouse down" }
         if covered(at: feet).insetBy(dx: -12, dy: -12).contains(mouse) { return "mouse on her" }
         if asked { return nil }
@@ -194,16 +197,31 @@ extension Pet {
     }
 
     /// Every second she checks whether the windows changed. She looks properly once they've settled, or every 20 seconds.
+    /// With Stay Put on she goes nowhere by herself; if she's on a window then, she stays on it.
     func updateRoaming(_ t: Double, mouse: CGPoint) {
-        guard store.bool(forKey: "roam") else { if roaming.perch != nil { getDown() }; return }
+        let roams = store.bool(forKey: "roam")
+        if roaming.perch != nil, !perches { getDown() }
+        if stayPut { if roaming.perch != nil { updatePerch(t, mouse: mouse) }; return }
+        guard roams || perches else { return }
         if NSEvent.pressedMouseButtons & 1 != 0, !dragging { roaming.click = (mouse, t) } // most likely where they'll type
-        if roaming.perch != nil { return updatePerch(t, mouse: mouse) }
+        if perches { noteFocus(t) }
+        if roaming.perch != nil {
+            if t >= roaming.nextGlance, !roaming.looking {
+                roaming.nextGlance = t + 1
+                let windows = windowsNow()
+                noteStillness(windows, t)
+                if perchOnFocus(windows, t, mouse: mouse) { return }
+            }
+            guard roaming.perch != nil else { return }
+            return updatePerch(t, mouse: mouse)
+        }
         guard t >= roaming.nextGlance, !roaming.looking else { return }
         roaming.nextGlance = t + 1
         let why = reasonToStay(t, mouse: mouse), alone = why == "nobody here" // the best time for a nap
         guard why == nil || alone else { roaming.suspicious = false; return }
         let windows = windowsNow()
         noteStillness(windows, t)
+        if perches, !alone, perchOnFocus(windows, t, mouse: mouse) { return }
         if windows != roaming.windows {
             roaming.windows = windows
             roaming.nextLook = t + 1
@@ -212,7 +230,7 @@ extension Pet {
         }
         guard t >= roaming.nextLook else { return }
         roaming.nextLook = t + 20
-        if napIfReady(windows, t, mouse: mouse) || alone { return }
+        if (perches && napIfReady(windows, t, mouse: mouse)) || alone || !roams { return }
         let her = covered(at: feet), size = her.width * her.height
         // On the bare desktop she can't be in the way, so there's no need for a picture.
         guard windows.contains(where: { let o = $0.frame.intersection(her); return !o.isNull && o.width * o.height > size * 0.15 }) else { roaming.suspicious = false; return }
@@ -224,7 +242,7 @@ extension Pet {
         }
     }
 
-    /// From the Dev tab: no waiting and no second look, but the other rules count.
+    /// From the Developer page: no waiting and no second look, but the other rules count.
     func findSpotNow() {
         closeBubble()
         thought.close()
@@ -242,7 +260,7 @@ extension Pet {
 
     private func decide(_ windows: [Space.Window], _ picture: Space.Picture?, asked: Bool = false) {
         let t = now, mouse = testClock == nil ? NSEvent.mouseLocation : lastMouse
-        guard reasonToStay(t, mouse: mouse, asked: asked) == nil else { return }
+        guard reasonToStay(t, mouse: mouse, asked: asked) == nil, asked || store.bool(forKey: "roam") else { return }
         let her = covered(at: feet), area = roamingArea
         var avoid = [CGRect(x: mouse.x, y: mouse.y, width: 0, height: 0).insetBy(dx: -90, dy: -90)]
         if let c = roaming.click, t - c.time < 300 { avoid.append(CGRect(x: c.at.x - 60, y: c.at.y - 90, width: 480, height: 150)) }
@@ -261,8 +279,8 @@ extension Pet {
     }
 
     /// With Reduce Motion she fades out and in again instead of running.
-    func stepAside(to p: CGPoint, then: @escaping () -> Void = {}) {
-        let to = fit(p, in: screenArea), far = hypot(to.x - feet.x, to.y - feet.y)
+    func stepAside(to p: CGPoint, in area: NSRect? = nil, then: @escaping () -> Void = {}) {
+        let to = fit(p, in: area ?? screenArea), far = hypot(to.x - feet.x, to.y - feet.y)
         roaming.moved = now
         sit()
         if isCalm || calm() {

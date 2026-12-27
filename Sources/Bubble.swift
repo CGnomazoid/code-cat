@@ -6,6 +6,9 @@ final class BubbleText {
     var answer = ""
     var problem: String?
     var busy = false
+    /// Things to click under what she says.
+    struct Offer { let title: String; var stays = false; let act: () -> Void }
+    var offers: [Offer] = []
     /// The side of the bubble she's on, and how far along it her head is.
     var side = Edge.bottom
     var at = 171.0
@@ -42,6 +45,9 @@ struct BubbleView: View {
                 .frame(height: min(max((height / 2).rounded(.up) * 2, 18), 300)) // even, to fit the art's squares
             }
             HStack(spacing: 14) {
+                ForEach(Array(model.offers.enumerated()), id: \.offset) { _, o in
+                    Button(o.title) { if !o.stays { model.close() }; o.act() }.labelStyle(.titleOnly).underline()
+                }
                 Spacer()
                 if !model.busy, model.problem == nil {
                     Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {

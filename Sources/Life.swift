@@ -2,7 +2,10 @@ import AppKit
 import AVFoundation
 import Carbon.HIToolbox
 
-/// Running, noticing things, and reacting to Claude Code.
+/// A session that needs an answer: when it asked, whether it's in the Claude app (and which tab), and the app it runs in.
+typealias WaitingSession = (since: Double, inApp: Bool, tab: String?, app: String?)
+
+/// Running, noticing things, and reacting to coding agents.
 extension Pet {
     struct Run {
         var to: () -> CGPoint
@@ -37,37 +40,10 @@ extension Pet {
         if anim != want { play(want, loop: true) }
     }
 
-    /// The global shortcut: she runs to the cursor and opens her text box. Again to close it.
-    func summon() {
-        if bar.mode == .compose { return setBar(.handle) }
-        guard !dragging else { return }
-        setHidden(false)
-        leaveGuide()
-        stopRunning()
-        roaming.moved = now // called over: she stays a while
-        let m = NSEvent.mouseLocation
-        let to = fit(CGPoint(x: m.x, y: m.y + 24), in: screenArea(at: m))
-        let far = hypot(to.x - feet.x, to.y - feet.y)
-        sit()
-        if isCalm { move(feet: to); savePosition(); return compose() } // no running
-        run = Run(to: { to }, speed: max(900, far / 0.4), until: now + 1) { [weak self] _ in
-            guard let self else { return }
-            self.move(feet: to)
-            self.savePosition()
-            self.compose()
-        }
-    }
+    // MARK: Coding agents and notifications
 
-    func updateShortcut() {
-        shortcut = nil
-        guard store.bool(forKey: "summon") else { return }
-        shortcut = Shortcut { [weak self] in self?.summon() }
-        if shortcut == nil { NSLog("Code Cat: another app already uses control-option-A") }
-    }
-
-    // MARK: Claude Code and notifications
-
-    /// code-cat://done?id=SESSION&from=claude-desktop, sent by the Claude Code plugin.
+    /// code-cat://done?id=SESSION&from=claude-desktop&app=com.apple.Terminal, sent by the Claude Code plugin
+    /// or the Codex, OpenCode, Pi and Hermes hooks in agents/.
     /// She shows one thing at a time, most urgent first: needs you, failed, done, working.
     func hear(_ url: URL) {
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -76,25 +52,28 @@ extension Pet {
         let tab = q.first { $0.name == "tab" }?.value.flatMap { v in
             v.range(of: "^local_[A-Za-z0-9-]{1,64}$", options: .regularExpression) != nil ? v : nil
         }
+        let app = q.first { $0.name == "app" }?.value.flatMap { v in
+            v.range(of: "^[A-Za-z0-9][A-Za-z0-9.-]{0,99}$", options: .regularExpression) != nil && v != Bundle.main.bundleIdentifier ? v : nil
+        }
         guard ["done", "needs", "failed", "prompt"].contains(url.host()) else { return }
         waiting[id] = nil
         working[id] = nil
         var reaction: (Anim, Int)?
         switch url.host() {
-        case "needs": if waiting.count < 50 { waiting[id] = (now, inApp, tab) }; reaction = (.waiting, 4)
+        case "needs": if waiting.count < 50 { waiting[id] = (now, inApp, tab, app) }; reaction = (.waiting, 4)
         case "failed": reaction = (.sad, 1)
         case "done": reaction = (.jump, 1)
         default: if working.count < 50 { working[id] = now }
         }
         bar.alert = !waiting.isEmpty
         guard let (a, times) = reaction, a == .waiting || waiting.isEmpty,
-              !hidden, !dragging, pose == nil, run == nil, bar.mode != .compose, !(anim != nil && loops),
+              !dozing || a == .waiting, !hidden, !dragging, pose == nil, run == nil, bar.mode != .compose, !(anim != nil && loops),
               lastReaction?.what != a || now - lastReaction!.at > 1.5 else { return } // several sessions at once
         lastReaction = (a, now)
         play(a, times: times)
     }
 
-    /// Clicking her opens the session that has waited longest. Terminal ones have no link, so those just clear.
+    /// Clicking her goes to the session that has waited longest. Ones with nowhere to go just clear.
     func openWaitingSession() -> Bool {
         guard !waiting.isEmpty else { return false }
         let link = nextWaitingLink()
@@ -103,12 +82,20 @@ extension Pet {
     }
 
     func nextWaitingLink() -> URL? {
-        guard let next = waiting.filter({ $0.value.inApp }).min(by: { $0.value.since < $1.value.since }) else {
+        let ready: [(key: String, since: Double, link: URL)] = waiting.compactMap { key, w in Self.place(of: w).map { (key: key, since: w.since, link: $0) } }
+        guard let next = ready.min(by: { $0.since < $1.since }) else {
             waiting = [:]
             return nil
         }
         waiting[next.key] = nil
-        return URL(string: "claude://code/needs-input" + (next.value.tab.map { "?session=\($0)" } ?? ""))
+        return next.link
+    }
+
+    /// The session itself in the Claude app, or else the app it runs in (Terminal, iTerm, an editor) if that's open.
+    /// Opening a running app's bundle just brings it forward, and needs no permission.
+    static func place(of w: WaitingSession) -> URL? {
+        if w.inApp { return URL(string: "claude://code/needs-input" + (w.tab.map { "?session=\($0)" } ?? "")) }
+        return w.app.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.bundleURL }
     }
 
     /// Every couple of seconds: is the app she goes with open, and has the Mac asked for less motion?
@@ -116,13 +103,18 @@ extension Pet {
         guard t > nextClaudeCheck else { return }
         nextClaudeCheck = t + 2
         isCalm = calm()
-        setHidden(store.bool(forKey: "follow") && brain.companionIsClosed && !welcome.isOpen && testClock == nil && bar.mode != .compose && !bubble.isOpen)
+        if testClock == nil { Advanced.tidy(store, busy: AccessGuide.isOpen) }
+        followHides = store.bool(forKey: "follow") && brain.companionIsClosed && !welcome.isOpen && testClock == nil && bar.mode != .compose && !bubble.isOpen
+        updateHidden()
     }
 
     func setHidden(_ h: Bool) {
         guard h != hidden else { return }
         hidden = h
-        if h { stopRunning(); purr.set(false); panel.orderOut(nil) } else { panel.orderFrontRegardless(); play(.wave) }
+        if h { stopRunning(); purr.set(false); panel.orderOut(nil); return }
+        panel.alphaValue = 0; panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.35; panel.animator().alphaValue = 1 }
+        play(.wave)
     }
 
     func updateReactions(_ t: Double) {
@@ -141,8 +133,8 @@ extension Pet {
     /// Banners slide in at the top right. She looks over; what they say is never read.
     func noticeBanner(in w: CGRect, _ t: Double) {
         watch = (CGPoint(x: w.maxX - 180, y: w.maxY - 60), t + 3)
-        guard !isNapping else { return } // she sleeps through these on her window
-        if dozing || scene != nil || (anim != nil && !loops && pose == nil) { sit() }
+        guard !dozing else { return } // she sleeps through these
+        if scene != nil || (anim != nil && !loops && pose == nil) { sit() }
     }
 
     /// Notification Center's window is only on screen while it's showing something.
@@ -174,27 +166,4 @@ final class Purr {
         player?.setVolume(want ? 0.45 : 0, fadeDuration: want ? 0.6 : 0.9)
         if !want { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in if self?.on == false { self?.player?.pause() } } }
     }
-}
-
-/// Control-Option-A from any app. Needs no permission.
-@MainActor
-final class Shortcut {
-    private static var action: () -> Void = {}
-    private static var installed = false
-    nonisolated(unsafe) private var ref: EventHotKeyRef?
-
-    init?(_ action: @escaping () -> Void) {
-        Self.action = action
-        if !Self.installed {
-            var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-                MainActor.assumeIsolated { Shortcut.action() }
-                return noErr
-            }, 1, &kind, nil, nil)
-            Self.installed = true
-        }
-        let id = EventHotKeyID(signature: OSType(0x43434154), id: 1)
-        guard RegisterEventHotKey(UInt32(kVK_ANSI_A), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
-    }
-    deinit { if let ref { UnregisterEventHotKey(ref) } }
 }

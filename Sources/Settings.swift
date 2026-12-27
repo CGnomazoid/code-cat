@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ServiceManagement
 import SwiftUI
 
@@ -11,13 +12,22 @@ struct SettingsActions {
     var usePet: (PetShelf.Entry?) -> Void
     var petName: () -> String
     var rename: (String) -> Void
+    var gender: () -> Gender
+    var setGender: (Gender) -> Void
+    /// Shows a behavior once, right now, even with its switch off.
+    var demo: (BehaviorDemo) -> Void
     var hasHand: () -> Bool
     var handChanged: () -> Void
     var addPet: () -> Void
+    var sharePet: () -> Void
     var makePet: () -> Void
     var restartGuide: () -> Void
     var allowAccess: () -> Void
     var allowScreen: () -> Void
+    /// Turns on an Advanced feature, which is when the Mac asks for its permission.
+    var turnOn: (Advanced.Feature) -> Void
+    var updates: Updates
+    var update: () -> Void
     var dev: DevActions?
 }
 
@@ -26,57 +36,70 @@ struct SettingsView: View {
     let actions: SettingsActions
     @State var tab = 0
 
-    var body: some View {
-        VStack(spacing: 0) {
-            TabBar(tab: $tab, dev: actions.dev != nil)
-            switch tab {
-            case 1: BrainSettings(store: store, actions: actions)
-            case 2: PetSettings(store: store, actions: actions)
-            case 3: CodeSettings()
-            case 4: if let dev = actions.dev { DevSettings(actions: dev) }
-            default: GeneralSettings(actions: actions)
+    /// The sidebar's pages, in sidebar order. The numbers are the tabs that showSettings(tab:) opens, so they never change:
+    /// Updates came later and got the next free one.
+    enum Page: Int, CaseIterable, Hashable {
+        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, developer = 5
+
+        var name: String {
+            switch self {
+            case .general: "General"
+            case .assistant: "Assistant"
+            case .pet: "Pet"
+            case .agents: "Coding Agents"
+            case .updates: "Updates"
+            case .advanced: "Advanced"
+            case .developer: "Developer"
             }
         }
-        .ignoresSafeArea(edges: .top)
-        .scrollContentBackground(.hidden)
-        .buttonStyle(GuideButton())
+
+        var icon: String {
+            switch self {
+            case .general: "gearshape"
+            case .assistant: "bubble.left"
+            case .pet: "cat"
+            case .agents: "terminal"
+            case .updates: "arrow.triangle.2.circlepath"
+            case .advanced: "switch.2"
+            case .developer: "hammer"
+            }
+        }
+    }
+
+    /// Developer is only there in nightly builds. Advanced is in every build.
+    private var pages: [Page] { Page.allCases.filter { $0 != .developer || actions.dev != nil } }
+    private var page: Page { Page(rawValue: tab).flatMap { pages.contains($0) ? $0 : nil } ?? .general }
+
+    /// The Mac's own sidebar and grouped forms, so it looks and behaves like any other Mac app's settings.
+    var body: some View {
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            List(selection: Binding<Page?>(get: { page }, set: { if let p = $0 { tab = p.rawValue } })) {
+                ForEach(pages, id: \.self) { p in
+                    Label(p.name, systemImage: p.icon).tag(p)
+                }
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 220)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            Group {
+                switch page {
+                case .assistant: BrainSettings(store: store, actions: actions)
+                case .pet: PetSettings(store: store, actions: actions)
+                case .agents: CodeSettings()
+                case .updates: Form { UpdateSettings(updates: actions.updates, update: actions.update) }.formStyle(.grouped)
+                case .advanced: AdvancedSettings(actions: actions)
+                case .developer: if let dev = actions.dev { DevSettings(actions: dev) }
+                case .general: GeneralSettings(actions: actions)
+                }
+            }
+            .navigationTitle(page.name)
+        }
         .modifier(Themed())
         .defaultAppStorage(store)
     }
 
-    static let size = CGSize(width: 540, height: 600)
-}
-
-private struct TabBar: View {
-    @Binding var tab: Int
-    let dev: Bool
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        HStack(spacing: 4) {
-            item(0, "General", "gearshape.fill")
-            item(1, "Talks To", "bubble.left.fill")
-            item(2, "Pet", "cat.fill")
-            item(3, "Claude Code", "terminal.fill")
-            if dev { item(4, "Dev", "hammer.fill", Color(red: 1, green: 0.13, blue: 0.13)) }
-        }
-        .padding(.top, 34).padding(.bottom, 2)
-    }
-
-    private func item(_ n: Int, _ name: String, _ icon: String, _ color: Color? = nil) -> some View {
-        let on = tab == n
-        return Button { tab = n } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 17)).frame(height: 20).foregroundStyle(color ?? (on ? palette.accent : .secondary))
-                Text(name).font(.system(size: 11, weight: on ? .semibold : .regular)).foregroundStyle(on ? .primary : .secondary)
-            }
-            .frame(width: 84, height: 46)
-            .background { if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.accent.opacity(0.15)) } }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
-    }
+    static let size = CGSize(width: 680, height: 600)
 }
 
 /// A label and a button, centered on each other.
@@ -87,7 +110,7 @@ private struct ButtonRow<Content: View>: View {
     var body: some View { HStack { Text(name); Spacer(); content } }
 }
 
-/// The guide's colors for whoever she talks to, on the whole window.
+/// The assistant's color on switches, sliders and the sidebar. The window itself stays the Mac's own.
 private struct Themed: ViewModifier {
     @AppStorage("brain") private var brain = Brain.claude
     @Environment(\.colorScheme) private var scheme
@@ -97,7 +120,6 @@ private struct Themed: ViewModifier {
         let palette = Palette(brain, dark: scheme == .dark)
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { Backdrop().ignoresSafeArea() }
             .environment(\.palette, palette).tint(Palette.color(palette.fill))
             .animation(still ? nil : .easeInOut(duration: 0.45), value: brain)
     }
@@ -109,26 +131,28 @@ private struct GeneralSettings: View {
     @Environment(\.palette) private var palette
     @AppStorage("purr") private var purr = true
     @AppStorage("notice") private var notice = true
-    @AppStorage("summon") private var summon = true
     @AppStorage("calls") private var calls = true
     @AppStorage("music") private var music = true
-    @AppStorage("beat") private var beat = false
     @AppStorage("thoughts") private var thoughts = true
     @AppStorage("follow") private var follow = false
-    @AppStorage("menuBar") private var menuBar = true
+    @AppStorage("menuBar") private var menuBar = false
     @AppStorage("roam") private var roam = false
-    @State private var sees = Screenshot.isAllowed
+    @AppStorage("perch") private var perch = true
+    @AppStorage("hideFullScreen") private var hideFullScreen = true
+    @AppStorage(FullScreen.key) private var skipList = FullScreen.defaultSkip
     @State private var login = SMAppService.mainApp.status == .enabled
     @AppStorage("brain") private var brain = Brain.claude
-    @State private var trusted = false
 
     var body: some View {
+        let g = actions.gender(), name = actions.petName()
         Form {
             Section {
-                Picker("Size", selection: Binding(get: { scale }, set: { actions.resize($0) })) {
-                    Text("Small").tag(0.75); Text("Medium").tag(1.0); Text("Large").tag(1.5); Text("Extra Large").tag(2.0)
+                LabeledContent {
+                    SizeSlider(scale: scale) { actions.resize($0) }.frame(width: 220)
+                } label: {
+                    Text("Size")
+                    Text(SizeSlider.sizes[SizeSlider.index(of: scale)].name)
                 }
-                .tint(palette.accent)
                 Toggle("Open at login", isOn: Binding(get: { login }, set: { want in
                     try? want ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
                     login = SMAppService.mainApp.status == .enabled
@@ -136,54 +160,168 @@ private struct GeneralSettings: View {
                 Toggle("Show in the menu bar", isOn: $menuBar)
                 if brain.companion != nil { Toggle("Hide when \(brain.name) is closed", isOn: $follow) }
             }
-            Section("Behavior") {
-                Toggle("Purr when petted", isOn: $purr)
-                Toggle("Look at notifications when they arrive", isOn: $notice)
-                Toggle("Show a phone when the microphone is in use", isOn: $calls)
-                Toggle("Bob along when music plays", isOn: $music)
-                if music {
-                    Toggle(isOn: $beat) {
-                        Text("React to the music")
-                        Text("She bobs to the real beat: gently in quiet parts, bigger when it gets loud. Your Mac asks to let her hear the music app. Nothing is saved.")
-                    }
-                }
-                Toggle("Come when I press ⌃⌥A", isOn: $summon)
-                if Thoughts.isOffered {
-                    Toggle(isOn: $thoughts) {
-                        Text("Show little thoughts now and then")
-                        Text("Many are written on this Mac by Apple Intelligence. Only while plugged in.")
-                    }
-                }
+            Section {
+                behavior("Purr when pet", $purr, .purr)
+                behavior("Look at notifications when they arrive", $notice, .notice)
+                behavior("Show a phone when the microphone is in use", $calls, .call)
+                behavior("Bob along when music plays", $music, .music)
+                behavior("Show little thoughts now and then", $thoughts, .thought, more: "\(g.She) picks one that suits what you're doing.")
+            } header: { Text("Behavior") } footer: {
+                Text("Demo shows each one right now, even when it's off. The music demo shuffles your library in Spotify or Music, and your Mac asks once if Code Cat may do that.")
             }
             Section {
                 Toggle("Move out of the way", isOn: $roam)
-                if roam {
-                    ButtonRow("Screen Recording") {
-                        if sees { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                        else { Button("Allow…") { actions.allowScreen() } }
+                Toggle("Hang out on your apps", isOn: $perch)
+            } footer: {
+                Text(movingFooter(name, g))
+            }
+            Section {
+                Toggle("Hide when an app goes full screen", isOn: $hideFullScreen)
+                if hideFullScreen {
+                    let skips = FullScreen.skipped(skipList)
+                    ForEach(skips.filter(FullScreen.isInstalled), id: \.self) { id in
+                        HStack(spacing: 8) {
+                            Image(nsImage: FullScreen.icon(id)).resizable().frame(width: 20, height: 20)
+                            Text("Except \(FullScreen.name(id))")
+                            Spacer()
+                            Button("Remove") { skipList = skips.filter { $0 != id }.joined(separator: ",") }.controlSize(.small)
+                        }
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Add App…") {
+                            if let id = FullScreen.pickApp(), !skips.contains(id) { skipList = (skips + [id]).joined(separator: ",") }
+                        }
                     }
                 }
             } footer: {
-                Text(roam ? "Your pet also naps on top of windows that haven't moved in a while. It likes Claude and ChatGPT best.\n\nScreen Recording is optional: it lets your pet find empty spots inside windows too. The pictures are too small to read, and are never saved or sent. If you just allowed it, quit and open Code Cat again."
-                     : "When your pet covers a window, it can walk to an empty spot nearby, or nap on top of a window that hasn't moved in a while.")
-            }
-            Section {
-                ButtonRow("Accessibility for \((brain.app ?? .claude).name)") {
-                    if trusted { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                    else { Button("Allow…") { actions.allowAccess() } }
-                }
-            } footer: {
-                Text("Lets her press Send and start voice for you in other apps. Without it, you press Return yourself.")
-            }
-            Section {
-                ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
-            } footer: {
-                Text("Pick who she talks to and choose or make a pet, from the first page. Nothing changes until you pick something new.")
+                Text(hideFullScreen ? "That includes a video you make full screen in your browser. \(g.She) stays out over the apps listed here."
+                     : "When it's off, \(g.she) stays on screen over full-screen apps and videos.")
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [notice, calls, music, beat, summon, follow, purr, menuBar, roam]) { actions.toggled() }
-        .task(id: brain) { while !Task.isCancelled { trusted = (brain.app ?? .claude).canPress; sees = Screenshot.isAllowed; try? await Task.sleep(for: .seconds(1)) } }
+        .onChange(of: [notice, calls, music, follow, purr, menuBar, roam, perch, hideFullScreen]) { actions.toggled() }
+    }
+
+    /// A switch with a Demo button beside it.
+    private func behavior(_ title: String, _ on: Binding<Bool>, _ show: BehaviorDemo, more: String? = nil) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let more { Text(more).font(.callout).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            Button("Demo") { actions.demo(show) }.controlSize(.small)
+                .accessibilityLabel("Demo: \(title)")
+            Toggle(title, isOn: on).labelsHidden().toggleStyle(.switch)
+        }
+    }
+
+    private func movingFooter(_ name: String, _ g: Gender) -> String {
+        let moving = roam ? "When \(name) covers a window, \(g.she) walks to an empty spot nearby. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
+            : "When \(name) covers a window, \(g.she) can walk to an empty spot nearby."
+        return perch ? moving + " \(g.She) sits on top of Claude, or any app you stay in for a minute or two. To keep \(g.her) in one place, right-click \(g.her) and choose Stay Put." : moving
+    }
+}
+
+/// Everything that needs a permission from the Mac, then the welcome guide. All off at first, so Code Cat never asks unless they want it to.
+/// Turning one on asks for that one permission. If it's taken away later, it turns itself off again.
+private struct AdvancedSettings: View {
+    let actions: SettingsActions
+    @AppStorage("advPress") private var press = false
+    @AppStorage("advScreen") private var screen = false
+    @AppStorage("advDictation") private var dictation = false
+    @AppStorage("beat") private var beat = false
+    @AppStorage("advBrowse") private var browse = false
+    @AppStorage("autoSend") private var autoSend = true
+    @AppStorage("music") private var music = true
+    @AppStorage("brain") private var brain = Brain.claude
+    @State private var allowed: Set<Advanced.Feature> = []
+    @State private var askToRestart = false
+
+    private var app: DesktopApp { brain.app ?? .claude }
+
+    var body: some View {
+        let g = Gender.current
+        Form {
+            Section {
+                Text("Code Cat works without any of these. Each one needs a permission, and your Mac only asks when you turn it on.")
+                    .foregroundStyle(.secondary)
+            }
+            feature(.press, $press) {
+                if press, allowed.contains(.press) { Toggle("Send right away", isOn: $autoSend) }
+            } footer: {
+                Text(press && allowed.contains(.press) ? (autoSend ? "Turn off Send right away to look your message over in \(app.name) before it goes." : "\(g.She) pastes your message into \(app.name), then leaves it for you to send.")
+                     : "Without it, your message is copied and a new chat opens in \(app.name). Press ⌘V, then Return.")
+            }
+            feature(.screen, $screen) {} footer: {
+                Text("Without it, the screenshot button lets you click a window or a screen to send. If you just allowed it, quit and open Code Cat again.")
+            }
+            feature(.dictation, $dictation) {} footer: { EmptyView() }
+            feature(.music, $beat) {} footer: {
+                if !music { Text("Works while Bob along when music plays is on, in General.") }
+            }
+            feature(.browse, $browse) {
+                ButtonRow("Demo") {
+                    HStack {
+                        Button("Web Page") { actions.demo(.browse) }
+                        Button("Video") { actions.demo(.video) }
+                    }
+                }
+            } footer: {
+                Text("Works in Safari, Chrome, Arc, Edge and Brave. Firefox only shares the page you're on with Accessibility, so it's left out. Your Mac asks once for each browser. \(g.She) only gets the page's address, and \(g.hers) phone opens that site's home page, signed out. Private and incognito windows are skipped in Chrome, Edge and Brave. In the Apple TV app and other streaming apps, \(g.she) watches along even with this off, since that needs no permission.")
+            }
+            Section {
+                ButtonRow("Welcome guide") {
+                    Button("Start Over…") { askToRestart = true }
+                        .alert("Start the welcome guide over?", isPresented: $askToRestart) {
+                            Button("Start Over") { actions.restartGuide() }.keyboardShortcut(.defaultAction)
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("It opens on the first page. Nothing changes until you pick something new.")
+                        }
+                }
+            } footer: {
+                Text("Choose an assistant and choose or make a pet, from the first page. Nothing changes until you pick something new.")
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: [press, screen, dictation, beat, browse, autoSend]) { actions.toggled() }
+        .task(id: brain) {
+            while !Task.isCancelled {
+                let now = Set(Advanced.Feature.allCases.filter { $0 == .press ? app.trusted : Advanced.allowed($0) })
+                if now != allowed { allowed = now }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func feature<Extra: View, Foot: View>(_ f: Advanced.Feature, _ on: Binding<Bool>, @ViewBuilder extra: () -> Extra, @ViewBuilder footer: () -> Foot) -> some View {
+        Section {
+            Toggle(isOn: Binding(get: { on.wrappedValue }, set: { if $0 { actions.turnOn(f) } else { on.wrappedValue = false } })) {
+                Text(f.title)
+                Text("\(f.about) Needs \(f.permission).")
+            }
+            if on.wrappedValue, f != .music, f != .browse {
+                ButtonRow(f == .press ? "Accessibility for \(app.name)" : f.permission) {
+                    if allowed.contains(f) { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    else { Button("Allow…") { allow(f) } }
+                }
+            }
+            extra()
+        } footer: { footer() }
+    }
+
+    private func allow(_ f: Advanced.Feature) {
+        switch f {
+        case .press: actions.allowAccess()
+        case .screen: actions.allowScreen()
+        case .dictation:
+            // The Mac asks only once. After a no, it's the switch in System Settings.
+            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { actions.turnOn(.dictation) }
+            else { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) }
+        case .music, .browse: break
+        }
     }
 }
 
@@ -208,14 +346,11 @@ private struct BrainSettings: View {
     var body: some View {
         Form {
             Section {
-                VStack(spacing: 12) {
-                    BrainCards(pick: $brain, ready: ready, small: true)
-                    ServerLink(pick: $brain)
-                }
+                BrainCards(pick: $brain, ready: ready, small: true)
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            } header: { Text("Who she talks to") } footer: { Text(brain.about) }
+            } header: { Text("Choose an assistant") } footer: { Text(brain.about) }
 
-            if brain != .server, !ready.contains(brain) {
+            if brain != .server, !ready.contains(brain) || brain.usesWebsite {
                 ButtonRow(brain.missing) { if let u = brain.download { Button("Get \(brain.name)") { NSWorkspace.shared.open(u) } } }
             }
             if brain == .ollama {
@@ -283,6 +418,7 @@ private struct BrainSettings: View {
 private struct PetSettings: View {
     let store: UserDefaults
     @State private var name = ""
+    @State private var gender = Gender.unset
     @State private var hasHand = false
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
@@ -294,6 +430,7 @@ private struct PetSettings: View {
         Form {
             Section {
                 TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
+                LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
                 if hasHand { HandPicker(changed: actions.handChanged) }
             }
             Section("Pets") { row(nil) }
@@ -302,12 +439,14 @@ private struct PetSettings: View {
             Section {
                 Button("Make or Find Your Pet…") { actions.makePet() }
                 Button("Add a Pet File…") { actions.addPet(); refresh() }
-            } footer: { Text("Pets made in the ChatGPT app show up here by themselves.") }
+                if chosen != nil { Button("Share \(name.isEmpty ? "Your Pet" : name)…") { actions.sharePet() } }
+            } footer: { Text("Pets made in the ChatGPT app show up here by themselves. Sharing saves your pet as a file that anyone with Code Cat can open.") }
         }
         .formStyle(.grouped)
         .onAppear(perform: refresh)
         .onChange(of: chosen) { refresh() }
         .onChange(of: name) { if name != actions.petName() { actions.rename(name) } }
+        .onChange(of: gender) { if gender != actions.gender() { actions.setGender(gender) } }
     }
 
     private func row(_ e: PetShelf.Entry?) -> some View {
@@ -319,47 +458,66 @@ private struct PetSettings: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { name = actions.petName(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
+/// Claude Code, Codex, OpenCode, Pi and Hermes: one way to set each up, all telling the pet the same few things.
 private struct CodeSettings: View {
-    private let commands = "claude plugin marketplace add CGnomazoid/code-cat\nclaude plugin install code-cat@code-cat"
-    @State private var copied = false
+    private struct Agent { let name, how, commands: String }
+    private static let script = "curl -fsSL https://raw.githubusercontent.com/CGnomazoid/code-cat/main/agents/install.sh | sh -s"
+    private let g = Gender.current
+    @State private var copied: String?
+
+    private var agents: [Agent] {
+        [
+            Agent(name: "Claude Code", how: "A plugin. Click \(g.her) to go to the session in the Claude app, or to its terminal.",
+                  commands: "claude plugin marketplace add CGnomazoid/code-cat\nclaude plugin install code-cat@code-cat"),
+            Agent(name: "Codex", how: "Hooks in your Codex settings. Afterwards, type /hooks in Codex and trust them.", commands: Self.script + " codex"),
+            Agent(name: "OpenCode", how: "A plugin file. \(g.She) can tell when a session finishes, fails or asks permission.", commands: Self.script + " opencode"),
+            Agent(name: "Pi", how: "An extension. Pi doesn't ask permission by itself, so \(g.she) only waits with you when another extension asks you something.", commands: Self.script + " pi"),
+            Agent(name: "Hermes", how: "A plugin, turned on for you if Hermes is installed.", commands: Self.script + " hermes"),
+        ]
+    }
 
     var body: some View {
         Form {
-            Section("Reacts to Claude Code") {
-                Text("She jumps when a session finishes, droops her ears when one fails, and turns her handle coral when one needs an answer. Click her to go to it.")
-                Text(commands).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                Button(copied ? "Copied" : "Copy Commands") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(commands, forType: .string)
-                    copied = true
+            Section { Text("\(g.She) jumps when a session finishes, droops \(g.hers) ears when one fails, and turns \(g.hers) handle coral when one needs an answer. Click \(g.her) to go to it.") }
+            ForEach(agents, id: \.name) { a in
+                Section(a.name) {
+                    Text(a.how)
+                    Text(a.commands).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                    Button(copied == a.name ? "Copied" : "Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(a.commands, forType: .string)
+                        copied = a.name
+                    }
                 }
             }
-            Section { Text("Paste those into Terminal to add the plugin. New sessions use it from then on. She's told which session it was, never what was said.").foregroundStyle(.secondary) }
+            Section { Text("Paste those into Terminal. New sessions use it from then on. \(g.She)'s told which session it was and which app it's in, never what was said.").foregroundStyle(.secondary) }
         }
         .formStyle(.grouped)
     }
 }
 
 @MainActor
-final class SettingsWindow {
+final class SettingsWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    var onClose: () -> Void = {}
 
     func show(store: UserDefaults, actions: SettingsActions, tab: Int = 0) {
         if window == nil {
             let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Code Cat Settings"
             w.isReleasedWhenClosed = false
-            w.titlebarAppearsTransparent = true
-            w.titleVisibility = .hidden
+            w.toolbarStyle = .unified
+            w.delegate = self
             window = w
         }
         // Fresh each time, so it shows what's true now.
         if window?.isVisible != true {
             let host = NSHostingController(rootView: SettingsView(store: store, actions: actions, tab: tab))
             host.sizingOptions = []
+            host.sceneBridgingOptions = [.title, .toolbars]
             window?.contentViewController = host
             window?.setContentSize(SettingsView.size)
             window?.center()
@@ -369,5 +527,9 @@ final class SettingsWindow {
     }
 
     var content: NSView? { window?.contentView }
+    var isOpen: Bool { window?.isVisible == true }
+    var frame: NSRect? { window?.isVisible == true ? window?.frame : nil }
+    func move(to p: NSPoint) { window?.setFrameOrigin(p) }
+    func windowWillClose(_ n: Notification) { onClose() }
     func close() { window?.close() }
 }

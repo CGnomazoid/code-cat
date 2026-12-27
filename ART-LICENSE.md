@@ -1,6 +1,6 @@
 # Artwork
 
-Aster, the default cat, is based on a real kitten. Her artwork is not covered by the MIT License:
+Aster, the default cat, is based on a real kitten named Astra (no relation to the OpenAI model, she was named well before that). Her artwork is not covered by the MIT License:
 
 - `Resources/spritesheet.png`
 - `Resources/petting.png`

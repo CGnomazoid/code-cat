@@ -6,28 +6,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
-        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts") ?? args.firstIndex(of: "--check-demos")
+        Reset.onLaunch(args) // after a reset from the Developer page, before any setting is read
+        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts") ?? args.firstIndex(of: "--check-demos") ?? args.firstIndex(of: "--check-updates") ?? args.firstIndex(of: "--check-files")
         do {
             let saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil
             let custom = saved.flatMap(PetShelf.saved)
             pet = Pet(sprites: try custom ?? Sprites.astra())
         } catch { fatalError(error.localizedDescription) }
         if let i = checking, i + 1 < args.count {
+            ready = true
             Task {
                 if args[i] == "--check-talk" { return await pet!.checkTalking(into: args[i + 1], Array(args.dropFirst(i + 2))) }
                 if args[i] == "--check-welcome" { return await pet!.checkWelcome(into: args[i + 1]) }
                 if args[i] == "--check-thoughts" { return await pet!.checkThoughts(into: args[i + 1], Int(args.last!) ?? 12) }
+                if args[i] == "--check-files" { await pet!.checkPetFiles(into: args[i + 1]) { print($1 ? "ok  " : "FAIL", $0) }; exit(0) }
                 if args[i] == "--check-demos" { pet!.checkDemos(into: args[i + 1], gif: true); exit(0) }
+                if args[i] == "--check-updates" { await pet!.checkUpdates(into: args[i + 1]); exit(0) }
                 await pet?.selfCheck(into: args[i + 1], audio: i + 2 < args.count ? args[i + 2] : nil)
             }
         } else {
-            pet?.updateShortcut()
             pet?.updateMenuBar()
             pet?.welcomeOnce()
+            pet?.noticeUpdate()
+            Updates.sayHello()
         }
+        ready = true
+        let early = waiting; waiting = []
+        // After launching, so the question doesn't hold it up.
+        if !early.isEmpty { DispatchQueue.main.async { [self] in open(early) } }
     }
 
-    func application(_ app: NSApplication, open urls: [URL]) { urls.forEach { pet?.hear($0) } }
+    func applicationWillTerminate(_ n: Notification) { pet?.updates.tidy() }
+
+    /// Opening a pet file can start the app, and then the file comes before she's here.
+    private var waiting: [URL] = [], ready = false
+    func application(_ app: NSApplication, open urls: [URL]) { if ready { open(urls) } else { waiting += urls } }
+    private func open(_ urls: [URL]) {
+        urls.filter { !$0.isFileURL }.forEach { pet?.hear($0) }
+        let files = urls.filter(\.isFileURL)
+        if !files.isEmpty { pet?.meet(files) }
+    }
 }
 
 let delegate = MainActor.assumeIsolated { AppDelegate() }

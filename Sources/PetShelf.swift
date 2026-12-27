@@ -4,7 +4,7 @@ import AppKit
 enum PetShelf {
     struct Entry { let name: String; let sheet: URL }
 
-    static let folder = URL.applicationSupportDirectory.appending(path: "Code Cat/Pets", directoryHint: .isDirectory)
+    static var folder = URL.applicationSupportDirectory.appending(path: "Code Cat/Pets", directoryHint: .isDirectory)
     static let chatGPT = URL.homeDirectory.appending(path: ".codex/pets", directoryHint: .isDirectory)
 
     static let firstName = "Aster"   // the cat that comes with the app
@@ -37,65 +37,127 @@ enum PetShelf {
         return all.first { $0.sheet.path == path }.flatMap { try? open($0) }
     }
 
-    /// Accepts a sprite sheet or a zipped pet. Checks it, then copies the sheet in.
-    static func add(_ file: URL) throws -> Entry {
-        guard file.pathExtension.lowercased() == "zip" else {
-            return try keep(Entry(name: file.deletingPathExtension().lastPathComponent, sheet: file))
+    /// A pet that was read and checked but not saved yet. `thoughts` is its own thoughts file, still unchecked, if it came with one.
+    struct Found { let name: String; let picture: Data; var thoughts: String? = nil; var gender: Gender? = nil }
+
+    /// Reads a pet file, a sprite sheet, a zipped pet, or the folder a Mac makes when it unzips one. Saves nothing.
+    static func look(in place: URL) throws -> Found {
+        let file = place.resolvingSymlinksInPath(), ending = file.pathExtension.lowercased(), title = file.deletingPathExtension().lastPathComponent
+        let found: Found
+        if isFolder(file) {
+            guard let e = ([file] + contents(file)).lazy.compactMap(package).first else { throw PetProblem(errorDescription: "There's no pet sprite sheet in that folder") }
+            found = Found(name: e.name, picture: try read(e.sheet), thoughts: OwnThoughts.smallText(e.sheet.deletingLastPathComponent().appending(path: "thoughts.txt")))
+        } else if ending == PetFile.ending || ending == "zip" {
+            let what = ending == "zip" ? "zip" : "pet file"
+            guard let a = PetFile.Archive(try read(file)) else { throw PetProblem(errorDescription: "That \(what) is damaged or isn't really a \(what)") }
+            guard let f = unpack(a, title: title) else { throw PetProblem(errorDescription: "There's no pet sprite sheet in that \(what)") }
+            found = f
+        } else { found = Found(name: title, picture: try read(file)) }
+        guard PetFile.kind(found.picture) != nil else { throw PetProblem(errorDescription: "A pet's picture has to be a PNG or WebP") }
+        let name = safe(found.name)
+        _ = try Sprites(picture: found.picture, name: name)
+        return Found(name: name, picture: found.picture, thoughts: found.thoughts, gender: found.gender)
+    }
+
+    static func add(_ file: URL) throws -> Entry { try keep(look(in: file)) }
+
+    /// Saves a pet as one file for someone else: its picture sheet, its name and how to add it. Nothing about whoever made it goes in.
+    static func share(_ e: Entry, named name: String, gender: Gender? = nil, to file: URL) throws {
+        _ = try open(e)
+        let own = OwnThoughts.load(for: e.sheet.path)
+        let dir = fileName(name), card = try JSONSerialization.data(withJSONObject: ["displayName": name, "spritesheetPath": "spritesheet.png"].merging(own == nil ? [:] : ["thoughtsPath": "thoughts.txt"]) { a, _ in a }
+                                                                    .merging(gender.map { ["gender": $0.rawValue] } ?? [:]) { a, _ in a },
+                                                                    options: [.prettyPrinted, .sortedKeys])
+        let how = """
+            \(name) is a pet for Code Cat, a free Mac app: https://github.com/CGnomazoid/code-cat
+
+            To add it, double-click the .\(PetFile.ending) file. Or right-click your pet, open Choose Pet > Add Pet…, and pick the file or this folder.
+
+            """
+        var files: [(name: String, data: Data)] = [("\(dir)/pet.json", card), ("\(dir)/spritesheet.png", try PetFile.clean(read(e.sheet))), ("\(dir)/How to add this pet.txt", Data(how.utf8))]
+        if let own { files.append((name: "\(dir)/thoughts.txt", data: Data(own.text.utf8))) }
+        try PetFile.zip(files).write(to: file, options: .atomic)
+    }
+
+    /// A name from someone else's file: one short line, without characters that hide or turn text around.
+    static func safe(_ n: String) -> String {
+        let hidden = CharacterSet.controlCharacters.subtracting(.whitespacesAndNewlines).subtracting(CharacterSet(charactersIn: "\u{200C}\u{200D}")) // those two join emoji and letters
+        let clean = tidy(String(String.UnicodeScalarView(n.unicodeScalars.filter { !hidden.contains($0) })))
+        return clean.isEmpty ? "Pet" : clean
+    }
+
+    /// The pet is at the top of the zip or one folder down.
+    private static func unpack(_ a: PetFile.Archive, title: String) -> Found? {
+        let dirs = Set(a.entries.keys.compactMap { $0.split(separator: "/").count > 1 ? "\($0.split(separator: "/")[0])/" : nil }).sorted()
+        for d in [""] + dirs {
+            let card = a.read(d + "pet.json", limit: PetFile.biggestCard).flatMap { try? JSONDecoder().decode(Card.self, from: $0) }
+            for n in card.sheets where PetFile.isInside(n) {
+                guard let p = a.read(d + (n.hasPrefix("./") ? String(n.dropFirst(2)) : n), limit: PetFile.biggest) else { continue }
+                let t = [card?.thoughtsPath, "thoughts.txt"].compactMap { $0 }.first { PetFile.isInside($0) }
+                    .flatMap { a.read(d + ($0.hasPrefix("./") ? String($0.dropFirst(2)) : $0), limit: OwnThoughts.biggest) }
+                return Found(name: card?.title ?? (d.isEmpty ? title : String(d.dropLast())), picture: p, thoughts: t.map { String(decoding: $0, as: UTF8.self) },
+                             gender: card?.gender.flatMap(Gender.init))
+            }
         }
-        let temp = FileManager.default.temporaryDirectory.appending(path: "codecat-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: temp) }
-        try unzip(file, into: temp)
-        // The pet is at the top of the zip or one folder down.
-        let places = [temp] + contents(temp).filter { isFolder($0) && $0.lastPathComponent != "__MACOSX" }
-        guard let found = places.lazy.compactMap(package).first else {
-            throw PetProblem(errorDescription: "There's no pet sprite sheet in that zip")
-        }
-        // A pet without a name of its own takes the zip's.
-        let name = found.sheet.deletingLastPathComponent().standardizedFileURL == temp.standardizedFileURL && found.name == temp.lastPathComponent
-            ? file.deletingPathExtension().lastPathComponent : found.name
-        return try keep(Entry(name: name, sheet: found.sheet))
+        return nil
+    }
+
+    /// Only ordinary files, and never a huge one.
+    private static func read(_ file: URL, limit: Int = PetFile.biggest) throws -> Data {
+        let v = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard v.isRegularFile == true else { throw PetProblem(errorDescription: "That isn't a file Code Cat can open") }
+        guard (v.fileSize ?? .max) <= limit else { throw PetProblem(errorDescription: "That file is too big to be a pet") }
+        return try Data(contentsOf: file)
+    }
+
+    static func fileName(_ n: String) -> String {
+        let clean = String(n.map { "/:\\\n\0".contains($0) ? "-" : $0 }.prefix(60)).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return clean.isEmpty ? "Pet" : clean
+    }
+
+    /// What pet.json says. Anything else in it is ignored.
+    fileprivate struct Card: Decodable {
+        var displayName: String?, name: String?, spritesheetPath: String?, thoughtsPath: String?, gender: String?
+        var title: String? { displayName ?? name }
     }
 
     /// A folder with pet.json and a sheet, as ChatGPT saves them, or just a sheet.
     private static func package(_ dir: URL) -> Entry? {
         guard isFolder(dir) else { return nil }
-        struct Card: Decodable { var displayName: String?; var name: String?; var spritesheetPath: String? }
-        let card = (try? Data(contentsOf: dir.appending(path: "pet.json"))).flatMap { try? JSONDecoder().decode(Card.self, from: $0) }
-        let names = [card?.spritesheetPath, "spritesheet.webp", "spritesheet.png"].compactMap { $0 }
+        let card = (try? read(dir.appending(path: "pet.json"), limit: PetFile.biggestCard)).flatMap { try? JSONDecoder().decode(Card.self, from: $0) }
         let root = dir.resolvingSymlinksInPath().path + "/"
-        for n in names {
+        for n in card.sheets {
             let f = dir.appending(path: n).standardizedFileURL.resolvingSymlinksInPath()
             // Never follow a path out of the pet's own folder.
             guard f.path.hasPrefix(root), ["png", "webp"].contains(f.pathExtension.lowercased()),
                   FileManager.default.fileExists(atPath: f.path) else { continue }
-            return Entry(name: card?.displayName ?? card?.name ?? dir.lastPathComponent, sheet: f)
+            return Entry(name: card?.title ?? dir.lastPathComponent, sheet: f)
         }
         return nil
     }
 
-    private static func keep(_ e: Entry) throws -> Entry {
-        _ = try open(e)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let clean = String(e.name.map { "/:\\\n\0".contains($0) ? "-" : $0 }.prefix(60)).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        let base = clean.isEmpty ? "Pet" : clean, ext = e.sheet.pathExtension.lowercased()
-        var name = base, n = 2
-        while FileManager.default.fileExists(atPath: folder.appending(path: "\(name).\(ext)").path) { name = "\(base) \(n)"; n += 1 }
-        let to = folder.appending(path: "\(name).\(ext)")
-        try FileManager.default.copyItem(at: e.sheet, to: to)
-        return Entry(name: name, sheet: to)
+    /// Saves the picture, and its own thoughts if it came with any that pass.
+    static func keep(_ f: Found) throws -> Entry {
+        let e = try place(f)
+        if let t = f.thoughts.map({ OwnThoughts.read($0).thoughts }), !t.isEmpty { try OwnThoughts.save(t, for: e.sheet.path) }
+        // A she or a he from the file, unless they've already chosen for this pet.
+        if let g = f.gender, !Gender.isSet(e.sheet.path, in: DesktopApp.settings) { Gender.set(g, e.sheet.path, in: DesktopApp.settings) }
+        return e
     }
 
-    private static func unzip(_ zip: URL, into dir: URL) throws {
-        let size = (try? zip.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size < 60_000_000 else { throw PetProblem(errorDescription: "That zip is too big to be a pet") }
-        let p = Process()
-        p.executableURL = URL(filePath: "/usr/bin/ditto")
-        p.arguments = ["-xk", zip.path, dir.path]
-        p.standardError = FileHandle.nullDevice
-        try p.run()
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 else { throw PetProblem(errorDescription: "That zip couldn't be opened") }
+    private static func place(_ f: Found) throws -> Entry {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let base = fileName(f.name), ext = PetFile.kind(f.picture) ?? "png"
+        var name = base, n = 2
+        while true {
+            let to = folder.appending(path: "\(name).\(ext)")
+            guard FileManager.default.fileExists(atPath: to.path) else {
+                try f.picture.write(to: to, options: .withoutOverwriting)
+                return Entry(name: name, sheet: to)
+            }
+            if (try? Data(contentsOf: to)) == f.picture { return Entry(name: name, sheet: to) } // opened twice
+            name = "\(base) \(n)"; n += 1
+        }
     }
 
     private static func isFolder(_ u: URL) -> Bool { (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false }
@@ -104,4 +166,9 @@ enum PetShelf {
         ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
+}
+
+private extension PetShelf.Card? {
+    /// Where the picture may be, best first.
+    var sheets: [String] { [self?.spritesheetPath, "spritesheet.webp", "spritesheet.png"].compactMap { $0 } }
 }

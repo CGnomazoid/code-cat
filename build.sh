@@ -9,7 +9,7 @@ rm -rf "$APP" && mkdir -p "$A/MacOS" "$A/Resources"
 # Compiled from a copy, so saving a file mid-build is harmless.
 SRC=$(mktemp -d); trap 'rm -rf "$SRC"' EXIT; cp Sources/*.swift "$SRC/"
 nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
-cp Resources/* "$A/Resources/"
+cp -R Resources/* "$A/Resources/"  # -R for the assistant-icons folder
 cat > "$A/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -26,8 +26,18 @@ cat > "$A/Info.plist" <<'P'
 <key>NSLocalNetworkUsageDescription</key><string>Code Cat uses this only if you connect it to a model on another computer in your home.</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>local.codecat</string><key>CFBundleURLSchemes</key><array><string>code-cat</string></array></dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>io.github.cgnomazoid.codepet</string><key>UTTypeDescription</key><string>Code Cat Pet</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>codepet</string></array></dict>
+</dict></array>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Code Cat Pet</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Owner</string>
+<key>LSItemContentTypes</key><array><string>io.github.cgnomazoid.codepet</string></array>
+</dict></array>
 <key>NSAudioCaptureUsageDescription</key><string>Code Cat listens to your music app only to follow the beat and how loud it gets, so your pet can bob along. Nothing is recorded.</string>
 <key>NSMicrophoneUsageDescription</key><string>Code Cat listens only while you dictate. Your speech is turned into text on this Mac.</string>
+<key>NSAppleEventsUsageDescription</key><string>Code Cat asks your music app to shuffle only when you press Demo next to Bob along when music plays. With Browse along with you on, it asks your browser only for the address of the page in front, so your pet can browse the same site on its phone.</string>
 </dict></plist>
 P
 # Releases set VERSION and BUILD; builds made here stay 1.0 (1).
@@ -38,8 +48,22 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
 if [[ -z "$VERSION" && -n "$BRANCH" && "$BRANCH" != main && "$BRANCH" != HEAD ]]; then
   plutil -insert CodeCatBranch -string "$BRANCH $(git rev-parse --short HEAD)" "$A/Info.plist"
 fi
-# A real certificate keeps the Accessibility permission across rebuilds; ad-hoc signing would lose it.
-ID=${SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')}
-codesign --force --sign "${ID:--}" "$APP"
+# macOS ties permissions (Accessibility, Screen Recording, microphone) to the signing certificate.
+# Signing every build with the same certificate keeps them; ad-hoc signing is new each build and loses them.
+# The certificate is "Code Cat Signing" (self-signed, made in Keychain Access). Set CODECAT_SIGN_ID to use
+# another, or to "-" for ad-hoc. Without it (another Mac, GitHub's build) she falls back to ad-hoc.
+WANT=${CODECAT_SIGN_ID:-${SIGN:-Code Cat Signing}}
+# Signed by fingerprint, so two certificates with the same name can't make codesign refuse.
+ID=""; [[ "$WANT" == - ]] && ID=-
+[[ -z "$ID" ]] && ID=$(security find-identity -p codesigning 2>/dev/null | awk -v n="\"$WANT\"" -v h=" $WANT " 'index($0, n) || index($0, h) {print $2; exit}')
+if [[ -z "$ID" ]]; then
+  # An Apple Development certificate carries its owner's name, so the DMG never uses one.
+  [[ -z "$CODECAT_NO_DEV_CERT" ]] && ID=$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')
+  HOW="ad hoc"; [[ -n "$ID" ]] && HOW="with your Apple Development certificate"
+  print -u2 "WARNING: no \"$WANT\" certificate in your keychain, so this build is signed $HOW"
+  print -u2 "         and macOS may ask for Code Cat's permissions again. See \"Signing\" in README.md."
+  ID=${ID:--}
+fi
+codesign --force --sign "$ID" "$APP"
 [[ "$1" == check ]] && { mkdir -p "$2"; "$A/MacOS/CodeCat" --check "${2:a}" ${3:+"${3:a}"}; }
 echo "Built $APP"

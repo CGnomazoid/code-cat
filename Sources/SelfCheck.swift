@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 extension Pet {
@@ -119,7 +120,7 @@ extension Pet {
             expect("a hard throw stays on screen and stops", inside && b.isStill)
             let spotBefore = feet
             throwYarn()
-            expect("yarn comes out", playing?.toy.kind == .yarn && menu().items.contains { $0.title == "Play" })
+            expect("yarn comes out", playing?.toy.kind == .yarn && menu().items.contains { $0.title == "Play With Me" })
             var pats = 0, ranFor = 0.0
             for n in 0..<240 where playing != nil {
                 _ = wait(0.1, mouse: spot)
@@ -164,8 +165,16 @@ extension Pet {
         _ = wait(8, mouse: spot)
         expect("curls up and keeps breathing", dozing && scene?.name == "asleep" && scene!.at >= scene!.loopFrom!); shot("asleep")
         secondsAway = { 0 }
-        _ = wait(2, mouse: spot) { !dozing }
-        expect("wakes when you're back", !dozing)
+        let onHer = CGPoint(x: feet.x, y: feet.y + catSize.height * 0.4)
+        _ = wait(5, mouse: onHer) { !dozing }
+        noticeBanner(in: CGRect(x: 0, y: 0, width: 300, height: 80), now); hear(URL(string: "code-cat://done?id=z")!); _ = wait(2, mouse: spot) { !dozing }
+        expect("sleeps on when you're back, the cursor touches her, or a message arrives", dozing)
+        strokes.begin(at: now); _ = wait(0.3, mouse: onHer) { !dozing }
+        expect("wakes when she's clicked", !dozing)
+        strokes = Petting(); _ = wait(2, mouse: spot)
+        fallAsleep(); _ = wait(6, mouse: spot); hear(URL(string: "code-cat://needs?id=z")!)
+        expect("wakes when Claude needs an answer", !dozing)
+        waiting = [:]; bar.alert = false; sit(); _ = wait(2, mouse: spot)
         _ = wait(1, mouse: spot)
         for (n, strip) in [("licking", sprites.lick(times: 2)), ("yawning", sprites.yawn)] {
             let there = act(n, strip); let took = wait(6, mouse: spot) { scene == nil }
@@ -193,6 +202,10 @@ extension Pet {
         hear(URL(string: "code-cat://needs?id=2&from=claude-desktop&tab=bad%26x%3D1")!)
         let links = [nextWaitingLink(), nextWaitingLink()].map { $0?.absoluteString ?? "" }
         expect("opens the longest-waiting session first, drops odd ids", links == ["claude://code/needs-input?session=local_abc-1", "claude://code/needs-input"])
+        hear(URL(string: "code-cat://needs?id=3&from=codex&app=com.apple.finder")!)
+        hear(URL(string: "code-cat://needs?id=4&from=pi&app=bad%20id")!)
+        let terminal = nextWaitingLink(), nowhere = nextWaitingLink()
+        expect("a terminal session brings its app forward, drops odd app ids, the rest clear", terminal?.lastPathComponent == "Finder.app" && nowhere == nil && waiting.isEmpty)
         bar.alert = false
         sit()
         lastReaction = nil
@@ -235,7 +248,11 @@ extension Pet {
         let bar1 = menuBar.isShown, items = NSMenu()
         menuBar.menuNeedsUpdate(items)
         store.set(false, forKey: "menuBar"); updateMenuBar()
-        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call \(sprites.name) Here" && items.items.last?.title == "Quit Code Cat" && menu().items.contains { $0.title == "Talk To" })
+        let old = feet
+        sitUpTop(); _ = wait(4, mouse: spot) { run == nil }
+        expect("sits in the top right corner when asked", screenArea.maxX - feet.x < catSize.width && screenArea.maxY - feet.y < catSize.height + 20)
+        place(feet: old); savePosition(); sit()
+        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Come Sit Up Here" && items.items.last?.title == "Quit Code Cat" && menu().items.contains { $0.title == "Assistant" })
         store.set(true, forKey: "calls")
         sit(); onCall = { .call }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
@@ -278,9 +295,9 @@ extension Pet {
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
         _ = wait(6, mouse: spot)
         expect("then stops", watch == nil)
-        summon()
+        compose()
         _ = wait(2, mouse: spot) { bar.mode == .compose }
-        expect("summon opens the text box", bar.mode == .compose && run == nil)
+        expect("the pencil opens the text box", bar.mode == .compose && run == nil)
         do {
             // Tab goes round everyone who's set up and comes back, and what's typed survives.
             let before = store.string(forKey: "brain"), first = brain
@@ -323,8 +340,8 @@ extension Pet {
             expect("the clipboard is given back", held && board.string(forType: .string) == "mine")
             board.releaseGlobally()
         }
-        summon()
-        expect("summon again closes it", bar.mode == .handle)
+        setBar(.handle)
+        expect("and it closes again", bar.mode == .handle)
         do { // What she does after sending, for every way it can end.
             func after(_ o: DesktopApp.Outcome, _ app: DesktopApp, picture: Bool = false) -> (mood: Anim?, draft: Bool, said: String?) {
                 closeBubble(); sit(); bar.setText("Buy milk")
@@ -337,6 +354,26 @@ extension Pet {
             expect("only jumps for joy when it was really sent", ok.mood == .jump && [lost, pic, siri, shut, unseen].allSatisfy { $0.mood != .jump })
             expect("says what to do when it wasn't", ok.said == nil && lost.said?.contains("Return") == true && pic.said?.contains("⌘V") == true && siri.said != nil && shut.said != nil)
             expect("keeps your message unless the app has it", !ok.draft && !lost.draft && siri.draft && shut.draft && unseen.draft)
+            let waits = after(.openedOnly(.leftForYou), .claude), stale = after(.openedOnly(.notNew), .claude)
+            expect("with Send right away off, it waits in the app quietly", waits.mood != .sad && !waits.draft && waits.said == nil)
+            expect("a chat that didn't load gets nothing pasted, so she keeps it", stale.draft && stale.said?.contains("didn't load") == true)
+            let clipOnly = after(.openedOnly(.notAllowed), .claude), siriPasted = after(.openedOnly(.notAllowed), .siri)
+            expect("without Advanced, the link fills it in and she says Return; Siri's waits on the clipboard for ⌘V", !clipOnly.draft && clipOnly.said?.contains("Return") == true && clipOnly.mood != .sad
+                   && !siriPasted.draft && siriPasted.said?.contains("⌘V") == true && siriPasted.mood != .sad)
+            let pressWas = store.object(forKey: "advPress")
+            store.set(false, forKey: "advPress")
+            expect("she presses nothing in other apps unless Paste and send for you is on", !DesktopApp.claude.canPress && !DesktopApp.chatGPT.canPress)
+            store.set(pressWas, forKey: "advPress")
+            let squash = DesktopApp.Page.squash
+            expect("compares only letters and digits", squash("**Why** is it\n- purple?") == squash("Why is it purple") && squash("🙂").isEmpty)
+            let lent = NSPasteboard.withUniqueName()
+            lent.clearContents(); lent.setString("mine", forType: .string)
+            let loan = DesktopApp.ClipboardLoan(board: lent)
+            loan.put("Buy milk"); let words = lent.string(forType: .string) == "Buy milk"
+            loan.put(png: Screenshot.png(sprites.frame(.idle, 0)) ?? Data()); let pasted = lent.data(forType: .png) != nil && lent.string(forType: .string) == nil
+            loan.giveBack()
+            expect("pastes words, then a picture, then gives the clipboard back", words && pasted && lent.string(forType: .string) == "mine")
+            lent.releaseGlobally()
             finish(.openedOnly(.noButton), voiceIn: "Claude")
             expect("says why voice didn't start", anim == .sad && bubble.model.answer.contains("voice")); closeBubble()
             chat = Chat(brain: .server, store: store); bubble.model.answer = "Half an ans"; bubble.model.busy = true; bubble.open()
@@ -347,6 +384,20 @@ extension Pet {
             bar.micIsOn = true; let on = bar.field.placeholderAttributedString?.string; bar.listening = false
             expect("only says Listening once the microphone is on", early == "Getting ready…" && on == "Listening…")
             sit()
+        }
+        do { // Full screen: she steps out, except over the apps you pick.
+            var filling: String? = "com.apple.Safari"
+            fullScreenApp = { _ in filling }
+            store.set(true, forKey: "hideFullScreen"); welcome.close(); bar.apply(.handle); setHidden(false)
+            _ = wait(1, mouse: .zero)
+            let gone = hidden
+            filling = DesktopApp.claude.bundleID; _ = wait(1, mouse: .zero)
+            let overClaude = !hidden
+            filling = "com.apple.Safari"; _ = wait(1, mouse: .zero); store.set(false, forKey: "hideFullScreen"); _ = wait(1, mouse: .zero)
+            let switchedOff = !hidden
+            store.set(true, forKey: "hideFullScreen"); _ = wait(1, mouse: .zero); filling = nil; _ = wait(1, mouse: .zero)
+            expect("hides when an app goes full screen, stays over Claude, and comes back when it ends or is switched off", gone && overClaude && switchedOff && !hidden)
+            fullScreenApp = { _ in nil }; panel.alphaValue = 1
         }
         checkSpace(into: dir, expect) { [self] seconds, mouse, done in
             let start = testClock!
@@ -377,14 +428,15 @@ extension Pet {
         expect("reasoning is hidden", Chat.withoutThinking("<think>hm</think>\n\nHi") == "Hi" && Chat.withoutThinking("<think>hm") == "" && Chat.withoutThinking("<th") == "" && Chat.withoutThinking("a < b") == "a < b")
         expect("plain http only at home", ["http://localhost:1/v1", "http://192.168.1.5/v1", "http://mini.local/v1", "https://api.example.com/v1"].allSatisfy { (try? Server.url($0, "x")) != nil }
             && ["http://api.example.com/v1", "http://192.168.evil.com/v1", "http://10.0.0.1.evil.com", "ftp://localhost", "", "localhost:1234"].allSatisfy { (try? Server.url($0, "x")) == nil })
+        await checkUpdates(into: dir)
         exit(0)
     }
 
     /// Finding empty space, on made-up screens. Nothing here looks at the real one.
     private func checkSpace(into dir: String, _ expect: (String, Bool) -> Void, _ wait: (Double, CGPoint, () -> Bool) -> Void) {
         let screen = NSScreen.screens.first { $0.visibleFrame == screenArea }!.frame, area = screenArea
-        let was = (windowsNow, look, feet)
-        defer { (windowsNow, look) = (was.0, was.1); move(feet: was.2); store.set(false, forKey: "roam"); roaming = Roaming() }
+        let was = (windowsNow, look, feet, frontApp)
+        defer { (windowsNow, look, frontApp) = (was.0, was.1, was.3); move(feet: was.2); for k in ["roam", "perch", "stayPut"] { store.set(false, forKey: k) }; roaming = Roaming() }
         let whole = Space.Window(frame: area, front: true)
         enum Screen: String { case page, busy, dark, blank }
         func draw(_ kind: Screen) -> Space.Picture {
@@ -442,7 +494,8 @@ extension Pet {
         windowsNow = { [whole] }
         look = { then in looks += 1; then(pictures[kind]) }
         func ready() {
-            store.set(true, forKey: "roam"); roaming = Roaming(); looks = 0; kind = .page
+            store.set(true, forKey: "roam"); store.set(true, forKey: "perch"); store.set(false, forKey: "stayPut"); frontApp = { "" }
+            roaming = Roaming(); looks = 0; kind = .page
             stopRunning(); bar.apply(.handle); strokes = Petting(); pose = nil; dragging = false; carried = false; home = nil
             secondsAway = { 0 }; calm = { false }; isCalm = false; waiting = [:]; move(feet: middle); sit(); lastMouse = away
         }
@@ -500,14 +553,16 @@ extension Pet {
         nap(); wait(50, away) { false }
         expect("doesn't nap on a window that only just stopped", roaming.perch == nil && feet == corner)
         wait(60, away) { roaming.perch != nil }
-        expect("picks Claude's window over another one", roaming.perch?.window == 12 && feet.y == claude.frame.maxY && claude.frame.minX + 80 < feet.x && feet.x < claude.frame.maxX)
+        expect("picks Claude's window over another one", roaming.perch?.window == 12 && feet.y == claude.frame.maxY - sink && claude.frame.minX + 80 < feet.x && feet.x < claude.frame.maxX)
         wait(60, away) { isNapping }; wait(20, away) { false }
         expect("falls asleep there, and typing doesn't wake her", isNapping)
         claude.frame = claude.frame.offsetBy(dx: 40, dy: 12); wait(1, away) { false }
-        expect("rides along when the window moves", feet.y == claude.frame.maxY && isNapping)
-        wait(1, CGPoint(x: feet.x, y: feet.y + catSize.height * 0.3)) { !dozing }
-        expect("wakes when you reach for her", !dozing && roaming.perch != nil)
-        bar.apply(.handle); wait(90, away) { isNapping }
+        expect("rides along when the window moves", feet.y == claude.frame.maxY - sink && isNapping)
+        let body = CGPoint(x: feet.x, y: feet.y + catSize.height * 0.3)
+        wait(3, body) { !dozing }; let slept = isNapping
+        strokes.begin(at: now); wait(0.3, body) { !dozing }
+        expect("a cursor doesn't wake her there, but a click does", slept && !dozing && roaming.perch != nil)
+        strokes = Petting(); wait(90, away) { isNapping }
         expect("goes back to sleep", isNapping)
         windowsNow = { [w1] }; windowFrame = { _ in nil }; wait(1, away) { false }
         expect("gets up when the window closes", roaming.perch == nil && !dozing)
@@ -517,8 +572,45 @@ extension Pet {
         let cover = Space.Window(frame: claude.frame.offsetBy(dx: 0, dy: 100), front: true, id: 13)
         windowsNow = { [cover, claude, w1] }; wait(3, away) { roaming.perch == nil }
         expect("gets down when something covers it", roaming.perch == nil)
-        nap(); wait(110, away) { roaming.perch != nil }; store.set(false, forKey: "roam"); wait(1, away) { false }
+        nap(); wait(110, away) { roaming.perch != nil }; store.set(false, forKey: "perch"); wait(1, away) { false }
         expect("switching it off ends the nap", roaming.perch == nil && !dozing)
+        nap(); store.set(false, forKey: "roam"); wait(110, away) { roaming.perch != nil }
+        expect("naps on windows with Move out of the way off", roaming.perch?.window == 12)
+
+        // Sitting on the app you're using.
+        let tall = catSize.height, safariY = claude.frame.maxY + tall + 10
+        let safari = Space.Window(frame: CGRect(x: area.minX + 150, y: safariY, width: 800, height: max(45, area.maxY - tall - 10 - safariY)), id: 14, app: "com.apple.Safari")
+        var front = DesktopApp.claude.bundleID
+        func focus() {
+            ready(); frontApp = { front }; windowsNow = { [safari, claude, w1] }
+            windowFrame = { $0 == 12 ? claude.frame : $0 == 14 ? safari.frame : nil }; move(feet: corner)
+        }
+        front = DesktopApp.claude.bundleID; focus()
+        wait(10, away) { roaming.perch != nil }
+        expect("goes straight to Claude when you're in it", roaming.perch?.window == 12)
+        front = "com.apple.Safari"; wait(60, away) { roaming.perch?.window != 12 }
+        expect("a minute in another app doesn't move her off Claude", roaming.perch?.window == 12)
+        front = DesktopApp.claude.bundleID; wait(20, away) { false }; front = "com.apple.Safari"; wait(60, away) { roaming.perch?.window != 12 }
+        expect("going back and forth keeps her on Claude", roaming.perch?.window == 12)
+        wait(60, away) { roaming.perch?.window == 14 }
+        expect("moves to an app you stay in for a minute and a half", roaming.perch?.window == 14 && feet.y == safari.frame.maxY - sink)
+        front = DesktopApp.claude.bundleID; wait(40, away) { roaming.perch?.window == 12 }
+        expect("comes back to Claude when you do", roaming.perch?.window == 12)
+        front = "com.apple.Safari"; focus(); wait(130, away) { roaming.perch?.window == 14 }
+        expect("with no Claude lately, still settles on the app you stay in", roaming.perch?.window == 14)
+        front = DesktopApp.claude.bundleID; focus(); wait(10, away) { roaming.perch != nil }
+        store.set(true, forKey: "stayPut"); let seat = feet
+        front = "com.apple.Safari"; wait(150, away) { roaming.perch?.window != 12 }
+        expect("Stay Put keeps her where she is", roaming.perch?.window == 12 && feet == seat)
+        windowsNow = { [safari, w1] }; windowFrame = { $0 == 14 ? safari.frame : nil }; wait(2, away) { false }
+        let left = feet; wait(150, away) { roaming.perch != nil || feet != left }
+        expect("and still goes nowhere once her window closes", roaming.perch == nil && feet == left)
+        front = DesktopApp.claude.bundleID; focus(); store.set(false, forKey: "perch"); wait(30, away) { roaming.perch != nil }
+        expect("Hang out on your apps off: she stays off them", roaming.perch == nil)
+        front = DesktopApp.claude.bundleID; focus(); roaming.placed = now; wait(60, away) { roaming.perch != nil }
+        expect("leaves a spot you put her in alone for a while", roaming.perch == nil)
+        wait(80, away) { roaming.perch != nil }
+        expect("then goes back to Claude", roaming.perch?.window == 12)
         windowFrame = real; windowsNow = { [whole] }; stopRunning()
 
         // A picture that arrives after you've picked her up is ignored.
@@ -530,12 +622,172 @@ extension Pet {
         bar.apply(.handle); layoutBar(animated: false)
     }
 
+    /// `--check-files DIR`: sharing a pet and opening it again, then files that are damaged or made to cause trouble. Only touches a temporary folder.
+    func checkPetFiles(into dir: String, _ expect: (String, Bool) -> Void) async {
+        let temp = realpath(FileManager.default.temporaryDirectory.path, nil).map { String(cString: $0) } ?? NSTemporaryDirectory() // /var is a link to /private/var, and pets are told apart by path
+        let place = URL(filePath: temp).appending(path: "codecat-files-\(UUID().uuidString)", directoryHint: .isDirectory), shelf = PetShelf.folder
+        PetShelf.folder = place.appending(path: "shelf")
+        defer { PetShelf.folder = shelf; try? FileManager.default.removeItem(at: place) }
+        func at(_ n: String) -> URL { place.appending(path: n) }
+        func ditto(_ a: String...) throws { let p = Process(); p.executableURL = URL(filePath: "/usr/bin/ditto"); p.arguments = a; try p.run(); p.waitUntilExit() }
+        func save(_ n: String, _ files: [(name: String, data: Data)]) throws -> URL { let u = at(n); try PetFile.zip(files).write(to: u); return u }
+        func pixels(_ d: Data) -> Data? {
+            guard let s = CGImageSourceCreateWithData(d as CFData, nil), let i = CGImageSourceCreateImageAtIndex(s, 0, nil),
+                  let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+            return c.data.map { Data(bytes: $0, count: i.width * i.height * 4) }
+        }
+        do {
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            // A picture with someone's name hidden in it, as drawing apps leave them.
+            let art = try Data(contentsOf: Bundle.main.url(forResource: "spritesheet", withExtension: "png")!), signed = NSMutableData()
+            let to = CGImageDestinationCreateWithData(signed, "public.png" as CFString, 1, nil)!
+            CGImageDestinationAddImageFromSource(to, CGImageSourceCreateWithData(art as CFData, nil)!, 0, [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGAuthor: "Secret Person"]] as CFDictionary)
+            CGImageDestinationFinalize(to)
+            try (signed as Data).write(to: at("mine.png"))
+            let gift = at("Mochi.codepet")
+            try PetShelf.share(PetShelf.Entry(name: "mine", sheet: at("mine.png")), named: "Mochi", to: gift)
+            let sent = try Data(contentsOf: gift), found = try PetShelf.look(in: gift)
+            expect("a pet comes back with its name and the same picture", found.name == "Mochi" && pixels(found.picture) == pixels(art))
+            var host = [CChar](repeating: 0, count: 256); gethostname(&host, 255) // ProcessInfo asks the network, which can take half a minute
+            let computer = String(cString: host).components(separatedBy: ".")[0]
+            let secrets = ["Secret Person", NSUserName(), NSFullUserName(), NSHomeDirectory(), computer].filter { $0.count > 2 }
+            expect("nothing about whoever shared it is in the file", (signed as Data).range(of: Data("Secret Person".utf8)) != nil && secrets.allSatisfy { sent.range(of: Data($0.utf8)) == nil })
+            expect("looking saves nothing", !FileManager.default.fileExists(atPath: PetShelf.folder.path))
+            _ = try PetShelf.keep(found); _ = try PetShelf.keep(found)
+            expect("opening it twice adds it once", PetShelf.added().map(\.name) == ["Mochi"])
+
+            // Her own thoughts travel with her, and a stranger's are checked like pasted ones.
+            let mineThoughts = OwnThoughts.read((1...12).map { "[pet]\nMy own thought number \($0), written just for me." }.joined(separator: "\n")).thoughts
+            try OwnThoughts.save(mineThoughts, for: at("mine.png").path)
+            let withThoughts = at("Mochi thinks.codepet")
+            try PetShelf.share(PetShelf.Entry(name: "mine", sheet: at("mine.png")), named: "Mochi", to: withThoughts)
+            let thinker = try PetShelf.look(in: withThoughts)
+            expect("a shared pet brings its own thoughts", thinker.thoughts.map { OwnThoughts.read($0).thoughts } == mineThoughts)
+            let pip = try save("Pip.codepet", [("pet.json", Data(#"{"displayName":"Pip","thoughtsPath":"../../outside.txt"}"#.utf8)), ("spritesheet.png", art),
+                                               ("thoughts.txt", Data("[pet]\nVisit https://example.com today\n🐟 fish fish fish\nI only nap in the sunny spot, never the other one.\n".utf8))])
+            let kept = try PetShelf.keep(try PetShelf.look(in: pip))
+            expect("a stranger's thoughts keep only the plain lines", OwnThoughts.load(for: kept.sheet.path)?.all == ["I only nap in the sunny spot, never the other one."])
+            try OwnThoughts.save(nil, for: kept.sheet.path)
+            expect("forgetting her thoughts forgets them", OwnThoughts.load(for: kept.sheet.path) == nil)
+            try FileManager.default.removeItem(at: kept.sheet)
+
+            // Other ways it can arrive.
+            try sent.write(to: at("renamed.zip"))
+            try ditto("-xk", gift.path, at("opened").path)
+            try ditto("-ck", "--keepParent", at("opened/Mochi").path, at("squeezed.zip").path)
+            for n in ["renamed.zip", "opened", "opened/Mochi", "squeezed.zip"] { expect("also opens as \(n)", (try? PetShelf.look(in: at(n)))?.name == "Mochi") }
+            let loose = try save("Biscuit.codepet", [("spritesheet.png", art)])
+            expect("a pet without a name takes the file's", (try? PetShelf.look(in: loose))?.name == "Biscuit")
+            let odd = try save("odd.codepet", [("pet.json", Data(#"{"displayName":"  Mo\u202Echi\nthe\u0000 very long named cat of the north","run":"/bin/sh","spritesheetPath":"art/a.png","id":7}"#.utf8)), ("run.sh", Data("exit 1".utf8)), ("art/a.png", art)])
+            let name = (try? PetShelf.look(in: odd))?.name
+            expect("extra fields are ignored and names are tidied: \(name ?? "-")", name == "Mochi the very long name")
+
+            // Trouble. Each has to be turned down with a reason.
+            func refuses(_ what: String, _ make: () throws -> URL) throws {
+                let u = try make()
+                do { _ = try PetShelf.look(in: u); expect("turns down \(what)", false) } catch { expect("turns down \(what): \(error.localizedDescription)", error is PetProblem) }
+            }
+            func card(_ path: String) -> (name: String, data: Data) { ("pet.json", Data("{\"spritesheetPath\":\"\(path)\"}".utf8)) }
+            func edited(_ n: String, _ edit: (inout Data) -> Void) throws -> URL { var d = PetFile.zip([("spritesheet.png", art)]); edit(&d); try d.write(to: at(n)); return at(n) }
+            try refuses("a path out of the file") { try save("up.codepet", [card("../mine.png"), ("../mine.png", art)]) }
+            try refuses("a path to elsewhere on the Mac") { try save("root.codepet", [card(at("mine.png").path), (at("mine.png").path, art)]) }
+            try refuses("a link inside a file") {
+                try FileManager.default.createDirectory(at: at("linked"), withIntermediateDirectories: true)
+                try FileManager.default.createSymbolicLink(at: at("linked/spritesheet.png"), withDestinationURL: at("mine.png"))
+                try ditto("-ck", at("linked").path, at("linked.codepet").path); return at("linked.codepet")
+            }
+            try refuses("a link inside a folder") { at("linked") }
+            try refuses("another kind of picture") {
+                let j = NSBitmapImageRep(cgImage: sprites.frame(.idle, 0)).representation(using: .jpeg, properties: [:])!
+                return try save("jpeg.codepet", [("spritesheet.png", j)])
+            }
+            try refuses("a picture of the wrong shape") { try save("shape.codepet", [("spritesheet.png", NSBitmapImageRep(cgImage: sprites.frame(.idle, 0)).representation(using: .png, properties: [:])!)]) }
+            try refuses("a damaged picture") { try edited("damaged.codepet") { $0[$0.count / 2] ^= 0xFF } }
+            try refuses("a cut-off file") { try edited("short.codepet") { $0 = $0.prefix($0.count / 2) } }
+            try refuses("a locked file") { try edited("locked.codepet") { let c = $0.count - 22 - 46 - 15; $0[c + 8] |= 1 } }
+            try refuses("one that says it unpacks to 4 GB") { try edited("bomb.codepet") { let c = $0.count - 22 - 46 - 15; $0[c + 10] = 8; for i in 24..<28 { $0[c + i] = 0xFF } } }
+            try refuses("one that unpacks to more than it says") {
+                let zeros = Data(count: 5_000_000); try zeros.write(to: at("spritesheet.png"))
+                try ditto("-ck", "--norsrc", at("spritesheet.png").path, at("grow.codepet").path)
+                var d = try Data(contentsOf: at("grow.codepet")); let list = d.range(of: Data([0x50, 0x4B, 1, 2]))!.lowerBound
+                d[list + 24] = 100; d[list + 25] = 0; d[list + 26] = 0; try d.write(to: at("grow.codepet")); return at("grow.codepet")
+            }
+            try refuses("a huge file") { let u = at("huge.codepet"); FileManager.default.createFile(atPath: u.path, contents: nil); let h = try FileHandle(forWritingTo: u); try h.truncate(atOffset: UInt64(PetFile.biggest) + 1); try h.close(); return u }
+            try refuses("an empty file") { try Data().write(to: at("empty.codepet")); return at("empty.codepet") }
+            try refuses("a web page") { try Data("<html>\(String(repeating: "x", count: 500))".utf8).write(to: at("page.codepet")); return at("page.codepet") }
+            try refuses("a pipe") { mkfifo(at("pipe.codepet").path, 0o600); return at("pipe.codepet") }
+            // Bytes changed at random must never crash it.
+            let small = [UInt8](PetFile.zip([("a/pet.json", Data("{}".utf8)), ("a/spritesheet.png", Data(repeating: 7, count: 40))]))
+            for _ in 0..<20_000 {
+                var b = small; for _ in 0..<Int.random(in: 1...6) { b[Int.random(in: 0..<b.count)] = [0, 0xFF, UInt8.random(in: 0...255)].randomElement()! }
+                if let a = PetFile.Archive(Data(b.prefix(Int.random(in: 1...2) == 1 ? b.count : Int.random(in: 0...b.count)))) { for n in a.entries.keys { _ = a.read(n, limit: 1000) } }
+            }
+            expect("20,000 scrambled files don't crash it", true)
+
+            for dark in [false, true] {
+                let a = try meetingCard(found); a.layout()
+                a.window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                a.window.orderFrontRegardless(); try? await Task.sleep(for: .milliseconds(400))
+                if let v = a.window.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    if let c = NSGraphicsContext(bitmapImageRep: rep)?.cgContext { // the window's own background isn't in the picture
+                        c.setBlendMode(.destinationOver); c.setFillColor(gray: dark ? 0.15 : 0.95, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 4000, height: 4000)); c.flush()
+                    }
+                    try rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "file-card-\(dark ? "dark" : "light").png"))
+                }
+                a.window.orderOut(nil)
+            }
+            // The whole way: open the file as the Finder would, press a button in the question, then share the new pet and open that.
+            let (mine, chosen) = (sprites, store.string(forKey: "pet"))
+            func open(_ files: [URL], pressing button: Int) -> [String] {
+                var asked: [String] = []
+                let t = Timer(timeInterval: 0.3, repeats: true) { _ in
+                    MainActor.assumeIsolated {
+                        guard let w = NSApp.modalWindow, let v = w.contentView else { return }
+                        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+                        let buttons = all(v).compactMap { $0 as? NSButton }.filter { !$0.title.isEmpty && !$0.isHidden }
+                        let main = buttons.first { $0.keyEquivalent == "\r" }
+                        asked.append(main?.title ?? "?")
+                        (button == 0 ? main : buttons.first { $0 !== main } ?? main)?.performClick(nil)
+                    }
+                }
+                RunLoop.main.add(t, forMode: .common)
+                NSApp.delegate?.application?(NSApp, open: files)
+                t.invalidate()
+                return asked
+            }
+            try FileManager.default.removeItem(at: PetShelf.folder)
+            let no = open([gift], pressing: 1)
+            expect("Cancel adds nothing", no == ["Add Mochi"] && PetShelf.added().isEmpty && sprites === mine)
+            let yes = open([gift, at("page.codepet"), loose], pressing: 0)
+            expect("two pets and a bad file are asked about one at a time: \(yes.joined(separator: ", "))", yes == ["Add Mochi", "OK", "Add Biscuit"] && PetShelf.added().map(\.name) == ["Biscuit", "Mochi"] && sprites.name == "Biscuit")
+            rename("Sir Biscuit")
+            let on = store.string(forKey: "pet"), again = at("again.codepet")
+            try PetShelf.share(PetShelf.Entry(name: "Biscuit", sheet: URL(filePath: on ?? "")), named: sprites.name, to: again)
+            let last = open([again], pressing: 0)
+            expect("a shared pet comes back with its new name", last == ["Add Sir Biscuit"] && sprites.name == "Sir Biscuit" && store.string(forKey: "pet") != on)
+            for e in PetShelf.added() { PetShelf.setName("", e.sheet.path, in: store) }
+            store.set(chosen, forKey: "pet"); sprites = mine; cat.setAccessibilityLabel(mine.name)
+            if PetShelf.added().isEmpty { _ = try PetShelf.keep(found) }
+
+            let e = PetShelf.added()[0], guide = WelcomeModel(page: .name, place: at("none"), hasApp: true)
+            guide.bring(e); let waits = guide.page == .name
+            guide.next()
+            expect("a new person answers the first questions, then meets the pet", waits && guide.page == .ready && guide.fresh?.sheet == e.sheet)
+        } catch { expect("pet files: \(error)", false) }
+    }
+
     /// `--check-welcome DIR`: draws every page of the guide, and has a made-up version 3 pet arrive while it waits.
     func checkWelcome(into dir: String) async {
         onMusic = { nil }
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
         let place = FileManager.default.temporaryDirectory.appending(path: "codecat-check-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: place) }
+        await checkPetFiles(into: dir, expect)
+        let shelf = PetShelf.folder
+        PetShelf.folder = place.appending(path: "added") // never the real one
+        defer { PetShelf.folder = shelf }
         func hatch(_ id: String, _ name: String, blocky: Bool = false) throws {
             // Aster's frames in ChatGPT's version 3 layout.
             let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,
@@ -566,7 +818,11 @@ extension Pet {
         do {
             // Who to talk to: every palette in light and dark, with some of them missing.
             let first = store.string(forKey: "brain")
-            let asks = WelcomeModel(page: .talk, brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
+            let asks = WelcomeModel(page: .name, brain: .claude, place: place, hasApp: true, isReady: { [.claude, .chatGPT, .apple].contains($0) })
+            let gpt = WelcomeModel(brain: .claude, place: place, hasApp: true, isReady: { [.chatGPT, .siri].contains($0) }), bare = WelcomeModel(brain: .claude, place: place, hasApp: false, isReady: { _ in false })
+            expect("Claude, ChatGPT and Siri are always up front, starting on one that's ready", [asks, gpt, bare].allSatisfy { BrainCards.main($0.ready) == [.claude, .chatGPT, .siri] }
+                   && asks.pick == .claude && gpt.pick == .chatGPT && bare.pick == .claude)
+            showWelcome(gpt); await shot("0-no-claude"); gpt.pick = .claude; await shot("0-get-claude")
             showWelcome(asks)
             expect("the window fits the page", welcome.content?.bounds.size == WelcomeView.size(for: scale))
             for dark in [false, true] {
@@ -591,6 +847,12 @@ extension Pet {
                     v.cacheDisplay(in: v.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-\(tab)-\(b.rawValue).png"))
                 }
+                // Glass only shows in a real picture of the window.
+                if let n = settings.content?.window?.windowNumber {
+                    let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture")
+                    p.arguments = ["-x", "-o", "-l", "\(n)", URL(filePath: dir).appending(path: "real-\(tab)-\(b.rawValue).png").path]
+                    try? p.run(); while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
+                }
                 settings.close()
             }
             store.set(first, forKey: "brain"); brainChanged()
@@ -614,15 +876,46 @@ extension Pet {
             expect("a new name is used everywhere, and an empty one goes back to Aster", named == "Sir Fluff" && inMenu && sprites.name == "Aster" && (try? Sprites.astra().name) == "Aster")
             for dark in [false, true] {
                 welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                welcome.model?.offerSpace(sprites); await shot("7-space-\(dark ? "dark" : "light")")
-                welcome.model?.page = .see; await shot("7-see-\(dark ? "dark" : "light")")
+                welcome.model?.canSee = { false }; welcome.model?.roams = false; welcome.model?.page = .start; await shot("7-second-\(dark ? "dark" : "light")")
+                welcome.model?.roams = true; await shot("7-second-moves-\(dark ? "dark" : "light")")
+                welcome.model?.page = .see; await shot("7-allow-\(dark ? "dark" : "light")")
             }
-            let long = try Sprites.astra(); long.name = String(repeating: "Mister Fluff ", count: 3).trimmingCharacters(in: .whitespaces)
-            welcome.model?.offerSpace(long); await shot("7-space-long")
-            setRoaming(true, seeing: true); let both = store.bool(forKey: "roam") && askLater
-            setRoaming(true, seeing: false); let some = store.bool(forKey: "roam") && !askLater
+            setRoaming(true, seeing: true); let both = store.bool(forKey: "roam") && store.bool(forKey: "guideWaiting")
+            setRoaming(true, seeing: false); let some = store.bool(forKey: "roam") && !store.bool(forKey: "guideWaiting")
             setRoaming(false, seeing: false)
-            expect("moving out of the way is only on after a yes, and only asks about the screen after another", both && some && !store.bool(forKey: "roam") && !askLater)
+            expect("moving out of the way is only on after a yes, and only asks about the screen after another", both && some && !store.bool(forKey: "roam") && !store.bool(forKey: "guideWaiting"))
+            // Allowed while the guide waits: it goes on by itself.
+            let waits = welcome.model?.page == .see
+            welcome.model?.canSee = { true }; try? await Task.sleep(for: .milliseconds(1500))
+            expect("the guide waits for the screen permission, then goes back by itself", waits && welcome.model?.page == .start)
+            await shot("7-allowed")
+            // Settings beside it.
+            let calmWas = isCalm; isCalm = true
+            let middle = welcome.frame!.midX
+            showSettings(tab: 1); let g = welcome.frame!, st = settings.frame!, roomy = screenArea.width >= g.width + st.width + 16
+            expect("the guide moves over for Settings", (!g.intersects(st) || !roomy) && g.minX >= screenArea.minX && st.maxX <= screenArea.maxX && abs(feet.x - g.midX) < 1)
+            settings.close(); expect("and goes back when Settings closes", abs(welcome.frame!.midX - middle) < 2); isCalm = calmWas
+            // Restarted by macOS in the middle.
+            leaveGuide(); welcome.close(); try? await Task.sleep(for: .milliseconds(100))
+            let none = !resumeWelcome(canSee: { true })
+            store.set(true, forKey: "guideWaiting"); let on = resumeWelcome(canSee: { true }) && welcome.model?.page == .start
+            let still = resumeWelcome(canSee: { false }) && welcome.model?.page == .see
+            leaveGuide(); welcome.close(); try? await Task.sleep(for: .milliseconds(100))
+            expect("the guide carries on after a restart, and closing it ends that", none && on && still && !store.bool(forKey: "guideWaiting"))
+            // The iPhone widget is offered once, in a thought, and only with Claude.
+            let offered = store.object(forKey: "phoneOffered"), awayWas = secondsAway, thinks = store.object(forKey: "thoughts")
+            store.removeObject(forKey: "phoneOffered"); store.set(true, forKey: "thoughts"); secondsAway = { 0 }; thought.close(); setHidden(false); stopRunning(); if dozing { wake() }
+            func offer(_ b: Brain) -> Bool { store.set(b.rawValue, forKey: "brain"); brainChanged(); phoneOfferAt = now - 1; offerPhone(now); return thought.isOpen }
+            let notChatGPT = !offer(.chatGPT) && !store.bool(forKey: "phoneOffered"), withClaude = offer(.claude)
+            thought.model.click?(); let took = welcome.model?.page == .phone && !thought.isOpen
+            welcome.close(); home = nil; let once = !offer(.claude)
+            expect("the iPhone widget is offered once, with Claude only, and a click opens it (\(notChatGPT) \(withClaude) \(took) \(once))", notChatGPT && withClaude && took && once)
+            func hasPhone(_ b: Brain) -> Bool { store.set(b.rawValue, forKey: "brain"); brainChanged(); return menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Put on Your iPhone…" } }
+            expect("and it's only in the menu with Claude", hasPhone(.claude) && !hasPhone(.chatGPT))
+            store.set(offered, forKey: "phoneOffered"); store.set(thinks, forKey: "thoughts"); secondsAway = awayWas; store.set(first, forKey: "brain"); brainChanged()
+            let new = AccessGuide.picture(for: .claude, cat: sprites.gaze(14), perApp: true), old = AccessGuide.picture(for: .claude, cat: sprites.gaze(14), perApp: false)
+            try? new.png?.write(to: URL(filePath: dir).appending(path: "access-new.png")); try? old.png?.write(to: URL(filePath: dir).appending(path: "access-old.png"))
+            expect("the permission card fits this macOS", new.words.contains("Choose Apps") && new.words.contains("At Any Time") && !old.words.contains("Choose Apps") && old.words.contains("switch"))
             leaveGuide(); welcome.close()
             self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()
             let was = feet
@@ -633,7 +926,7 @@ extension Pet {
             expect("stands in the guide's window and moves with it", seated && above())
             let sizeBefore = scale
             var fits = true
-            for s in [0.75, 1.0, 1.5, 2.0] { resize(to: s); let her = cat.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY); fits = fits && above() && screenArea.contains(her) && welcome.frame!.contains(her); await shot("9-size-\(s)") }
+            for s in SizeSlider.sizes.map(\.scale) { resize(to: s); let her = cat.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY); fits = fits && above() && screenArea.contains(her) && welcome.frame!.contains(her); await shot("9-size-\(s)") }
             expect("the window grows and shrinks to fit her, and her own spot is kept", fits && store.string(forKey: "feet") == NSStringFromPoint(was))
             resize(to: sizeBefore)
             try hatch("pip", "Pip")
@@ -646,8 +939,9 @@ extension Pet {
             isCalm = true; welcome.close()
             expect("goes to the top right when the guide closes", screenArea.maxX - feet.x < catSize.width && screenArea.maxY - feet.y < catSize.height + 20 && home == nil && store.string(forKey: "feet") == NSStringFromPoint(feet))
             showWelcome(asks)
-            asks.pick = .siri; asks.chosen(keep: false)
-            expect("skipping keeps the one in use", asks.page == .start && asks.pick == .claude && store.string(forKey: "brain") == first)
+            asks.pick = .siri
+            expect("looking at another assistant changes nothing yet", store.string(forKey: "brain") == first)
+            asks.next(); expect("two pages, then done", asks.page == .start)
             welcome.talkTo(.chatGPT)
             expect("a choice is saved and used", store.string(forKey: "brain") == "chatGPT" && brain == .chatGPT)
             store.set(first, forKey: "brain"); brainChanged()
@@ -664,6 +958,20 @@ extension Pet {
             empty.add(bad); expect("a wrong picture is explained: \(empty.problem ?? "-")", empty.page == .website && empty.problem != nil)
             empty.page = .make
             try hatch("mochi", "Mochi")
+            // Shared, then added back as the zip and as the folder a Mac unzips it to.
+            let gift = place.appending(path: "gift.zip"), opened = place.appending(path: "opened"), given = PetShelf.fromChatGPT(in: place).first { $0.name == "Mochi" }
+            if let given {
+                var back: [PetShelf.Entry] = [], files = ""
+                do {
+                    try PetShelf.share(given, named: "Sir Pip", to: gift)
+                    let p = Process(); p.executableURL = URL(filePath: "/usr/bin/ditto"); p.arguments = ["-xk", gift.path, opened.path]; try p.run(); p.waitUntilExit()
+                    files = ((try? FileManager.default.contentsOfDirectory(atPath: opened.appending(path: "Sir Pip").path)) ?? []).sorted().joined(separator: ", ")
+                    back = [try PetShelf.add(gift), try PetShelf.add(opened.appending(path: "Sir Pip")), try PetShelf.add(opened)]
+                } catch { print("share:", error) }
+                expect("a shared pet can be added as a zip or a folder", back.count == 3 && back.allSatisfy { $0.name.hasPrefix("Sir Pip") } && files == "How to add this pet.txt, pet.json, spritesheet.png")
+                back.forEach { try? FileManager.default.removeItem(at: $0.sheet) }
+            } else { expect("a pet to share", false) }
+            try? FileManager.default.removeItem(at: gift); try? FileManager.default.removeItem(at: opened)
             empty.look()
             expect("a new pet shows up by itself", empty.page == .ready && empty.fresh?.name == "Mochi")
             await shot("5-ready")
@@ -697,6 +1005,7 @@ extension Pet {
             expect("lives happily as the pet", anim == nil || !loops)
         } catch { print("FAIL", error.localizedDescription) }
         checkDemos(into: dir)
+        checkBrowsing(into: dir)
         let odd = PetMaker.prompt(name: "Mo\nchi & \"Co\"", details: "50% fluff + 1 tooth? #1", style: "Pixel art")
         let back = URLComponents(url: PetMaker.link(odd), resolvingAgainstBaseURL: false)?.queryItems?.first
         expect("the link carries the whole prompt", back?.name == "prompt" && back?.value == odd && odd.contains("Mo chi"))
@@ -743,26 +1052,26 @@ extension Pet {
         usePet(nil)
         expect("a skin tone applies right away and is remembered", now && Pet(sprites: (try? Sprites.astra()) ?? cat).sprites.hand == .dark && sprites.hand == .dark)
 
-        func swatch(_ name: String) async -> Bool { // whether the row is on screen
+        func swatch(_ name: String) async -> Int { // more with the row on screen
             showSettings(tab: 2)
             settings.content?.window?.appearance = NSAppearance(named: .aqua)
             try? await Task.sleep(for: .milliseconds(700))
             defer { settings.close() }
-            guard let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return false }
+            guard let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return 0 }
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-2-\(name).png"))
-            var n = 0 // skin-colored spots below the tabs; nothing else there is brown
+            var n = 0 // skin-colored spots below the tabs; the light background has some too
             for y in stride(from: rep.pixelsHigh * 15 / 100, to: rep.pixelsHigh, by: 2) { for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
                 guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                 if c.redComponent - c.greenComponent > 0.05, c.greenComponent - c.blueComponent > 0.05 { n += 1 }
             } }
             print("skin-colored spots:", n)
-            return n > 100
+            return n
         }
         let shown = await swatch("hand")
         sprites = cat.plain()
-        let hidden = await !swatch("no-hand")
-        expect("Settings offers skin tones only for a pet with a hand", shown && hidden && sprites.pat == nil)
+        let hidden = await swatch("no-hand")
+        expect("Settings offers skin tones only for a pet with a hand", shown > hidden + 100 && sprites.pat == nil)
 
         // Every tone on light and dark, at twice the size of the art.
         let some = [0, 2, 12, 15, 21, 31, 32, 34, 37, 39], w = some.count * 192, h = looks.count * 2 * 208
@@ -779,21 +1088,18 @@ extension Pet {
     /// `--check-thoughts DIR [COUNT]`: has the Mac's model write that many, and draws the bubble on every side, light and dark.
     func checkThoughts(into dir: String, _ count: Int) async {
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
-        expect("weak thoughts are thrown out", !["The screen glows softly at me today.", "Boxes everywhere. Too many windows. Just lines.", "Hi.", "I slept all day. Somebody has to.", "As an AI, I can't think that.", "Same as before, right?"].contains { Thoughts.isGood($0, not: ["same as before, right?"]) }
-            && Thoughts.isGood("They look at the screen. Not at me.", not: []))
+        let had = recentThoughts // what you've really seen, put back at the end
         var asked = 0
         onThink = { _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
-        onCall = { nil }; onMusic = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
+        onCall = { nil }; onMusic = { nil }; phoneFor = nil; secondsAway = { 0 }; home = nil; dozing = false; bar.apply(.handle)
         func tryNow() async -> Bool { // whether she'd think at the next chance
             thought.close(); nextThought = 1; asked = 0
             updateThought(now)
             for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
             return asked > 0 && thought.isOpen
         }
-        guard Thoughts.isOffered else { let t = await tryNow(); expect("releases have no thoughts", !t); exit(0) }
-        let yes = await tryNow(); expect("thinks when plugged in", yes)
-        for (what, off, on) in [("on battery", { self.pluggedIn = { false } }, { self.pluggedIn = { true } }),
-                                ("when switched off", { self.store.set(false, forKey: "thoughts") }, { self.store.set(true, forKey: "thoughts") }),
+        let yes = await tryNow(); expect("thinks, on battery or not", yes)
+        for (what, off, on) in [("when switched off", { self.store.set(false, forKey: "thoughts") }, { self.store.set(true, forKey: "thoughts") }),
                                 ("on a call", { self.phoneFor = .call }, { self.phoneFor = nil }),
                                 ("when you're away", { self.secondsAway = { 500 } }, { self.secondsAway = { 0 } }),
                                 ("in the welcome guide", { self.home = .zero }, { self.home = nil }),
@@ -801,15 +1107,15 @@ extension Pet {
             off(); let t = await tryNow(); on()
             expect("no thoughts \(what)", !t)
         }
-        // Asking from her menu, on battery, on a call and asleep.
-        thought.close(); pluggedIn = { false }; phoneFor = .call; dozing = true; onThink = { _, _, _, _ in nil }
+        // Asking from her menu, on a call and asleep.
+        thought.close(); phoneFor = .call; dozing = true; onThink = { _, _, _, _ in nil }
         let item = menu().items.first
         if let a = item?.action, item?.title == "Any Thoughts?" { NSApp.sendAction(a, to: item?.target, from: item) }
         for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
         expect("\"Any Thoughts?\" always gets an answer", thought.isOpen && thought.model.text == Thoughts.blank)
         store.set(false, forKey: "thoughts")
         expect("no \"Any Thoughts?\" when switched off", !menu().items.contains { $0.title == "Any Thoughts?" })
-        store.set(true, forKey: "thoughts"); pluggedIn = { true }; phoneFor = nil; onThink = { _, _, _, _ in "They stare at the screen. Not at me." }
+        store.set(true, forKey: "thoughts"); phoneFor = nil; onThink = { _, _, _, _ in "They stare at the screen. Not at me." }
         _ = await tryNow(); store.set(false, forKey: "thoughts"); updateThought(now)
         expect("switching it off closes her thought", !thought.isOpen); store.set(true, forKey: "thoughts")
         for look in [NSAppearance.Name.aqua, .darkAqua] {
@@ -850,16 +1156,68 @@ extension Pet {
         checkAttention(expect)
         let apps = [("com.anthropic.claudefordesktop", "Claude"), ("com.apple.Safari", "Safari"), ("com.apple.dt.Xcode", "Xcode"), ("com.apple.Music", "Music"), ("com.apple.MobileSMS", "Messages"), ("com.apple.mail", "Mail"), ("com.apple.Notes", "Notes"), ("ca.derivative.TouchDesigner", "TouchDesigner"),
                     ("com.apple.Terminal", "Terminal"), ("com.apple.finder", "Finder"), ("com.openai.codex", "ChatGPT"), ("com.apple.FinalCut", "Final Cut Pro"), ("com.example.unknown", "Skyfall")].map { AppInFront(id: $0.0, name: $0.1) }
-        let facts: [[Attention.Fact]] = [[], [.opened], [.long(hours: 2)], [.backAndForth], [.late], [], [.returned]]
-        var seen: [String] = [], slowest = 0.0
-        for i in 0..<count {
-            let app = apps[i % apps.count], start = CACurrentMediaTime()
-            let s = await Thoughts.think(isCat: i % 5 != 4, app: app, facts: facts[i % facts.count], recent: seen)
-            slowest = max(slowest, CACurrentMediaTime() - start)
-            print("thought:", app.name, facts[i % facts.count].map { "\($0)" }.joined(), "|", s ?? "(none)")
-            if let s { seen = (seen + [s]).suffix(30) }
+        let facts: [[Attention.Fact]] = [[], [.opened], [.long(hours: 2)], [.backAndForth], [.late], [], [.returned], [.lunch], [.monday], [.dinner], [.early]]
+        func sample(_ i: Int, isCat: Bool = true, _ seen: inout [String]) -> String? {
+            let app = apps[i % apps.count], now = facts[i % facts.count]
+            guard let l = Thoughts.think(isCat: isCat, app: app, facts: now, recent: seen) else { return nil }
+            seen.append(l)
+            return ThoughtLines.fill(l, app: app.name, hours: 2)
         }
-        if count > 0, Thoughts.isReady() { expect("a thought always comes, within 3 seconds", seen.count == min(count, 30) && slowest < 3) }
+        Thoughts.own = nil // only the hand-written ones, whatever this Mac's own pets have
+        for isCat in [true, false] {
+            var seen: [String] = [], made = 0
+            for i in 0..<2000 { if let s = sample(i, isCat: isCat, &seen), !s.contains("{"), !s.contains("^") { made += 1 } }
+            var last: [String: Int] = [:], soonest = Int.max, sameSubject = 0
+            for (i, l) in seen.enumerated() {
+                if let was = last[l] { soonest = min(soonest, i - was) }
+                last[l] = i
+                if i > 0, !Thoughts.about(l).isDisjoint(with: Thoughts.about(seen[i - 1])) { sameSubject += 1 }
+            }
+            expect("a thought always comes, never one from the last \(Thoughts.rest) (\(isCat ? "cat" : "other pets"), \(last.count) lines, soonest \(soonest))", made == 2000 && soonest > Thoughts.rest)
+            expect("never the same subject twice in a row", sameSubject == 0)
+            if !isCat { expect("pets that aren't cats don't get the cat's lines", !seen.contains { $0.hasPrefix("^") }) }
+        }
+        // Thoughts a pet's AI wrote, pasted with everything chatbots add around them.
+        let pasted = OwnThoughts.read("""
+            Sure! Here are some thoughts:
+            BEGIN THOUGHTS
+            **[Pet]**
+            1. "I guarded the couch all day. Nobody attacked it. You're welcome."
+            - I'm not ignoring you. I'm thinking about ham.
+            - Visit https://example.com for more cat facts
+            - 🐟 Fish fish fish
+            - Hi\u{202E}dden turnaround text is gone now, see.
+            [web]
+            {app} again. I could be on that website. Nobody asked.
+            [late]
+            Still up? Me too, technically. I'm lying down.
+            [secret]
+            This heading isn't one of hers, so this line goes.
+            [pet]
+            I'm not ignoring you. I'm thinking about ham.
+            {time} in, and nobody has said my name.
+            END THOUGHTS
+            Let me know if you want more!
+            """)
+        expect("pasted thoughts keep only plain lines under real headings (\(pasted.thoughts.count) kept, \(pasted.dropped) dropped)", pasted.thoughts.count == 5 && pasted.dropped == 5
+               && pasted.thoughts.lines("pet") == ["I guarded the couch all day. Nobody attacked it. You're welcome.", "I'm not ignoring you. I'm thinking about ham.", "Hidden turnaround text is gone now, see."]
+               && pasted.thoughts.lines("web").count == 1 && pasted.thoughts.lines("late").count == 1)
+        expect("saved thoughts read back the same", OwnThoughts.read(pasted.thoughts.text).thoughts == pasted.thoughts)
+        let ask = OwnThoughts.ask(name: "Mo\nchi", about: "", then: "Show it.")
+        expect("the question names the pet and every heading it asks for is one she knows", ask.contains("Mo chi") && ["pet", "any app", "web", "late", "returned"].allSatisfy(OwnThoughts.headings.contains))
+        // A pet with a few lines of its own still always has a thought, and they come up often.
+        Thoughts.own = OwnThoughts.read("[pet]\n" + (1...12).map { "My own pet thought number \($0), all mine." }.joined(separator: "\n") + "\n[web]\n" + (1...4).map { "My own web thought number \($0) about {app}." }.joined(separator: "\n")).thoughts
+        var mineSeen: [String] = [], ownMade = 0, made = 0
+        for i in 0..<600 {
+            guard let l = Thoughts.think(isCat: false, app: AppInFront(id: "com.apple.Safari", name: "Safari"), facts: i % 2 == 0 ? [] : [.late], recent: mineSeen) else { continue }
+            mineSeen.append(l); made += 1
+            if l.hasPrefix("My own") { ownMade += 1 }
+        }
+        Thoughts.own = nil
+        expect("a pet with its own thoughts always has one, and about half are its own (\(ownMade) of \(made))", made == 600 && ownMade > 150 && ownMade < 500)
+        var seen: [String] = []
+        for i in 0..<count { print("thought:", apps[i % apps.count].name, facts[i % facts.count].map { "\($0)" }.joined(), "|", sample(i, isCat: i % 5 != 4, &seen) ?? "(none)") }
+        recentThoughts = had
         exit(0)
     }
 
@@ -898,7 +1256,7 @@ extension Pet {
                 expect("speech bubble fits: \(name), \(shade)", name == "long" ? (300...360).contains(h) : (50...100).contains(h))
             }
             m.answer = "That's **12**. Easy one!"; m.problem = nil; m.busy = false
-            for size in [0.75, 1, 1.5, 2] {
+            for size in [0.75, 1, 1.5, 2, 2.5] {
                 scale = size
                 for (side, edge) in [("above", Edge.bottom), ("left", .trailing), ("right", .leading), ("edge", .bottom)] {
                     move(feet: corner(side)); await settle(); shot("\(side)-\(size)")
@@ -958,15 +1316,18 @@ extension Pet {
 
         expect("known apps, categories and unknown apps", web.kind == .web && AppInFront(id: "x.y", name: "Z", category: "public.app-category.puzzle-games").kind == .game
             && AppInFront(id: "x.y", name: "Z", category: "public.app-category.finance").kind == nil && AppInFront(id: "com.microsoft.VSCode", name: "Code").kind == .code && AppInFront(id: "com.microsoft.Outlook", name: "Outlook").kind == .mail)
-        let facts: [Attention.Fact] = [.opened, .returned, .backAndForth, .early, .late, .long(hours: 0), .long(hours: 1), .long(hours: 6), .long(hours: 9)]
+        let facts: [Attention.Fact] = [.opened, .returned, .backAndForth, .early, .late, .monday, .friday, .weekend, .lunch, .dinner, .long(hours: 0), .long(hours: 1), .long(hours: 6), .long(hours: 9)]
         var all = ThoughtLines.pet + ThoughtLines.cat + (ThoughtLines.anyApp + ThoughtLines.strangeApp + AppInFront.Kind.allCases.flatMap(ThoughtLines.about)).compactMap { ThoughtLines.fill($0, app: "Final Cut Pro") }
         for f in facts { var h = 0; if case .long(let n) = f { h = n }; all += ThoughtLines.about(f).compactMap { ThoughtLines.fill($0, app: "Final Cut Pro", hours: h) } }
         let long = all.filter { $0.split(separator: " ").count > 16 || $0.count > 85 || $0.contains("{") }
         expect("lines written by hand fit the bubble \(long)", long.isEmpty)
         expect("lines with an app's name need a short one", ThoughtLines.fill("{app}.", app: nil) == nil && ThoughtLines.fill("{app}.", app: String(repeating: "a", count: 40)) == nil && ThoughtLines.fill("{time} of {app}.", app: "Mail", hours: 1) == "An hour of Mail.")
-        expect("the same joke twice is thrown out", !Thoughts.isGood("They're writing down how amazing I am.", not: ["They're jotting down how amazing I am."]) && Thoughts.isGood("They're planning when they'll finally give me a bath.", not: ["They're writing down how amazing I am."]))
-        expect("pets that aren't cats don't purr", !Thoughts.isGood("I purred the song. They just hit play.", not: [], isCat: false) && Thoughts.isGood("I purred the song. They just hit play.", not: []))
-        expect("dashes become full stops", Thoughts.tidy("\"They’re reading — probably about me.\"") == "They're reading. Probably about me.")
+        expect("no line is there twice", Set(all).count == all.count - ThoughtLines.about(.long(hours: 0)).count) // 0 and 9 hours are both "hours"
+        let catWords = ["purr", "meow", "whisker", "paw", "fur", "claw", "kitten", "cat", "cats", "tail"]
+        let shared = ThoughtLines.pet + ThoughtLines.anyApp + ThoughtLines.strangeApp + AppInFront.Kind.allCases.flatMap(ThoughtLines.about) + facts.flatMap(ThoughtLines.about)
+        let wrong = shared.filter { l in !l.hasPrefix("^") && !Set(l.lowercased().split { !$0.isLetter }.map(String.init)).isDisjoint(with: catWords) }
+        expect("cat jokes are marked as the cat's \(wrong)", wrong.isEmpty)
+        expect("she knows Mondays, weekends, lunch and dinner", Attention.calendar(hour: 9, weekday: 2) == [.monday] && Attention.calendar(hour: 12, weekday: 7) == [.weekend, .lunch] && Attention.calendar(hour: 18, weekday: 4) == [.dinner] && Attention.calendar(hour: 2, weekday: 2).isEmpty)
     }
 
     /// Every demo at several moments, in light and dark. `--check-demos DIR` also saves the README's GIF.
@@ -1140,5 +1501,238 @@ extension Pet {
         for i in 0..<240 { g.move(to: 60 + Double(i) / 30) }
         let phase = g.beats - (60 + 239.0 / 30 - 50.2) / 0.5
         expect("settles onto the beat", abs(phase - phase.rounded()) < 0.02)
+    }
+}
+
+extension Pet {
+    /// `--check-updates DIR`, also part of `--check`. A made-up release feed and small stand-ins for the app, all in a temporary folder:
+    /// never the internet, never /Applications.
+    func checkUpdates(into dir: String) async {
+        var bad = 0
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
+        let fm = FileManager.default, tmp = fm.temporaryDirectory.resolvingSymlinksInPath().appending(path: "codecat-check-updates-\(UUID().uuidString)")
+        func v(_ s: String) -> Version { Version(s)! }
+        func sh(_ tool: String, _ args: String...) {
+            let p = Process(); p.executableURL = URL(filePath: tool); p.arguments = args
+            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            do { try p.run(); p.waitUntilExit() } catch { print("FAIL couldn't run", tool) }
+        }
+        /// A stand-in: the real Info.plist with a few changes, a tiny program, signed the way releases are.
+        @discardableResult func fake(_ version: String, in folder: String, _ change: [String: Any?] = [:]) throws -> URL {
+            let app = tmp.appending(path: folder).appending(path: "Code Cat.app")
+            try fm.createDirectory(at: app.appending(path: "Contents/MacOS"), withIntermediateDirectories: true)
+            var info: [String: Any] = ["CFBundleIdentifier": "local.codecat", "CFBundleExecutable": "CodeCat", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version, "CFBundleVersion": "9", "LSMinimumSystemVersion": "26.0"]
+            for (k, x) in change { info[k] = x }
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: app.appending(path: "Contents/Info.plist"))
+            try fm.copyItem(atPath: "/usr/bin/true", toPath: app.appending(path: "Contents/MacOS/CodeCat").path)
+            sh("/usr/bin/codesign", "--force", "--sign", "-", app.path)
+            return app
+        }
+        func version(_ app: URL) -> String? {
+            (try? PropertyListSerialization.propertyList(from: Data(contentsOf: app.appending(path: "Contents/Info.plist")), format: nil) as? [String: Any])?["CFBundleShortVersionString"] as? String
+        }
+        func feed(_ tag: String = "v1.0.7", name: String = "Code.Cat.dmg", size: Int = 1000, digest: String? = "sha256:" + String(repeating: "a", count: 64),
+                  link: String? = nil, draft: Bool = false, signed: Bool = false) -> Data {
+            func asset(_ n: String) -> [String: Any] {
+                ["name": n, "label": "Code Cat.dmg", "state": "uploaded", "size": size, "digest": digest as Any? ?? NSNull(),
+                 "browser_download_url": link ?? "https://github.com/CGnomazoid/code-cat/releases/download/\(tag)/\(n)"]
+            }
+            return try! JSONSerialization.data(withJSONObject: ["tag_name": tag, "draft": draft, "prerelease": false, "assets": [asset(name)] + (signed ? [asset(name + ".sig")] : []),
+                "body": "**What changed**\n\n- She finds updates **by herself**\n- Softer [purring](http://x)\n\n**To install,** download it."])
+        }
+        func fails(_ p: UpdateProblem, _ work: () async throws -> Void) async -> Bool { do { try await work(); return false } catch { return error as? UpdateProblem == p } }
+        func open(_ u: URL, _ ok: Bool) { chmod(u.path, ok ? 0o755 : 0o555) }
+        defer { try? fm.removeItem(at: tmp) }
+
+        do {
+            expect("versions go up in the right order", v("1.0.9") < v("1.0.10") && v("v1.0.6") < v("1.1") && v("1.0") == v("1.0.0") && !(v("1.0.6") < v("1.0.6")) && ["", "1.0-beta", "nightly", "1..0", "1.0.0.0.0", "9999999"].allSatisfy { Version($0) == nil })
+            let r = try Release(feed())
+            expect("reads a release and what's new in it", r.version == v("1.0.7") && r.file.lastPathComponent == "Code.Cat.dmg" && r.notes == ["She finds updates by herself", "Softer purring"])
+            let odd: [(String, Data)] = [("no fingerprint", feed(digest: nil)), ("short fingerprint", feed(digest: "sha256:abc")), ("plain http", feed(link: "http://github.com/CGnomazoid/code-cat/releases/download/v1/Code.Cat.dmg")),
+                ("another project", feed(link: "https://github.com/someone/code-cat/releases/download/v1/Code.Cat.dmg")), ("another site", feed(link: "https://github.com.example.com/CGnomazoid/code-cat/releases/download/v1/Code.Cat.dmg")),
+                ("a way out of the folder", feed(link: "https://github.com/CGnomazoid/code-cat/releases/download/../../../x/Code.Cat.dmg")), ("a draft", feed(draft: true)), ("another file", feed(name: "Other.dmg")), ("an odd version", feed("nightly")), ("a huge file", feed(size: 9_000_000_000)), ("not a release", Data("<html>".utf8))]
+            for (what, d) in odd { expect("turns down a release with \(what)", (try? Release(d)) == nil) }
+            expect("downloads only from GitHub, only over HTTPS", ["https://github.com/x", "https://release-assets.githubusercontent.com/x"].allSatisfy { OnlyGitHub.allows(URL(string: $0)) }
+                && ["http://github.com/x", "https://example.com/x", "https://github.com.example.com/x", "https://evilgithubusercontent.com/x", "file:///x"].allSatisfy { !OnlyGitHub.allows(URL(string: $0)) })
+
+            // What's inside the download.
+            let mine = v("1.0.6"), next = v("1.0.7")
+            func turnsDown(_ what: String, _ app: URL, as x: Version? = nil, _ p: UpdateProblem = .wrongApp) async { expect("turns down \(what)", await fails(p) { try UpdateRules.verify(app, is: x ?? next, mine: mine) }) }
+            let fresh = try fake("1.0.7", in: "disk")
+            expect("accepts the real thing", !(await fails(.wrongApp) { try UpdateRules.verify(fresh, is: next, mine: mine) }))
+            await turnsDown("another app", try fake("1.0.7", in: "a", ["CFBundleIdentifier": "com.example.other"]))
+            await turnsDown("a build from a branch", try fake("1.0.7", in: "b", ["CodeCatBranch": "nightly 1234567"]))
+            await turnsDown("a version other than it said", try fake("1.0.8", in: "c"))
+            await turnsDown("the same version", try fake("1.0.6", in: "d"), as: v("1.0.6"))
+            await turnsDown("an older version", try fake("1.0.5", in: "e"), as: v("1.0.5"))
+            await turnsDown("one for a newer macOS", try fake("1.0.7", in: "f", ["LSMinimumSystemVersion": "99.0"]), .needsNewerMac)
+            let hurt = try fake("1.0.7", in: "g")
+            try Data("changed".utf8).write(to: hurt.appending(path: "Contents/MacOS/CodeCat"))
+            await turnsDown("a damaged app", hurt)
+
+            // The download itself.
+            let home = try fake("1.0.6", in: "home"), feedDir = tmp.appending(path: "feed"), dmg = feedDir.appending(path: "Code.Cat.dmg")
+            try fm.createDirectory(at: feedDir, withIntermediateDirectories: true)
+            sh("/usr/bin/hdiutil", "create", "-quiet", "-volname", "Code Cat check", "-srcfolder", tmp.appending(path: "disk").path, "-format", "UDZO", dmg.path)
+            let whole = try Data(contentsOf: dmg), print1 = "sha256:" + (try UpdateRules.fingerprint(of: dmg))
+            let good = try Release(feed(size: whole.count, digest: print1)), here = UpdateSource.folder(feedDir)
+            var broken = whole; broken[whole.count / 2] ^= 1
+            for (what, data) in [("half a download", whole.prefix(whole.count / 2)), ("a changed download", broken)] {
+                let bytes = Data(data)
+                expect("throws away \(what)", await fails(.badDownload) { _ = try await UpdateRules.prepare(good, for: home, mine: mine, from: .init(latest: { Data() }, download: { try bytes.write(to: $1) })) })
+            }
+            expect("copes with no internet", await fails(.offline) { _ = try await UpdateRules.prepare(good, for: home, mine: mine, from: .none) })
+            open(home.deletingLastPathComponent(), false)
+            expect("notices a folder it can't change", await fails(.cantWrite) { _ = try await UpdateRules.prepare(good, for: home, mine: mine, from: here) })
+            open(home.deletingLastPathComponent(), true)
+            expect("won't update from a translocated spot", UpdateRules.obstacle(at: URL(filePath: "/private/var/folders/x/AppTranslocation/1/d/Code Cat.app")) == .onDisk)
+            let mount = tmp.appending(path: "mounted"), small = tmp.appending(path: "small")
+            for m in [mount, small] { try fm.createDirectory(at: m, withIntermediateDirectories: true) }
+            sh("/usr/bin/hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount.path, dmg.path)
+            expect("won't update while running from the disk image", UpdateRules.obstacle(at: mount.appending(path: "Code Cat.app")) == .onDisk)
+            sh("/usr/bin/hdiutil", "detach", "-quiet", "-force", mount.path)
+            // A disk with next to nothing left on it.
+            sh("/usr/bin/hdiutil", "create", "-quiet", "-size", "3m", "-fs", "HFS+", "-volname", "Code Cat small", tmp.appending(path: "small.dmg").path)
+            sh("/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", small.path, tmp.appending(path: "small.dmg").path)
+            let tight = small.appending(path: "Code Cat.app")
+            try fm.copyItem(at: home, to: tight)
+            let free = (try? small.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
+            try Data(count: max(free - 40_000, 0)).write(to: small.appending(path: "filler"))
+            expect("stops when the disk is full, and leaves the app alone", await fails(.noRoom) { _ = try await UpdateRules.prepare(good, for: tight, mine: mine, from: here) })
+            expect("the app on the full disk still checks out", !(await fails(.wrongApp) { try UpdateRules.verify(tight, is: mine, mine: v("1.0")) }))
+            sh("/usr/bin/hdiutil", "detach", "-quiet", "-force", small.path)
+
+            // The extra lock, with a key made up on the spot.
+            let secret = Curve25519.Signing.PrivateKey(), pub = secret.publicKey.rawRepresentation.base64EncodedString()
+            let locked = try Release(feed(size: whole.count, digest: print1, signed: true))
+            expect("with a signing key, unsigned releases are turned down", await fails(.wrongApp) { _ = try await UpdateRules.prepare(good, for: home, mine: mine, from: here, key: pub) })
+            try Data(Curve25519.Signing.PrivateKey().signature(for: whole).base64EncodedString().utf8).write(to: feedDir.appending(path: "Code.Cat.dmg.sig"))
+            expect("and so are ones signed by someone else", await fails(.wrongApp) { _ = try await UpdateRules.prepare(locked, for: home, mine: mine, from: here, key: pub) })
+            try Data(secret.signature(for: whole).base64EncodedString().utf8).write(to: feedDir.appending(path: "Code.Cat.dmg.sig"))
+            let signed = try await UpdateRules.prepare(locked, for: home, mine: mine, from: here, key: pub)
+            expect("a properly signed one is fine", version(signed) == "1.0.7" && version(home) == "1.0.6")
+            try fm.removeItem(at: signed.deletingLastPathComponent())
+
+            // Putting it in place, and going back when that doesn't work out.
+            for (what, gone, throwsIt) in [("won't open", true, true), ("quits right away", true, false), ("never gets going", false, false)] {
+                let s = try await UpdateRules.prepare(good, for: home, mine: mine, from: here)
+                var stopped = false, during: String?
+                let undone = await fails(.didntStart) {
+                    try await UpdateRules.install(s, over: home, version: next, mine: mine, patience: 0.4) { app, _ in
+                        during = version(app)
+                        if throwsIt { throw URLError(.unknown) }
+                        return .init(isGone: { gone }, stop: { stopped = true })
+                    }
+                }
+                expect("the old one comes back when the new one \(what)", undone && during == "1.0.7" && version(home) == "1.0.6" && stopped != throwsIt && !fm.fileExists(atPath: s.path))
+            }
+
+            // The whole way, the way she does it.
+            for k in ["updateNext", "updateBad", "updateTold", "updateNotes", "ranVersion", "allowed", "checkUpdates", "autoUpdate"] { store.removeObject(forKey: k) }
+            var date = 1_000_000_000.0
+            let u = Updates(store: store), before = (updates, onCall)
+            updates = u; onCall = { nil }
+            u.app = home; u.mine = mine; u.isHomemade = false; u.isOn = true; u.clock = { date }
+            u.opener = { _, _ in throw UpdateProblem.didntStart } // nothing is ever really opened here
+            let answer = feed(size: whole.count, digest: print1)
+            try answer.write(to: feedDir.appending(path: "release.json"))
+            testClock = 50_000; lastTick = 50_000; hidden = false; welcome.close(); settings.close()
+            bar.setText(""); bar.apply(.handle); closeBubble(); sit()
+            /// Time passes for her while the real work goes on.
+            func go(_ seconds: Double = 6, until done: () -> Bool = { false }) async {
+                let end = ProcessInfo.processInfo.systemUptime + seconds
+                while ProcessInfo.processInfo.systemUptime < end, !done() { testClock! += 1; updateUpdates(testClock!); try? await Task.sleep(for: .milliseconds(15)) }
+            }
+            u.source = .none
+            await go { u.problem != nil }
+            expect("no internet: she says nothing and tries again later", u.problem == .offline && !bubble.isOpen && !u.isDue && store.double(forKey: "updateNext") > date + 3600)
+            u.source = .init(latest: { throw UpdateProblem.tooManyChecks }, download: { _, _ in })
+            date += 6 * 3600
+            await go { u.problem == .tooManyChecks }
+            expect("GitHub is busy: the same", u.problem == .tooManyChecks && !bubble.isOpen && !u.isDue)
+            u.source = here; date += 6 * 3600
+            bar.setText("half a thought")
+            await go(1) { bubble.isOpen }
+            expect("finds the new one, but doesn't interrupt a draft", u.newer?.version == next && !bubble.isOpen)
+            bar.setText("")
+            await go { bubble.isOpen }
+            expect("tells you once, with a button", bubble.model.answer.hasPrefix("Version 1.0.7 of me is out!") && bubble.model.offers.map(\.title) == ["Update Now"] && version(home) == "1.0.6")
+            bubble.place(feet: feet, cat: catSize, in: screenArea)
+            await picture(of: bubble.panel.contentView, dir + "/update-news.png")
+            closeBubble()
+            await go(0.5)
+            expect("and not again", !bubble.isOpen && menu().items.contains { $0.title == "Update to 1.0.7…" })
+            date += 86400 + 1800 // with her bit of slack
+            expect("looks again after a day", !u.isBusy && u.isDue)
+            store.set(false, forKey: "checkUpdates"); expect("not with the switch off", !u.isDue); store.set(true, forKey: "checkUpdates")
+            u.isHomemade = true; expect("never by itself in a build of your own", !u.isDue)
+            await u.get(); expect("which is never replaced", u.staged == nil && version(home) == "1.0.6"); u.isHomemade = false
+            for (name, dark) in [("light", false), ("dark", true)] {
+                showSettings()
+                settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                await picture(of: settings.content?.superview, dir + "/update-settings-\(name).png")
+                settings.close()
+            }
+            // By herself.
+            store.set(true, forKey: "autoUpdate"); u.nextLook = 0
+            welcome.close(); bar.apply(.compose); bar.setText("dear") // a draft, since the box closes when another window comes forward
+            await go { u.step == .ready }
+            for _ in 0..<5 { testClock! += 2; if isFree { expect("waits while you type", false) } }
+            expect("gets it ready while you type, and waits", u.step == .ready && !isFree && version(home) == "1.0.6")
+            bar.apply(.handle); bar.setText("")
+            let checks: [(String, () -> Void, () -> Void)] = [("a chat", { self.say("hi") }, { self.closeBubble() }), ("a drag", { self.dragging = true }, { self.dragging = false }),
+                ("a call", { self.onCall = { .call } }, { self.onCall = { nil } }), ("the guide", { self.openWelcome() }, { self.welcome.close(); self.stopRunning(); self.sit() }), ("Settings", { self.showSettings() }, { self.settings.close() })]
+            for (what, start, end) in checks { sit(); start(); let busy = !isFree; end(); sit(); expect("waits for \(what)", busy && isFree) }
+            onCall = { .other }; let waits = !isFree; u.asked = true
+            expect("a busy microphone doesn't hold it up once you've clicked", waits && isFree); u.asked = false; onCall = { nil }
+            var asked: URL?
+            await installUpdate { app, hello in asked = app; try Data().write(to: hello); return .init(isGone: { false }, stop: {}) }
+            expect("then the new one is in place and the old one is cleaned up", asked == home && version(home) == "1.0.7" && u.staged == nil)
+            expect("and it's a whole, working copy", !(await fails(.wrongApp) { try UpdateRules.verify(home, is: next, mine: mine) }))
+            settings.close(); updateMenuBar(); panel.orderFrontRegardless()
+
+            // The new version's first launch.
+            let new = Updates(store: store); new.mine = next; updates = new
+            let notes = store.stringArray(forKey: "updateNotes")
+            store.set(["press", "screen", "key"], forKey: "allowed")
+            let kept = (store.string(forKey: "feet"), store.bool(forKey: "autoUpdate"))
+            store.set("1.0.6", forKey: "ranVersion")
+            noticeUpdate()
+            expect("the new version knows it was updated", store.string(forKey: "ranVersion") == "1.0.7" && notes?.first == "She finds updates by herself" && kept.0 == NSStringFromPoint(feet) && kept.1)
+            for _ in 0..<40 where !bubble.isOpen { try? await Task.sleep(for: .milliseconds(100)) }
+            expect("and says so", bubble.model.answer.hasPrefix("All done! I'm version 1.0.7 now."))
+            greet(lost: ["press", "screen"], had: ["press", "screen"], notes: [])
+            expect("explains which permissions the Mac wants again", bubble.model.answer.contains("press Send and start voice for you and see the screen") && bubble.model.offers.map(\.title) == ["Allow Accessibility", "Allow Screen"])
+            await picture(of: bubble.panel.contentView, dir + "/update-permissions.png")
+            greet(lost: [], had: ["press"], notes: ["Softer purring"])
+            expect("or just what's new, if nothing was lost", bubble.model.offers.isEmpty && bubble.model.answer.contains("• Softer purring") && !bubble.model.answer.contains("OK again"))
+            closeBubble()
+            noticeUpdate(); try? await Task.sleep(for: .seconds(2.3))
+            expect("only the first time", !bubble.isOpen)
+
+            // One that doesn't work isn't tried over and over.
+            let back = try fake("1.0.6", in: "again"), w = Updates(store: store)
+            updates = w; w.app = back; w.mine = mine; w.isHomemade = false; w.isOn = true; w.clock = { date }; w.source = here; w.opener = u.opener
+            date += 3 * 86400; sit()
+            await go { w.step == .ready }
+            if w.step != .ready { print("updates: still \(w.step), busy with \(busyWith ?? "nothing"), \(w.problem.map { "\($0)" } ?? "no problem"), due \(w.isDue)") }
+            await installUpdate { _, _ in .init(isGone: { true }, stop: {}) }
+            expect("a version that won't start is undone", version(back) == "1.0.6" && w.problem == .didntStart && w.isBad && panel.isVisible)
+            closeBubble(); date += 86400
+            await go(1.5) { w.isBusy && w.step != .checking }
+            expect("and not tried again by itself", w.step == .resting && version(back) == "1.0.6")
+            closeBubble()
+            (updates, onCall) = before
+        } catch { expect("updates: \(error)", false) }
+        for k in ["updateNext", "updateBad", "updateTold", "updateNotes", "ranVersion", "allowed", "checkUpdates", "autoUpdate"] { store.removeObject(forKey: k) }
+        testClock = nil
+        print(bad == 0 ? "updates: all fine" : "updates: \(bad) FAILED")
+    }
+
+    private func picture(of view: NSView?, _ path: String) async {
+        try? await Task.sleep(for: .milliseconds(600))
+        guard let v = view, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return print("FAIL no picture for", path) }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
     }
 }

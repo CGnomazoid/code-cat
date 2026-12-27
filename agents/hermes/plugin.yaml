@@ -1,0 +1,10 @@
+name: code-cat
+version: 1.0.0
+description: Tells Code Cat, a Mac desktop pet, when a turn finishes, fails or needs you
+provides_hooks:
+  - pre_llm_call
+  - on_session_end
+  - pre_approval_request
+  - post_approval_response
+  - on_human_input_request
+  - on_human_input_resolved

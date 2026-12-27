@@ -1,0 +1,100 @@
+import AppKit
+import ApplicationServices
+import AVFoundation
+
+/// The few things that need a macOS permission. Each one is off until it's turned on in Settings > Advanced,
+/// and only then does the Mac ask, for that one permission. Without them she still does everything else:
+/// floats, walks, moves out of the way, reacts, thinks, takes screenshots through macOS's own picker,
+/// and hands messages over on the clipboard with a new chat open.
+@MainActor
+enum Advanced {
+    enum Feature: String, CaseIterable, Identifiable {
+        /// Keys kept as they were, so "beat" stays on for people who had it on.
+        case press = "advPress", screen = "advScreen", dictation = "advDictation", music = "beat", browse = "advBrowse"
+        var id: String { rawValue }
+
+        var title: String {
+            let g = Gender.current
+            return switch self {
+            case .press: "Paste and send for you"
+            case .screen: "Peek at the screen"
+            case .dictation: "Dictate in \(g.hers) text box"
+            case .music: "React to the music"
+            case .browse: "Browse along with you"
+            }
+        }
+
+        var about: String {
+            let g = Gender.current
+            return switch self {
+            case .press: "\(g.She) pastes your message and screenshot into Claude or ChatGPT, presses Return, and can start voice mode."
+            case .screen: "Drag out any part of the screen for a screenshot, and find empty spots inside windows when \(g.she) moves out of the way."
+            case .dictation: "Speak into \(g.hers) own text box, turned into text on this Mac. Without it, the mic button uses your Mac's Dictation."
+            case .music: "\(g.She) bobs to the real beat of your music app: gently when it's quiet, bigger when it's loud. Nothing is saved."
+            case .browse: "Now and then \(g.she) pulls out \(g.hers) phone and browses the site you're on. On YouTube, Netflix and other streaming sites, \(g.she) turns it sideways and watches a string toy."
+            }
+        }
+
+        /// What the Mac calls the permission, so they know it when they see it.
+        var permission: String {
+            switch self {
+            case .press: "Accessibility"
+            case .screen: "Screen Recording"
+            case .dictation: "Microphone"
+            case .music: "System Audio Recording"
+            case .browse: "Automation"
+            }
+        }
+
+        /// As in the preference `allowed`, which tells an update what it lost.
+        var allowedName: String? {
+            switch self {
+            case .press: "press"
+            case .screen: "screen"
+            case .dictation: "microphone"
+            case .music, .browse: nil
+            }
+        }
+    }
+
+    static func isOn(_ f: Feature, _ store: UserDefaults) -> Bool { store.bool(forKey: f.rawValue) }
+
+    /// Whether the Mac allows it now. Never asks. The music tap has no way to check, so it counts as allowed
+    /// and simply hears nothing if they said no.
+    static func allowed(_ f: Feature) -> Bool {
+        switch f {
+        case .press: AXIsProcessTrusted()
+        case .screen: CGPreflightScreenCaptureAccess()
+        case .dictation: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        case .music, .browse: true // asked per browser; a browser that says no simply shows nothing
+        }
+    }
+
+    /// On and allowed: the only time she uses it.
+    static func ready(_ f: Feature, _ store: UserDefaults) -> Bool { isOn(f, store) && allowed(f) }
+
+    /// Notes when it was turned on, so it isn't turned off again while they're still in System Settings.
+    static func noteAsked(_ f: Feature, _ store: UserDefaults) { store.set(Date().timeIntervalSince1970, forKey: f.rawValue + "Asked") }
+
+    /// Every couple of seconds: a feature whose permission was taken away turns itself off and she goes back
+    /// to the way without it. Not while they're allowing it, and not for ten minutes after they turned it on.
+    /// Screen Recording only counts once she's been reopened, so it gets a day.
+    static func tidy(_ store: UserDefaults, busy: Bool) {
+        guard !busy else { return }
+        let now = Date().timeIntervalSince1970
+        for f in Feature.allCases where f != .music && f != .browse && isOn(f, store) && !allowed(f) {
+            guard now - store.double(forKey: f.rawValue + "Asked") > (f == .screen ? 86_400 : 600) else { continue }
+            store.set(false, forKey: f.rawValue)
+            record.notice("\(f.title, privacy: .public): turned off, \(f.permission, privacy: .public) isn't allowed")
+        }
+    }
+
+    /// Once, for people who allowed things before there was an Advanced page: what's already allowed stays on.
+    static func carryOver(_ store: UserDefaults) {
+        guard !store.bool(forKey: "advancedSetUp") else { return }
+        store.set(true, forKey: "advancedSetUp")
+        if [DesktopApp.claude, .chatGPT, .siri].contains(where: \.trusted) { store.set(true, forKey: Feature.press.rawValue) }
+        if allowed(.screen) { store.set(true, forKey: Feature.screen.rawValue) }
+        if allowed(.dictation) { store.set(true, forKey: Feature.dictation.rawValue) }
+    }
+}
