@@ -9,8 +9,8 @@ enum Feedback {
     enum Kind: String, CaseIterable { case bug = "Bug", idea = "Idea", other = "Other" }
 
     static let issues = URL(string: "https://github.com/CGnomazoid/code-cat/issues/new")!
-    /// Not set yet. With an address here, Settings also offers to send by email.
-    static let email: String? = nil
+    /// For people without a GitHub account.
+    static let email: String? = "code.cat.feedback@icloud.com"
     /// GitHub turns away very long links, so the log is cut down to fit.
     static let longestLink = 7_500
 
@@ -84,6 +84,7 @@ struct FeedbackSettings: View {
     @State private var showing = false
     @State private var cut = false
     @State private var copied = false
+    @State private var mailed = false   // the log went on the clipboard for a mail
 
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -131,8 +132,9 @@ struct FeedbackSettings: View {
                     .buttonStyle(.borderedProminent).disabled(empty)
                 }
             } footer: {
-                Text(cut ? "The log was too long for GitHub's link, so only the newest lines went in. Press Copy Full Log and paste it into the issue if you'd like to add the rest."
-                     : "GitHub opens with this filled in, so you can look it over and post it. Posting needs a free GitHub account.")
+                Text(mailed ? "Your mail app opened without the log attached, so it's on your clipboard. Press ⌘V in the mail to add it."
+                     : cut ? "The log was too long for GitHub's link, so only the newest lines went in. Press Copy Full Log and paste it into the issue if you'd like to add the rest."
+                     : "GitHub opens with this filled in, so you can look it over and post it. Posting needs a free GitHub account. Or send it by email, with the log attached.")
             }
         }
         .formStyle(.grouped)
@@ -142,12 +144,30 @@ struct FeedbackSettings: View {
         }
     }
 
-    /// For when an address is set in Feedback.email.
+    /// A new mail in their mail app, with the log as an attached file. Without a mail app set up, a mailto link
+    /// carries the note and the facts, and the whole log goes on the clipboard to paste in.
     private func email(_ address: String) {
+        let subject = "Code Cat: \(kind.rawValue)"
+        let body = text + (include ? "\n\n---\n\(details)" : "")
+        var items: [Any] = [body]
+        if include, !log.isEmpty {
+            let file = FileManager.default.temporaryDirectory.appending(path: "Code Cat log.txt")
+            if (try? log.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)) != nil { items.append(file) }
+        }
+        if let mail = NSSharingService(named: .composeEmail), mail.canPerform(withItems: items) {
+            mail.recipients = [address]
+            mail.subject = subject
+            mail.perform(withItems: items)
+            return
+        }
         var c = URLComponents()
         c.scheme = "mailto"; c.path = address
-        let body = text + (include ? "\n\n---\n\(details)\n\n\(log.suffix(100).joined(separator: "\n"))" : "")
-        c.queryItems = [URLQueryItem(name: "subject", value: "Code Cat: \(kind.rawValue)"), URLQueryItem(name: "body", value: body)]
+        c.queryItems = [URLQueryItem(name: "subject", value: subject), URLQueryItem(name: "body", value: body + (include && !log.isEmpty ? "\n\n(Log: paste it here. It's on your clipboard.)" : ""))]
+        if include, !log.isEmpty {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(log.joined(separator: "\n"), forType: .string)
+            mailed = true
+        }
         if let u = c.url { NSWorkspace.shared.open(u) }
     }
 }
