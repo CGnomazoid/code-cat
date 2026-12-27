@@ -326,8 +326,9 @@ final class Updates {
     @ObservationIgnored var source: UpdateSource
     @ObservationIgnored var app = Bundle.main.bundleURL.resolvingSymlinksInPath()
     @ObservationIgnored var mine = Version(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? Version("0")!
-    /// Built from source, not downloaded: she can look, but never replaces it. Releases have a build number above 1.
-    @ObservationIgnored var isHomemade = Dev.build != nil || (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1") == "1"
+    /// Copies built from source behave exactly like downloaded ones (build.sh stamps the newest release's version),
+    /// so this is only for the self-check, which uses it to try a copy that is never replaced.
+    @ObservationIgnored var isHomemade = false
     @ObservationIgnored var clock: () -> Double = { Date().timeIntervalSince1970 }
     /// Whether she looks by herself. Off during self-checks.
     @ObservationIgnored var isOn: Bool
@@ -626,7 +627,6 @@ struct UpdateSettings: View {
         }
         if let p = updates.problem { return p.localizedDescription }
         if let r = updates.newer {
-            if updates.isHomemade, updates.obstacle == nil { return "Version \(r.version) is out. Updating replaces the copy you built yourself." }
             return "Version \(r.version) is out." + (updates.obstacle.map { " " + $0.localizedDescription } ?? "")
         }
         return updates.latest == nil ? "This is the version you have." : "You're up to date."
