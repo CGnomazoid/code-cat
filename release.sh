@@ -2,14 +2,14 @@
 # ./release.sh   build a signed Code Cat.dmg from main and publish it as a GitHub release, from this Mac.
 #
 # Asks for the version, title and notes right here in the terminal, shows a summary, and only
-# publishes once you say yes. Builds from a fresh copy of origin/main, so whatever you have open
-# in this folder (nightly, unsaved work) doesn't matter and isn't touched.
+# publishes once you say yes. Always builds main as it is on GitHub, in a separate fresh copy, so
+# whatever you have open in this folder (nightly, unsaved work) never ends up in a release, and
+# you're still on your branch afterwards.
 # Needs: gh (signed in: gh auth login) and the "Code Cat Signing" certificate in your keychain.
-# CODECAT_RELEASE_REF=<branch or commit> builds something other than origin/main.
 set -e
 cd "$(dirname "$0")"
 REPO=CGnomazoid/code-cat
-REF=${CODECAT_RELEASE_REF:-origin/main}
+REF=origin/main
 
 # --- looks -----------------------------------------------------------------------------------
 if [[ -t 1 ]]; then
@@ -48,7 +48,11 @@ gh auth status -h github.com >/dev/null 2>&1 || die "gh isn't signed in. Run: gh
 ok "GitHub CLI signed in"
 git fetch -q --tags --force origin main || die "Couldn't fetch from GitHub."
 SHA=$(git rev-parse --verify -q "$REF^{commit}") || die "Can't find $REF."
-ok "Building ${B}${REF#origin/}${R} at $(git log -1 --format='%h %s' "$SHA" | cut -c1-70)"
+ok "Building ${B}main${R} as it is on GitHub: $(git log -1 --format='%h %s' "$SHA" | cut -c1-70)"
+if git rev-parse -q --verify main >/dev/null && [[ -n "$(git rev-list origin/main..main 2>/dev/null)" ]]; then
+  warn "Your local main has commits that aren't on GitHub. They won't be in this release; push main first if they should be."
+  ask_yes "Go on without them?" n || exit 1
+fi
 SIGNED=1
 if security find-identity -p codesigning 2>/dev/null | grep -qF '"Code Cat Signing"'; then
   ok "Code Cat Signing certificate is in your keychain"
@@ -91,6 +95,15 @@ while IFS= read -r "line?  ${D}│${R} "; do
   NOTES+=("$line")
 done
 
+# One line she says once, the first time people open this version after updating.
+# It lives in Resources/whats-new.txt on main, so a change is committed there before the build.
+CUR=$(git show "$SHA:Resources/whats-new.txt" 2>/dev/null || true)
+SAYS=$CUR
+say "  What should Aster say after people update? ${D}(one short line; Return keeps it, - for nothing)${R}"
+vared -p "  Aster says: " SAYS
+[[ $SAYS == "-" ]] && SAYS=""
+SAYS_NEW=""; [[ "$SAYS" != "$CUR" ]] && SAYS_NEW=1
+
 PRE=""; ask_yes "Mark as a pre-release? (It won't be offered as an update.)" n && PRE=1
 CLEAN=""; [[ -z $PRE ]] && ask_yes "Remove older releases afterwards? (Their tags stay.)" y && CLEAN=1
 
@@ -112,8 +125,10 @@ EXISTS=""; gh release view "v$VERSION" -R $REPO >/dev/null 2>&1 && EXISTS=1
 section "Summary"
 say "  Version   ${B}v$VERSION${R}${PRE:+  (pre-release)}"
 say "  Title     $TITLE"
-say "  From      ${REF#origin/} $(git rev-parse --short "$SHA")"
+say "  From      ${B}main${R} @ $(git rev-parse --short "$SHA") ${D}(not your current branch)${R}"
 [[ -n $SIGNED ]] && say "  Signed    ${GR}yes, Code Cat Signing${R}" || say "  Signed    ${YE}no${R}"
+[[ -n $SAYS ]] && say "  Aster     \"$SAYS\"" || say "  Aster     ${D}says nothing new${R}"
+[[ -n $SAYS_NEW ]] && say "  ${YE}Commits that line to main first (Resources/whats-new.txt).${R}"
 [[ -n $EXISTS ]] && say "  ${YE}v$VERSION is already released: its Code Cat.dmg will be replaced.${R}"
 [[ -n $CLEAN ]] && say "  Then      removes every other release, keeping tags"
 say "  Notes:"
@@ -125,6 +140,13 @@ ask_yes "Build and publish?" n || { say "  Nothing was published."; exit 0 }
 # --- build -----------------------------------------------------------------------------------
 section "Building"
 git worktree add -q --detach "$T/src" "$SHA"
+if [[ -n $SAYS_NEW ]]; then
+  if [[ -n $SAYS ]]; then print -r -- "$SAYS" > "$T/src/Resources/whats-new.txt"; else : > "$T/src/Resources/whats-new.txt"; fi
+  # [skip ci]: this Mac makes the release, so GitHub shouldn't make another one for this commit.
+  git -C "$T/src" add Resources/whats-new.txt
+  git -C "$T/src" commit -q -m "What Aster says after updating to $VERSION [skip ci]"
+  SHA=$(git -C "$T/src" rev-parse HEAD)
+fi
 ( cd "$T/src" && VERSION=$VERSION BUILD=$(git rev-list --count HEAD) ./make-dmg.sh ) || die "The build failed (see above). Nothing was published."
 mkdir "$T/out" && mv "$T/src/Code Cat.dmg" "$T/out/Code.Cat.dmg"
 
@@ -138,6 +160,9 @@ check() {
   local have=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
   [[ $have == "$VERSION" ]] || { warn "The app says version $have, not $VERSION."; return 1 }
   ok "App version is $VERSION"
+  plutil -extract CodeCatBranch raw "$APP/Contents/Info.plist" >/dev/null 2>&1 \
+    && { warn "This is marked as a development build, not a release."; return 1 }
+  ok "Release build, not a nightly"
   if [[ -n $SIGNED ]]; then
     codesign -dv --verbose=2 "$APP" 2>&1 | grep -qx 'Authority=Code Cat Signing' \
       || { warn "The app isn't signed with Code Cat Signing."; return 1 }
@@ -150,6 +175,11 @@ hdiutil detach -quiet "$DISK"
 
 # --- publish ---------------------------------------------------------------------------------
 section "Publishing"
+if [[ -n $SAYS_NEW ]]; then
+  git -C "$T/src" push -q origin "$SHA:refs/heads/main" \
+    || die "Couldn't add the new line to main (someone pushed to main since). Nothing was published; run this again."
+  ok "Added what Aster says to main"
+fi
 if [[ -n $EXISTS ]]; then
   gh release upload "v$VERSION" "$T/out/Code.Cat.dmg#Code Cat.dmg" --clobber -R $REPO
   gh release edit "v$VERSION" --title "$TITLE" --notes-file "$T/notes.md" -R $REPO ${PRE:+--prerelease} >/dev/null
