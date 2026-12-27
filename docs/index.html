@@ -12,6 +12,7 @@
 <link rel="icon" type="image/png" href="site/favicon.png">
 <link rel="apple-touch-icon" href="site/apple-touch-icon.png">
 <link rel="stylesheet" href="site/style.css">
+<script>try { const b = localStorage.getItem("codecat-brain"); if (b) document.documentElement.dataset.brain = b; } catch (e) {}</script>
 </head>
 <body>
 
@@ -24,6 +25,16 @@
   </a>
   <p class="meta">Free &middot; Apple silicon (M1 or later) &middot; macOS 26 or later</p>
   <p class="meta"><a href="https://github.com/CGnomazoid/code-cat">Source code on GitHub</a> &middot; <a href="#first-open">Opening it the first time</a> &middot; <a href="#treats">Buy her treats</a></p>
+
+  <p class="brains-label" id="brains-label">Who should she talk to?</p>
+  <div class="brains" role="radiogroup" aria-labelledby="brains-label">
+    <button type="button" role="radio" aria-checked="true" data-brain="claude"><span class="tile claude"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="currentColor"/><path d="M7.5 9h9M7.5 12.5h6" stroke="#0004" stroke-width="1.8" stroke-linecap="round"/></svg></span>Claude</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="chatGPT"><span class="tile chatGPT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h8A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-4 3v-3.3A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/><path d="M18 8h.5A2.5 2.5 0 0 1 21 10.5v5a2.5 2.5 0 0 1-1 2V21l-3.5-2.5H12a2.5 2.5 0 0 1-2.5-2.5v-1" fill="currentColor" opacity=".75"/></svg></span>ChatGPT</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="siri"><span class="tile siri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"/></svg></span>Siri</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="apple"><span class="tile apple"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2l1.8 5.2L17 9l-5.2 1.8L10 16l-1.8-5.2L3 9l5.2-1.8zM18 13l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor"/></svg></span>Apple Intelligence</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="ollama"><span class="tile ollama"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="1.5" fill="currentColor"/><path d="M2 19h20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Ollama</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="server"><span class="tile server"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="5" rx="1.2" fill="currentColor"/><rect x="4" y="9.5" width="16" height="5" rx="1.2" fill="currentColor"/><rect x="4" y="16" width="16" height="5" rx="1.2" fill="currentColor"/><circle cx="7.5" cy="5.5" r="1" fill="#0006"/><circle cx="7.5" cy="12" r="1" fill="#0006"/><circle cx="7.5" cy="18.5" r="1" fill="#0006"/></svg></span>Another server</button>
+  </div>
 
   <div class="stage" id="stage">
     <div class="actor" id="actor">
@@ -40,6 +51,7 @@
     <p class="hint">Click her, or rub her head, cheeks, chin or back.</p>
   </div>
   <div class="tricks" role="group" aria-label="Things to try with Aster">
+    <button type="button" data-act="ask">Ask <span data-brain-name>Claude</span></button>
     <button type="button" id="music" aria-pressed="false">Play music</button>
     <button type="button" data-act="yarn">Throw yarn</button>
     <button type="button" data-act="think">Any thoughts?</button>
@@ -138,6 +150,7 @@
   <p>Code under the <a href="https://github.com/CGnomazoid/code-cat/blob/main/LICENSE">MIT license</a>. Aster's art under <a href="https://github.com/CGnomazoid/code-cat/blob/main/ART-LICENSE.md">CC BY-NC 4.0</a>.</p>
 </footer>
 
+<script src="site/brains.js"></script>
 <script src="site/demo.js"></script>
 <script src="site/pets.js"></script>
 <script src="site/treats.js"></script>

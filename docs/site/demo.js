@@ -298,6 +298,7 @@
     done: () => { begin("busy"); status("Claude Code finished", "good"); play([...run(A.jump, [0, 1, 2, 3, 4], 100), ...run(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 300]], idle); },
     failed: () => { begin("busy"); status("Claude Code failed", "bad"); play([...run(A.sad, [0, 1, 2, 3, 4, 5, 6, 7], 150), [A.sad, 7, 1400], [A.idle, 0, 200]], idle); },
     needs: () => { begin("busy"); status("Claude Code needs you", "needs", 4200); play([...run(A.wave, [0, 1, 2, 3, 2, 3, 2, 1], 150), [A.idle, 0, 300]], idle); },
+    ask: () => { if (mode === "asleep") wake(); else { begin("busy"); play([...run(A.wave, [0, 1, 2, 3, 2, 1], 130), [A.idle, 0, 200]], idle); } say(window.codeCatBrain ? window.codeCatBrain() : "Opening Claude…", 3200); },
     wave: () => { begin("busy"); play([...run(A.wave, [0, 1, 2, 3, 2, 3, 2, 1, 0], 140)], idle); },
     nap,
   };

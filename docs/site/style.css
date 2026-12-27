@@ -1,25 +1,37 @@
+/* Colors follow the assistant you pick, the same palettes the app's welcome guide and Settings use (Sources/WelcomeLook.swift). */
+:root, :root[data-brain="claude"] { --fill: #bf5027; --deep: #a94320; --tint-l: #ad4822; --tint-d: #f5a079; --glow: #f08a54; --second: #f7c04a; }
+:root[data-brain="chatGPT"] { --fill: #2168e0; --deep: #1652be; --tint-l: #1c5bc9; --tint-d: #86b7ff; --glow: #4b92ff; --second: #5fd4f5; }
+:root[data-brain="siri"]    { --fill: #7a48dc; --deep: #6033bc; --tint-l: #6a3bc9; --tint-d: #c3a5ff; --glow: #9a6bff; --second: #55c8f2; }
+:root[data-brain="apple"]   { --fill: #ce3467; --deep: #ae2355; --tint-l: #b92a59; --tint-d: #ff9bbb; --glow: #ff6f9c; --second: #ffae5c; }
+:root[data-brain="ollama"]  { --fill: #56606f; --deep: #414a58; --tint-l: #48525f; --tint-d: #c5cfdd; --glow: #93a3b8; --second: #c9d3df; }
+:root[data-brain="server"]  { --fill: #0e7c76; --deep: #08625d; --tint-l: #0b6a65; --tint-d: #6ed8cf; --glow: #35bdb2; --second: #9bdd7c; }
 :root {
-  --bg: #fbf3ea;
-  --card: #fffaf4;
-  --peach: #f7e6d2;
-  --ink: #3a2a1f;
-  --muted: #7a6452;
-  --accent: #d9774b;
-  --accent-dark: #b85d34;
-  --line: #ecdccb;
+  --page: #fbfaf9;
+  --ink: #2f2a26;
+  --muted: #6f655d;
+  --tint: var(--tint-l);
+  --accent: var(--fill);
+  --accent-dark: var(--tint);
+  --bg: color-mix(in srgb, var(--glow) 5%, var(--page));
+  --card: color-mix(in srgb, var(--glow) 3%, #fff);
+  --peach: color-mix(in srgb, var(--glow) 26%, var(--page));
+  --peach2: color-mix(in srgb, var(--second) 22%, var(--page));
+  --line: color-mix(in srgb, var(--glow) 16%, #e9e4df);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1f1915;
-    --card: #2a221c;
-    --peach: #33281f;
-    --ink: #f4e9dd;
-    --muted: #bba48f;
-    --accent: #e48a5e;
-    --accent-dark: #f0a07a;
-    --line: #3d3128;
+    --page: #1d1c1f;
+    --ink: #f2eeea;
+    --muted: #b3aba4;
+    --tint: var(--tint-d);
+    --card: color-mix(in srgb, var(--glow) 6%, #26252a);
+    --peach: color-mix(in srgb, var(--glow) 22%, var(--page));
+    --peach2: color-mix(in srgb, var(--second) 14%, var(--page));
+    --line: color-mix(in srgb, var(--glow) 18%, #34323a);
   }
 }
+body, .hero, .features li, .note, .tricks button, .pets li, .download, .brains button { transition: background-color .45s ease, background .45s ease, border-color .45s ease, color .45s ease; }
+@media (prefers-reduced-motion: reduce) { body, .hero, .features li, .note, .tricks button, .pets li, .download, .brains button { transition: none; } }
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -40,7 +52,7 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
 .hero {
   text-align: center;
   padding: 4rem 1.25rem 3.5rem;
-  background: radial-gradient(ellipse at top, var(--peach), var(--bg) 70%);
+  background: radial-gradient(ellipse at 30% 0%, var(--peach), transparent 60%), radial-gradient(ellipse at 80% 10%, var(--peach2), transparent 55%), var(--bg);
 }
 .hero h1 { font-size: clamp(2.6rem, 7vw, 3.8rem); margin: .4rem 0 .3rem; letter-spacing: -.02em; }
 .pitch { font-size: 1.25rem; color: var(--muted); max-width: 30rem; margin: 0 auto 1.8rem; }
@@ -185,10 +197,10 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
   font-size: 1.15rem;
   font-weight: 600;
   text-decoration: none;
-  box-shadow: 0 6px 18px rgba(185, 93, 52, .28);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--fill) 35%, transparent);
   transition: transform .15s ease, background .15s ease;
 }
-.download:hover { background: #c9673c; transform: translateY(-1px); }
+.download:hover { background: var(--deep); transform: translateY(-1px); }
 .download:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .download svg { width: 1.25rem; height: 1.25rem; }
 
@@ -318,3 +330,32 @@ footer p { margin: .3rem 0; }
 @keyframes claw { from { opacity: 0; scale: .4; } to { opacity: 1; scale: 1; } }
 @keyframes sign { from { opacity: 0; scale: .3; rotate: -20deg; } to { opacity: 1; scale: 1; rotate: 6deg; } }
 @media (max-width: 420px) { .treats { font-size: 1rem; padding-inline: 1.1rem; } .mini-aster { width: 80px; height: 87px; background-size: 640px 1300px; } }
+
+/* The assistant picker, like the cards in the app's welcome guide. */
+.brains-label { margin: 2rem 0 .6rem; font-weight: 600; }
+.brains { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; max-width: 46rem; margin: 0 auto; }
+.brains button {
+  font: inherit;
+  font-size: .92rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  padding: .35rem .9rem .35rem .4rem;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+.brains button:hover { border-color: var(--tint); }
+.brains button:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
+.brains button[aria-checked="true"] { border: 2px solid var(--tint); background: color-mix(in srgb, var(--tint) 10%, var(--card)); }
+.tile { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #fff; flex: none; }
+.tile svg { width: 18px; height: 18px; }
+.tile.claude { background: linear-gradient(#bf5027, #a94320); }
+.tile.chatGPT { background: linear-gradient(#2168e0, #1652be); }
+.tile.siri { background: linear-gradient(#7a48dc, #6033bc); }
+.tile.apple { background: linear-gradient(#ce3467, #ae2355); }
+.tile.ollama { background: linear-gradient(#56606f, #414a58); }
+.tile.server { background: linear-gradient(#0e7c76, #08625d); }
