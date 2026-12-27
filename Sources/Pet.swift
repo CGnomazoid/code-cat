@@ -144,6 +144,9 @@ final class Pet: NSObject, NSWindowDelegate {
     var hidden = false
     var followHides = false, fullScreenHides = false  // why she's hidden: her assistant's app is closed, or something's full screen
     var nextFullScreenCheck = 0.0
+    var dropTarget: DropTarget?       // the window she'd sit on if you let go now
+    var nextDropCheck = 0.0
+    let dropGlow = DropGlow()
     var restingTick = 0
     var calm: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled }
     var isCalm = false               // Reduce Motion or Low Power Mode: she mostly just sits
@@ -225,7 +228,9 @@ final class Pet: NSObject, NSWindowDelegate {
             self.dragging = false
             self.carried = false
             if moved {
-                self.keepOnScreen(); self.savePosition()
+                self.keepOnScreen()
+                if self.perchWhereDropped() { return }
+                self.savePosition()
                 self.roaming.placed = self.now
                 self.play(.jump)
             } else {
@@ -738,6 +743,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let t = now
         checkClaude(t)
         checkFullScreen(t)
+        updateDropTarget(t, mouse: mouse)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
         updateThought(t)
         updateToy(t)
@@ -935,10 +941,8 @@ final class Pet: NSObject, NSWindowDelegate {
             if playing?.toy.kind == .yarn { add("Put Yarn Away", #selector(putToyAway), to: play) }
             m.addItem(withTitle: "Play With Me", action: nil, keyEquivalent: "").submenu = play
         }
-        if store.bool(forKey: "roam") || perches || stayPut {
-            add("Stay Put", #selector(toggleStayPut), stayPut, to: m)
-            m.addItem(.separator())
-        }
+        m.addItem(withTitle: "Where Should I Sit?", action: nil, keyEquivalent: "").submenu = sitMenu()
+        m.addItem(.separator())
         let brains = NSMenu()
         for b in Brain.allCases {
             add(b.name, #selector(chooseBrain(_:)), b == brain, to: brains)

@@ -227,7 +227,7 @@ private struct GeneralSettings: View {
     private func movingFooter(_ name: String, _ g: Gender) -> String {
         let moving = roam ? "When \(name) covers a window, \(g.she) walks to an empty spot nearby. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
             : "When \(name) covers a window, \(g.she) can walk to an empty spot nearby."
-        return perch ? moving + " \(g.She) sits on top of Claude, or any app you stay in for a minute or two. To keep \(g.her) in one place, right-click \(g.her) and choose Stay Put." : moving
+        return perch ? moving + " \(g.She) sits on top of any app you stay in for a minute or two. To pick an app for \(g.her), or keep \(g.her) in one place, right-click \(g.her) and open Where Should I Sit?" : moving
     }
 }
 
