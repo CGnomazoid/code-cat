@@ -39,6 +39,37 @@ jobs:
           echo "VERSION=${major:-1}.${minor:-0}.$(( ${patch:-0} + 1 ))" >> "$GITHUB_ENV"
           echo "LAST=$last" >> "$GITHUB_ENV"
 
+      # The "Code Cat Signing" certificate, so updates keep the permissions people gave the last version.
+      # It lives in two repository secrets: MACOS_CERTIFICATE (the .p12, base64) and MACOS_CERTIFICATE_PWD.
+      # It goes into a throwaway keychain that the last step deletes. Without the secrets, builds are ad hoc.
+      - name: Load the signing certificate
+        if: env.VERSION
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
+        run: |
+          if [[ -z "$MACOS_CERTIFICATE" || -z "$MACOS_CERTIFICATE_PWD" ]]; then
+            echo "::warning::No signing certificate in this repository's secrets, so this release is signed ad hoc and updates will ask for permissions again."
+            echo "CODECAT_SIGN_ID=-" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          p12="$RUNNER_TEMP/signing.p12"
+          kcpass=$(openssl rand -hex 24)
+          echo "::add-mask::$kcpass"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$p12"
+          security create-keychain -p "$kcpass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$kcpass" "$keychain"
+          security import "$p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PWD" -f pkcs12 -T /usr/bin/codesign >/dev/null
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -p codesigning "$keychain" | grep -qF '"Code Cat Signing"' \
+            || { echo "::error::The certificate in MACOS_CERTIFICATE isn't named Code Cat Signing."; exit 1; }
+          echo "CODECAT_SIGN_ID=Code Cat Signing" >> "$GITHUB_ENV"
+          echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
       - name: Build Code Cat.dmg
         if: env.VERSION
         run: BUILD=$GITHUB_RUN_NUMBER ./make-dmg.sh
@@ -50,7 +81,12 @@ jobs:
           hdiutil attach -quiet -readonly -nobrowse -mountpoint "$disk" "Code Cat.dmg"
           app="$disk/Code Cat.app"
           codesign --verify --deep --strict "$app"
-          codesign -dv "$app" 2>&1 | grep -q '^Signature=adhoc'
+          if [[ "$CODECAT_SIGN_ID" == - ]]; then
+            codesign -dv "$app" 2>&1 | grep -q '^Signature=adhoc'
+          else
+            codesign -dv --verbose=2 "$app" 2>&1 | grep -qx 'Authority=Code Cat Signing' \
+              || { echo "::error::Code Cat.app isn't signed with Code Cat Signing."; codesign -dv --verbose=2 "$app"; exit 1; }
+          fi
           [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$VERSION" ]]
           [[ -L "$disk/Applications" && -s "$disk/.DS_Store" ]]
           hdiutil detach -quiet "$disk"
@@ -68,3 +104,9 @@ jobs:
             echo "**The first time you open it, your Mac will block it.** Apple hasn't checked this app. The README shows [how to get past the warning](https://github.com/$GITHUB_REPOSITORY#getting-past-the-security-warning)."
           } > notes.md
           gh release create "v$VERSION" "Code Cat.dmg#Code Cat.dmg" --target "$GITHUB_SHA" --title "Code Cat $VERSION" --notes-file notes.md
+
+      - name: Delete the signing keychain
+        if: always()
+        run: |
+          [[ -n "$SIGNING_KEYCHAIN" ]] && security delete-keychain "$SIGNING_KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/signing.p12"

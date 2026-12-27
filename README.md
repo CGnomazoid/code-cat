@@ -189,7 +189,7 @@ To make one: Keychain Access > Certificate Assistant > Create a Certificate, nam
 
 - **Back it up.** Export it from Keychain Access (My Certificates, right-click, Export, `.p12` with a password) and keep the file somewhere safe. If it's lost, a new certificate counts as a new maker, and everyone allows the permissions again.
 - **The first build after switching** still asks once, since the copy before it was signed ad hoc.
-- **Releases** are built on GitHub, which doesn't have this certificate, so they're still signed ad hoc.
+- **Releases** are built on GitHub, which signs them with the same certificate from two repository secrets: `MACOS_CERTIFICATE` (the `.p12`, base64) and `MACOS_CERTIFICATE_PWD`. Without them, as in a fork, releases are signed ad hoc.
 
 
 Builds from `nightly` (or any branch except `main`) also get a Developer page in Settings, with Reset Code Cat to start over like a new install. It isn't in the download.
