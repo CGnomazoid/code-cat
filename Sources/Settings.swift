@@ -70,6 +70,13 @@ struct SettingsView: View {
     private var pages: [Page] { Page.allCases.filter { $0 != .developer || actions.dev != nil } }
     private var page: Page { Page(rawValue: tab).flatMap { pages.contains($0) ? $0 : nil } ?? .general }
 
+    /// Wide enough for the longest page name, icon and padding included, so none is cut off.
+    private var sidebarWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widest = pages.map { ($0.name as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return max(200, ceil(widest) + 96)
+    }
+
     /// The Mac's own sidebar and grouped forms, so it looks and behaves like any other Mac app's settings.
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
@@ -79,7 +86,7 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 220)
+            .navigationSplitViewColumnWidth(min: sidebarWidth, ideal: sidebarWidth, max: sidebarWidth + 40)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
@@ -99,7 +106,8 @@ struct SettingsView: View {
         .defaultAppStorage(store)
     }
 
-    static let size = CGSize(width: 680, height: 600)
+    static let size = CGSize(width: 700, height: 600)
+    static let shortest: CGFloat = 440
 }
 
 /// A label and a button, centered on each other.
@@ -510,14 +518,19 @@ private struct CodeSettings: View {
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    private var store: UserDefaults?
     var onClose: () -> Void = {}
 
     func show(store: UserDefaults, actions: SettingsActions, tab: Int = 0) {
+        self.store = store
         if window == nil {
-            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            // Taller or shorter, like System Settings, but always the same width.
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Code Cat Settings"
             w.isReleasedWhenClosed = false
             w.toolbarStyle = .unified
+            w.contentMinSize = CGSize(width: SettingsView.size.width, height: SettingsView.shortest)
+            w.contentMaxSize = CGSize(width: SettingsView.size.width, height: .greatestFiniteMagnitude)
             w.delegate = self
             window = w
         }
@@ -527,7 +540,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             host.sizingOptions = []
             host.sceneBridgingOptions = [.title, .toolbars]
             window?.contentViewController = host
-            window?.setContentSize(SettingsView.size)
+            let saved = store.double(forKey: "settingsHeight"), room = (NSScreen.main?.visibleFrame.height ?? 900) - 60
+            window?.setContentSize(CGSize(width: SettingsView.size.width, height: min(max(saved > 0 ? saved : SettingsView.size.height, SettingsView.shortest), room)))
             window?.center()
         }
         NSApp.activate()
@@ -539,5 +553,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var frame: NSRect? { window?.isVisible == true ? window?.frame : nil }
     func move(to p: NSPoint) { window?.setFrameOrigin(p) }
     func windowWillClose(_ n: Notification) { onClose() }
+    /// Opens at the height they left it.
+    func windowDidEndLiveResize(_ n: Notification) {
+        guard let w = window else { return }
+        store?.set(w.contentRect(forFrameRect: w.frame).height, forKey: "settingsHeight")
+    }
     func close() { window?.close() }
 }

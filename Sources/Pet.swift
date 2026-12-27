@@ -969,13 +969,20 @@ final class Pet: NSObject, NSWindowDelegate {
         m.addItem(withTitle: "Choose Pet", action: nil, keyEquivalent: "").submenu = pets
         m.addItem(.separator())
         if !waiting.isEmpty { add("Show Waiting Session", #selector(showWaiting), to: m) }
-        add(updates.newer.map { "Update to \($0.version)…" } ?? "Check for Updates…", #selector(checkForUpdates), to: m)
+        // Only when there's something to get. Checking by hand is in Settings > Updates.
+        if let r = updates.newer { add("Update to \(r.version)…", #selector(checkForUpdates), to: m) }
+        add("Do More…", #selector(openAdvanced), to: m)
         add("Settings…", #selector(openSettings), to: m)
         m.addItem(.separator())
         add("Support the Developer…", #selector(supportDeveloper), to: m)
         add("Quit Code Cat", #selector(quit), to: m)
     }
     /// Support for whoever makes Code Cat. Only from the menu and Settings, never a pop-up.
+    /// The extras that each need a permission: Settings > Advanced.
+    @objc func openAdvanced() {
+        settings.close() // opens fresh, on the right tab
+        showSettings(tab: SettingsView.Page.advanced.rawValue)
+    }
     @objc func supportDeveloper() { NSWorkspace.shared.open(Support.page) }
 
     func resize(to size: Double) {
