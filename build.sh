@@ -52,8 +52,13 @@ cat > "$A/Info.plist" <<'P'
 <key>NSAppleEventsUsageDescription</key><string>Code Cat asks your music app to shuffle only when you press Demo next to Bob along when music plays. With Browse along with you on, it asks your browser only for the address of the page in front, so your pet can browse the same site on its phone.</string>
 </dict></plist>
 P
-# Releases set VERSION and BUILD; builds made here stay 1.0 (1).
-run plutil -replace CFBundleShortVersionString -string "${VERSION:-1.0}" "$A/Info.plist"
+# Releases set VERSION and BUILD. Builds made here take the newest release's number (build 1), so Settings
+# shows the real version and only offers an update when there's a newer one.
+[[ -z "$VERSION" ]] && GIT_TERMINAL_PROMPT=0 git fetch -q --tags origin 2>/dev/null || true  # release tags live on main
+TAGGED=$(git tag --list 'v[0-9]*' --sort=-v:refname 2>/dev/null | head -n 1)
+TAGGED=${TAGGED#v}
+[[ -z "$TAGGED" ]] && TAGGED=1.0
+run plutil -replace CFBundleShortVersionString -string "${VERSION:-$TAGGED}" "$A/Info.plist"
 run plutil -replace CFBundleVersion -string "${BUILD:-1}" "$A/Info.plist"
 # Turns on the Dev tab. Never in releases or on main.
 BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)

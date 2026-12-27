@@ -377,7 +377,8 @@ final class Updates {
 
     /// Downloads and checks the new version. It goes in when `Pet` finds a quiet moment.
     func get() async {
-        guard step == .resting, !isHomemade, let r = newer else { return }
+        // A copy someone built themselves is only replaced when they press Update Now.
+        guard step == .resting, !isHomemade || asked, let r = newer else { return }
         step = .downloading; problem = nil
         do { staged = try await UpdateRules.prepare(r, for: app, mine: mine, from: source); step = .ready }
         catch { fail(error); if problem == .wrongApp || problem == .needsNewerMac { store.set("\(r.version)", forKey: "updateBad") } }
@@ -602,10 +603,10 @@ struct UpdateSettings: View {
         }
         if let p = updates.problem { return p.localizedDescription }
         if let r = updates.newer {
-            if updates.isHomemade { return "Version \(r.version) is out. You built this copy yourself, so I won't replace it." }
+            if updates.isHomemade, updates.obstacle == nil { return "Version \(r.version) is out. Updating replaces the copy you built yourself." }
             return "Version \(r.version) is out." + (updates.obstacle.map { " " + $0.localizedDescription } ?? "")
         }
-        return updates.latest == nil ? "This is the version you have." : "You have the newest version."
+        return updates.latest == nil ? "This is the version you have." : "You're up to date."
     }
 
     var body: some View {
@@ -619,7 +620,7 @@ struct UpdateSettings: View {
                 if updates.step == .ready, !updates.asked { Button("Switch Now") { updates.asked = true } }
                 else if updates.isBusy { ProgressView().controlSize(.small) }
                 else if updates.newer != nil {
-                    if updates.isHomemade || updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) } }
+                    if updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) }.buttonStyle(.borderedProminent) }
                     else { Button("Update Now", action: update).buttonStyle(.borderedProminent) }
                 } else { Button("Check for Updates") { Task { await updates.check() } } }
             }
