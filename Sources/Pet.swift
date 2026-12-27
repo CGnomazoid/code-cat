@@ -57,6 +57,7 @@ final class Pet: NSObject, NSWindowDelegate {
     let bubble = Bubble()
     let settings = SettingsWindow()
     let welcome = WelcomeWindow()
+    lazy var updates = Updates(store: store)
     lazy var menuBar = MenuBar { [weak self] in self?.fill($0, fromMenuBar: true) }
     var chat: Chat?
     var brain = Brain.claude
@@ -383,8 +384,9 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     /// Something she has to tell you herself, in her bubble.
-    func say(_ s: String) {
+    func say(_ s: String, offers: [BubbleText.Offer] = []) {
         closeBubble()
+        bubble.model.offers = offers
         bubble.model.problem = nil; bubble.model.busy = false; bubble.model.answer = s
         bubble.open()
     }
@@ -396,7 +398,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let picture = bar.picture
         bar.picture = nil
         if chat?.brain != brain { chat = Chat(brain: brain, store: store) }
-        bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.busy = true
+        bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.offers = []; bubble.model.busy = true
         bubble.open()
         play(.paw, loop: true)
         chat?.ask(text, picture: picture, as: sprites.name, onText: { [weak self] all in
@@ -621,6 +623,7 @@ final class Pet: NSObject, NSWindowDelegate {
         updateThought(t)
         updateToy(t)
         updateGoingHome(t)
+        updateUpdates(t)
         if hidden { ear = nil; earFor = nil; return }
         if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
@@ -835,6 +838,7 @@ final class Pet: NSObject, NSWindowDelegate {
         m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets
         m.addItem(.separator())
         if !waiting.isEmpty { add("Show Waiting Session", #selector(showWaiting), to: m) }
+        add(updates.newer.map { "Update to \($0.version)…" } ?? "Check for Updates…", #selector(checkForUpdates), to: m)
         add("Settings…", #selector(openSettings), to: m)
         add("Quit Code Cat", #selector(quit), to: m)
     }
@@ -973,6 +977,7 @@ final class Pet: NSObject, NSWindowDelegate {
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
             allowAccess: { [weak self] in self?.askForAccess() }, allowScreen: { [weak self] in self?.askForScreen() },
+            updates: updates, update: { [weak self] in self?.updateNow() },
             dev: devActions), tab: tab)
     }
 

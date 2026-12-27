@@ -294,6 +294,9 @@ enum Keychain {
         return String(decoding: d, as: UTF8.self)
     }
 
+    /// Looks without reading it, so macOS has nothing to ask.
+    static var hasKey: Bool { SecItemCopyMatching(item as CFDictionary, nil) == errSecSuccess }
+
     static func save(_ key: String) {
         SecItemDelete(item as CFDictionary)
         guard !key.isEmpty else { return }

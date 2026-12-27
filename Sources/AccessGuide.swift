@@ -37,6 +37,7 @@ enum AccessGuide {
         c.cacheDisplay(in: c.bounds, to: rep)
         return (rep.representation(using: .png, properties: [:]), c.spoken)
     }
+    static var isOpen: Bool { guide != nil }
 }
 
 /// What the person has allowed so far.

@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 extension Pet {
@@ -389,6 +390,7 @@ extension Pet {
         expect("reasoning is hidden", Chat.withoutThinking("<think>hm</think>\n\nHi") == "Hi" && Chat.withoutThinking("<think>hm") == "" && Chat.withoutThinking("<th") == "" && Chat.withoutThinking("a < b") == "a < b")
         expect("plain http only at home", ["http://localhost:1/v1", "http://192.168.1.5/v1", "http://mini.local/v1", "https://api.example.com/v1"].allSatisfy { (try? Server.url($0, "x")) != nil }
             && ["http://api.example.com/v1", "http://192.168.evil.com/v1", "http://10.0.0.1.evil.com", "ftp://localhost", "", "localhost:1234"].allSatisfy { (try? Server.url($0, "x")) == nil })
+        await checkUpdates(into: dir)
         exit(0)
     }
 
@@ -1186,5 +1188,236 @@ extension Pet {
         for i in 0..<240 { g.move(to: 60 + Double(i) / 30) }
         let phase = g.beats - (60 + 239.0 / 30 - 50.2) / 0.5
         expect("settles onto the beat", abs(phase - phase.rounded()) < 0.02)
+    }
+}
+
+extension Pet {
+    /// `--check-updates DIR`, also part of `--check`. A made-up release feed and small stand-ins for the app, all in a temporary folder:
+    /// never the internet, never /Applications.
+    func checkUpdates(into dir: String) async {
+        var bad = 0
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
+        let fm = FileManager.default, tmp = fm.temporaryDirectory.resolvingSymlinksInPath().appending(path: "codecat-check-updates-\(UUID().uuidString)")
+        func v(_ s: String) -> Version { Version(s)! }
+        func sh(_ tool: String, _ args: String...) {
+            let p = Process(); p.executableURL = URL(filePath: tool); p.arguments = args
+            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            do { try p.run(); p.waitUntilExit() } catch { print("FAIL couldn't run", tool) }
+        }
+        /// A stand-in: the real Info.plist with a few changes, a tiny program, signed the way releases are.
+        @discardableResult func fake(_ version: String, in folder: String, _ change: [String: Any?] = [:]) throws -> URL {
+            let app = tmp.appending(path: folder).appending(path: "Code Cat.app")
+            try fm.createDirectory(at: app.appending(path: "Contents/MacOS"), withIntermediateDirectories: true)
+            var info: [String: Any] = ["CFBundleIdentifier": "local.codecat", "CFBundleExecutable": "CodeCat", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": version, "CFBundleVersion": "9", "LSMinimumSystemVersion": "26.0"]
+            for (k, x) in change { info[k] = x }
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: app.appending(path: "Contents/Info.plist"))
+            try fm.copyItem(atPath: "/usr/bin/true", toPath: app.appending(path: "Contents/MacOS/CodeCat").path)
+            sh("/usr/bin/codesign", "--force", "--sign", "-", app.path)
+            return app
+        }
+        func version(_ app: URL) -> String? {
+            (try? PropertyListSerialization.propertyList(from: Data(contentsOf: app.appending(path: "Contents/Info.plist")), format: nil) as? [String: Any])?["CFBundleShortVersionString"] as? String
+        }
+        func feed(_ tag: String = "v1.0.7", name: String = "Code.Cat.dmg", size: Int = 1000, digest: String? = "sha256:" + String(repeating: "a", count: 64),
+                  link: String? = nil, draft: Bool = false, signed: Bool = false) -> Data {
+            func asset(_ n: String) -> [String: Any] {
+                ["name": n, "label": "Code Cat.dmg", "state": "uploaded", "size": size, "digest": digest as Any? ?? NSNull(),
+                 "browser_download_url": link ?? "https://github.com/CGnomazoid/code-cat/releases/download/\(tag)/\(n)"]
+            }
+            return try! JSONSerialization.data(withJSONObject: ["tag_name": tag, "draft": draft, "prerelease": false, "assets": [asset(name)] + (signed ? [asset(name + ".sig")] : []),
+                "body": "**What changed**\n\n- She finds updates **by herself**\n- Softer [purring](http://x)\n\n**To install,** download it."])
+        }
+        func fails(_ p: UpdateProblem, _ work: () async throws -> Void) async -> Bool { do { try await work(); return false } catch { return error as? UpdateProblem == p } }
+        func open(_ u: URL, _ ok: Bool) { chmod(u.path, ok ? 0o755 : 0o555) }
+        defer { try? fm.removeItem(at: tmp) }
+
+        do {
+            expect("versions go up in the right order", v("1.0.9") < v("1.0.10") && v("v1.0.6") < v("1.1") && v("1.0") == v("1.0.0") && !(v("1.0.6") < v("1.0.6")) && ["", "1.0-beta", "nightly", "1..0", "1.0.0.0.0", "9999999"].allSatisfy { Version($0) == nil })
+            let r = try Release(feed())
+            expect("reads a release and what's new in it", r.version == v("1.0.7") && r.file.lastPathComponent == "Code.Cat.dmg" && r.notes == ["She finds updates by herself", "Softer purring"])
+            let odd: [(String, Data)] = [("no fingerprint", feed(digest: nil)), ("short fingerprint", feed(digest: "sha256:abc")), ("plain http", feed(link: "http://github.com/CGnomazoid/code-cat/releases/download/v1/Code.Cat.dmg")),
+                ("another project", feed(link: "https://github.com/someone/code-cat/releases/download/v1/Code.Cat.dmg")), ("another site", feed(link: "https://github.com.example.com/CGnomazoid/code-cat/releases/download/v1/Code.Cat.dmg")),
+                ("a way out of the folder", feed(link: "https://github.com/CGnomazoid/code-cat/releases/download/../../../x/Code.Cat.dmg")), ("a draft", feed(draft: true)), ("another file", feed(name: "Other.dmg")), ("an odd version", feed("nightly")), ("a huge file", feed(size: 9_000_000_000)), ("not a release", Data("<html>".utf8))]
+            for (what, d) in odd { expect("turns down a release with \(what)", (try? Release(d)) == nil) }
+            expect("downloads only from GitHub, only over HTTPS", ["https://github.com/x", "https://release-assets.githubusercontent.com/x"].allSatisfy { OnlyGitHub.allows(URL(string: $0)) }
+                && ["http://github.com/x", "https://example.com/x", "https://github.com.example.com/x", "https://evilgithubusercontent.com/x", "file:///x"].allSatisfy { !OnlyGitHub.allows(URL(string: $0)) })
+
+            // What's inside the download.
+            let mine = v("1.0.6"), next = v("1.0.7")
+            func turnsDown(_ what: String, _ app: URL, as x: Version? = nil, _ p: UpdateProblem = .wrongApp) async { expect("turns down \(what)", await fails(p) { try UpdateRules.verify(app, is: x ?? next, mine: mine) }) }
+            let fresh = try fake("1.0.7", in: "disk")
+            expect("accepts the real thing", !(await fails(.wrongApp) { try UpdateRules.verify(fresh, is: next, mine: mine) }))
+            await turnsDown("another app", try fake("1.0.7", in: "a", ["CFBundleIdentifier": "com.example.other"]))
+            await turnsDown("a build from a branch", try fake("1.0.7", in: "b", ["CodeCatBranch": "nightly 1234567"]))
+            await turnsDown("a version other than it said", try fake("1.0.8", in: "c"))
+            await turnsDown("the same version", try fake("1.0.6", in: "d"), as: v("1.0.6"))
+            await turnsDown("an older version", try fake("1.0.5", in: "e"), as: v("1.0.5"))
+            await turnsDown("one for a newer macOS", try fake("1.0.7", in: "f", ["LSMinimumSystemVersion": "99.0"]), .needsNewerMac)
+            let hurt = try fake("1.0.7", in: "g")
+            try Data("changed".utf8).write(to: hurt.appending(path: "Contents/MacOS/CodeCat"))
+            await turnsDown("a damaged app", hurt)
+
+            // The download itself.
+            let home = try fake("1.0.6", in: "home"), feedDir = tmp.appending(path: "feed"), dmg = feedDir.appending(path: "Code.Cat.dmg")
+            try fm.createDirectory(at: feedDir, withIntermediateDirectories: true)
+            sh("/usr/bin/hdiutil", "create", "-quiet", "-volname", "Code Cat check", "-srcfolder", tmp.appending(path: "disk").path, "-format", "UDZO", dmg.path)
+            let whole = try Data(contentsOf: dmg), print1 = "sha256:" + (try UpdateRules.fingerprint(of: dmg))
+            let good = try Release(feed(size: whole.count, digest: print1)), here = UpdateSource.folder(feedDir)
+            var broken = whole; broken[whole.count / 2] ^= 1
+            for (what, data) in [("half a download", whole.prefix(whole.count / 2)), ("a changed download", broken)] {
+                let bytes = Data(data)
+                expect("throws away \(what)", await fails(.badDownload) { _ = try await UpdateRules.prepare(good, for: home, mine: mine, from: .init(latest: { Data() }, download: { try bytes.write(to: $1) })) })
+            }
+            expect("copes with no internet", await fails(.offline) { _ = try await UpdateRules.prepare(good, for: home, mine: mine, from: .none) })
+            open(home.deletingLastPathComponent(), false)
+            expect("notices a folder it can't change", await fails(.cantWrite) { _ = try await UpdateRules.prepare(good, for: home, mine: mine, from: here) })
+            open(home.deletingLastPathComponent(), true)
+            expect("won't update from a translocated spot", UpdateRules.obstacle(at: URL(filePath: "/private/var/folders/x/AppTranslocation/1/d/Code Cat.app")) == .onDisk)
+            let mount = tmp.appending(path: "mounted"), small = tmp.appending(path: "small")
+            for m in [mount, small] { try fm.createDirectory(at: m, withIntermediateDirectories: true) }
+            sh("/usr/bin/hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint", mount.path, dmg.path)
+            expect("won't update while running from the disk image", UpdateRules.obstacle(at: mount.appending(path: "Code Cat.app")) == .onDisk)
+            sh("/usr/bin/hdiutil", "detach", "-quiet", "-force", mount.path)
+            // A disk with next to nothing left on it.
+            sh("/usr/bin/hdiutil", "create", "-quiet", "-size", "3m", "-fs", "HFS+", "-volname", "Code Cat small", tmp.appending(path: "small.dmg").path)
+            sh("/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", small.path, tmp.appending(path: "small.dmg").path)
+            let tight = small.appending(path: "Code Cat.app")
+            try fm.copyItem(at: home, to: tight)
+            let free = (try? small.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
+            try Data(count: max(free - 40_000, 0)).write(to: small.appending(path: "filler"))
+            expect("stops when the disk is full, and leaves the app alone", await fails(.noRoom) { _ = try await UpdateRules.prepare(good, for: tight, mine: mine, from: here) })
+            expect("the app on the full disk still checks out", !(await fails(.wrongApp) { try UpdateRules.verify(tight, is: mine, mine: v("1.0")) }))
+            sh("/usr/bin/hdiutil", "detach", "-quiet", "-force", small.path)
+
+            // The extra lock, with a key made up on the spot.
+            let secret = Curve25519.Signing.PrivateKey(), pub = secret.publicKey.rawRepresentation.base64EncodedString()
+            let locked = try Release(feed(size: whole.count, digest: print1, signed: true))
+            expect("with a signing key, unsigned releases are turned down", await fails(.wrongApp) { _ = try await UpdateRules.prepare(good, for: home, mine: mine, from: here, key: pub) })
+            try Data(Curve25519.Signing.PrivateKey().signature(for: whole).base64EncodedString().utf8).write(to: feedDir.appending(path: "Code.Cat.dmg.sig"))
+            expect("and so are ones signed by someone else", await fails(.wrongApp) { _ = try await UpdateRules.prepare(locked, for: home, mine: mine, from: here, key: pub) })
+            try Data(secret.signature(for: whole).base64EncodedString().utf8).write(to: feedDir.appending(path: "Code.Cat.dmg.sig"))
+            let signed = try await UpdateRules.prepare(locked, for: home, mine: mine, from: here, key: pub)
+            expect("a properly signed one is fine", version(signed) == "1.0.7" && version(home) == "1.0.6")
+            try fm.removeItem(at: signed.deletingLastPathComponent())
+
+            // Putting it in place, and going back when that doesn't work out.
+            for (what, gone, throwsIt) in [("won't open", true, true), ("quits right away", true, false), ("never gets going", false, false)] {
+                let s = try await UpdateRules.prepare(good, for: home, mine: mine, from: here)
+                var stopped = false, during: String?
+                let undone = await fails(.didntStart) {
+                    try await UpdateRules.install(s, over: home, version: next, mine: mine, patience: 0.4) { app, _ in
+                        during = version(app)
+                        if throwsIt { throw URLError(.unknown) }
+                        return .init(isGone: { gone }, stop: { stopped = true })
+                    }
+                }
+                expect("the old one comes back when the new one \(what)", undone && during == "1.0.7" && version(home) == "1.0.6" && stopped != throwsIt && !fm.fileExists(atPath: s.path))
+            }
+
+            // The whole way, the way she does it.
+            for k in ["updateNext", "updateBad", "updateTold", "updateNotes", "ranVersion", "allowed", "checkUpdates", "autoUpdate"] { store.removeObject(forKey: k) }
+            var date = 1_000_000_000.0
+            let u = Updates(store: store), before = (updates, onCall)
+            updates = u; onCall = { nil }
+            u.app = home; u.mine = mine; u.isHomemade = false; u.isOn = true; u.clock = { date }
+            let answer = feed(size: whole.count, digest: print1)
+            try answer.write(to: feedDir.appending(path: "release.json"))
+            testClock = 50_000; lastTick = 50_000; hidden = false; welcome.close(); settings.close()
+            bar.setText(""); bar.apply(.handle); closeBubble(); sit()
+            /// Time passes for her while the real work goes on.
+            func go(_ seconds: Double = 6, until done: () -> Bool = { false }) async {
+                let end = ProcessInfo.processInfo.systemUptime + seconds
+                while ProcessInfo.processInfo.systemUptime < end, !done() { testClock! += 1; updateUpdates(testClock!); try? await Task.sleep(for: .milliseconds(15)) }
+            }
+            u.source = .none
+            await go { u.problem != nil }
+            expect("no internet: she says nothing and tries again later", u.problem == .offline && !bubble.isOpen && !u.isDue && store.double(forKey: "updateNext") > date + 3600)
+            u.source = .init(latest: { throw UpdateProblem.tooManyChecks }, download: { _, _ in })
+            date += 6 * 3600
+            await go { u.problem == .tooManyChecks }
+            expect("GitHub is busy: the same", u.problem == .tooManyChecks && !bubble.isOpen && !u.isDue)
+            u.source = here; date += 6 * 3600
+            bar.setText("half a thought")
+            await go(1) { bubble.isOpen }
+            expect("finds the new one, but doesn't interrupt a draft", u.newer?.version == next && !bubble.isOpen)
+            bar.setText("")
+            await go { bubble.isOpen }
+            expect("tells you once, with a button", bubble.model.answer.hasPrefix("Version 1.0.7 of me is out!") && bubble.model.offers.map(\.title) == ["Update Now"] && version(home) == "1.0.6")
+            bubble.place(feet: feet, cat: catSize, in: screenArea)
+            await picture(of: bubble.panel.contentView, dir + "/update-news.png")
+            closeBubble()
+            await go(0.5)
+            expect("and not again", !bubble.isOpen && menu().items.contains { $0.title == "Update to 1.0.7…" })
+            date += 86400 + 1800 // with her bit of slack
+            expect("looks again after a day", !u.isBusy && u.isDue)
+            store.set(false, forKey: "checkUpdates"); expect("not with the switch off", !u.isDue); store.set(true, forKey: "checkUpdates")
+            u.isHomemade = true; expect("never by itself in a build of your own", !u.isDue)
+            await u.get(); expect("which is never replaced", u.staged == nil && version(home) == "1.0.6"); u.isHomemade = false
+            for (name, dark) in [("light", false), ("dark", true)] {
+                showSettings()
+                settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                await picture(of: settings.content?.superview, dir + "/update-settings-\(name).png")
+                settings.close()
+            }
+            // By herself.
+            store.set(true, forKey: "autoUpdate"); u.nextLook = 0
+            welcome.close(); bar.apply(.compose)
+            await go { u.step == .ready }
+            for _ in 0..<5 { testClock! += 2; if isFree { expect("waits while you type", false) } }
+            expect("gets it ready while you type, and waits", u.step == .ready && !isFree && version(home) == "1.0.6")
+            bar.apply(.handle); bar.setText("")
+            let checks: [(String, () -> Void, () -> Void)] = [("a chat", { self.say("hi") }, { self.closeBubble() }), ("a drag", { self.dragging = true }, { self.dragging = false }),
+                ("a call", { self.onCall = { .call } }, { self.onCall = { nil } }), ("the guide", { self.openWelcome() }, { self.welcome.close(); self.stopRunning(); self.sit() }), ("Settings", { self.showSettings() }, { self.settings.close() })]
+            for (what, start, end) in checks { sit(); start(); let busy = !isFree; end(); sit(); expect("waits for \(what)", busy && isFree) }
+            onCall = { .other }; let waits = !isFree; u.asked = true
+            expect("a busy microphone doesn't hold it up once you've clicked", waits && isFree); u.asked = false; onCall = { nil }
+            var asked: URL?
+            await installUpdate { app, hello in asked = app; try Data().write(to: hello); return .init(isGone: { false }, stop: {}) }
+            expect("then the new one is in place and the old one is cleaned up", asked == home && version(home) == "1.0.7" && u.staged == nil)
+            expect("and it's a whole, working copy", !(await fails(.wrongApp) { try UpdateRules.verify(home, is: next, mine: mine) }))
+            settings.close(); updateMenuBar(); panel.orderFrontRegardless()
+
+            // The new version's first launch.
+            let new = Updates(store: store); new.mine = next; updates = new
+            let notes = store.stringArray(forKey: "updateNotes")
+            store.set(["press", "screen", "key"], forKey: "allowed")
+            let kept = (store.string(forKey: "feet"), store.bool(forKey: "autoUpdate"))
+            store.set("1.0.6", forKey: "ranVersion")
+            noticeUpdate()
+            expect("the new version knows it was updated", store.string(forKey: "ranVersion") == "1.0.7" && notes?.first == "She finds updates by herself" && kept.0 == NSStringFromPoint(feet) && kept.1)
+            for _ in 0..<40 where !bubble.isOpen { try? await Task.sleep(for: .milliseconds(100)) }
+            expect("and says so", bubble.model.answer.hasPrefix("All done! I'm version 1.0.7 now."))
+            greet(lost: ["press", "screen"], had: ["press", "screen"], notes: [])
+            expect("explains which permissions the Mac wants again", bubble.model.answer.contains("press Send and start voice for you and see the screen") && bubble.model.offers.map(\.title) == ["Allow Accessibility", "Allow Screen"])
+            await picture(of: bubble.panel.contentView, dir + "/update-permissions.png")
+            greet(lost: [], had: ["press"], notes: ["Softer purring"])
+            expect("or just what's new, if nothing was lost", bubble.model.offers.isEmpty && bubble.model.answer.contains("• Softer purring") && !bubble.model.answer.contains("OK again"))
+            closeBubble()
+            noticeUpdate(); try? await Task.sleep(for: .seconds(2.3))
+            expect("only the first time", !bubble.isOpen)
+
+            // One that doesn't work isn't tried over and over.
+            let back = try fake("1.0.6", in: "again"), w = Updates(store: store)
+            updates = w; w.app = back; w.mine = mine; w.isHomemade = false; w.isOn = true; w.clock = { date }; w.source = here
+            date += 3 * 86400; sit()
+            await go { w.step == .ready }
+            await installUpdate { _, _ in .init(isGone: { true }, stop: {}) }
+            expect("a version that won't start is undone", version(back) == "1.0.6" && w.problem == .didntStart && w.isBad && panel.isVisible)
+            closeBubble(); date += 86400
+            await go(1.5) { w.isBusy && w.step != .checking }
+            expect("and not tried again by itself", w.step == .resting && version(back) == "1.0.6")
+            closeBubble()
+            (updates, onCall) = before
+        } catch { expect("updates: \(error)", false) }
+        for k in ["updateNext", "updateBad", "updateTold", "updateNotes", "ranVersion", "allowed", "checkUpdates", "autoUpdate"] { store.removeObject(forKey: k) }
+        testClock = nil
+        print(bad == 0 ? "updates: all fine" : "updates: \(bad) FAILED")
+    }
+
+    private func picture(of view: NSView?, _ path: String) async {
+        try? await Task.sleep(for: .milliseconds(600))
+        guard let v = view, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return print("FAIL no picture for", path) }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
     }
 }

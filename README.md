@@ -149,6 +149,16 @@ When things are quiet, she curls up on top of a window that hasn't moved in a wh
 
 It works without any permission, but then she only knows where your windows are. If one window fills your screen, the best she can do is go to its edge. Allow **Screen Recording** and she can find empty spots inside windows too. Code Cat has to quit and reopen after you allow it, and your Mac may check with you again now and then.
 
+### Updates
+
+About once a day she asks GitHub whether there's a newer version. If there is, she tells you in a speech bubble, and you click **Update Now**. She's gone for a few seconds, then comes back in the same spot with everything the way you had it.
+
+To look yourself, right-click her and choose **Check for Updates…**. In **Settings… › General › Updates** you can see what's new, turn on **Update automatically**, or turn the daily check off. Automatic updates wait until you're not using her or your microphone.
+
+**After an update, your Mac asks for permissions again.** It ties permissions like Accessibility and Screen Recording to the exact copy of the app, so to your Mac each new version is a stranger. She'll tell you which ones she needs. If Code Cat is already on the list in System Settings but it doesn't work, remove it and add it again. This is also because I don't pay Apple the 100 dollars a year.
+
+If an update goes wrong, the version you had stays or comes back. Versions up to 1.0.6 can't update themselves, so download the next one by hand once.
+
 ### Remove her
 
 Turn off **Open at login** if you turned it on, quit Code Cat, and drag it to the Trash.
@@ -171,6 +181,22 @@ open "Code Cat.app"
 It's all Swift, no dependencies. If you don't have an Apple Development certificate, you might have to allow Accessibility again every time you rebuild.
 
 Builds from any branch except `main` also get a Dev tab in Settings. It isn't in the download.
+
+They can check for updates but never replace themselves.
+
+## How updates are checked
+
+Releases aren't signed with an Apple certificate, so their signature doesn't prove who made them. Before anything is replaced, she checks that:
+
+- the release and the file came from this project on GitHub, over HTTPS
+- the file matches the SHA-256 fingerprint GitHub lists for it
+- what's inside is Code Cat, undamaged, and newer than what you have
+
+That protects you from broken, half-finished or swapped downloads. It does **not** protect you if someone takes over this GitHub account or its build, since they could publish a release that passes all of this. Leave **Update automatically** off if you'd rather look first.
+
+Your Mac's "can't check for malicious software" warning only shows up for files a browser downloaded. Updates she downloads herself don't get that mark, so **you won't see that warning for an update**. She doesn't remove the mark from anything or change any security setting.
+
+The new version is put together next to the old one and they trade places in one step. If the new one doesn't open and report back within 30 seconds, they trade back.
 
 ## Pet sheet format
 
@@ -221,6 +247,7 @@ I don't have a server and I don't collect anything.
 - **Little thoughts** are written on your Mac, by Apple Intelligence or by me ahead of time. She only knows the name of the app you're using and what kind of app it is, never what's in it. They only pop up while your Mac is plugged in, and nothing is sent anywhere.
 - **The phone:** she checks which app is using the microphone or playing music, so the phone can show it. She doesn't listen, and doesn't know who you're talking to.
 - **React to the music** is off until you turn it on. Then she listens to your music app, and only that app, for the beat and how loud it is. Nothing is recorded, and it never leaves your Mac.
+- **Updates:** about once a day she asks GitHub for the newest version of Code Cat. Nothing about you or your Mac goes along, but GitHub sees your internet address, like any website you visit. You can turn it off in Settings.
 - **Notifications:** she can tell that one popped up, not what it says.
 - **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.
 

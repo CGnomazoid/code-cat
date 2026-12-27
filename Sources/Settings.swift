@@ -19,6 +19,8 @@ struct SettingsActions {
     var restartGuide: () -> Void
     var allowAccess: () -> Void
     var allowScreen: () -> Void
+    var updates: Updates
+    var update: () -> Void
     var dev: DevActions?
 }
 
@@ -140,6 +142,7 @@ private struct GeneralSettings: View {
                 Toggle("Show in the menu bar", isOn: $menuBar)
                 if brain.companion != nil { Toggle("Hide when \(brain.name) is closed", isOn: $follow) }
             }
+            UpdateSettings(updates: actions.updates, update: actions.update)
             Section("Behavior") {
                 Toggle("Purr when pet", isOn: $purr)
                 Toggle("Look at notifications when they arrive", isOn: $notice)
@@ -372,5 +375,6 @@ final class SettingsWindow {
     }
 
     var content: NSView? { window?.contentView }
+    var isOpen: Bool { window?.isVisible == true }
     func close() { window?.close() }
 }
