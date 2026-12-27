@@ -6,8 +6,19 @@ cd "$(dirname "$0")"
 # 4 steps in build.sh, then 5 here.
 export CC_STEPS=9 CC_STEP=0
 source tools/progress.sh
-V="Code Cat"; T=$(mktemp -d); trap 'hdiutil detach "/Volumes/$V" -quiet 2>/dev/null; rm -rf "$T"' EXIT
-[[ -e "/Volumes/$V" ]] && { echo "Eject the open Code Cat disk first."; exit 1; }
+V="Code Cat"; T=$(mktemp -d); MNT=""
+# Ejects a disk, trying a few times since Finder can hold on to it for a moment, then forcing it.
+eject() {
+  local i; for i in 1 2 3 4 5; do hdiutil detach "$1" -quiet 2>/dev/null && return 0; sleep 1; done
+  hdiutil detach "$1" -force -quiet 2>/dev/null
+}
+trap '[[ -n "$MNT" ]] && eject "$MNT"; rm -rf "$T"' EXIT
+# A Code Cat disk left open (from testing the last DMG, or a build that stopped halfway) would take
+# the name, so this build's disk would mount as "Code Cat 1". Eject any first.
+for m in /Volumes/"$V"(N) /Volumes/"$V "<->(N); do
+  mount | grep -qF " on $m (" || continue
+  eject "$m" && say "Ejected the open $(basename "$m") disk first." || { say "Couldn't eject $m. Eject it in Finder, then build again."; exit 1; }
+done
 # Signed with "Code Cat Signing" when this Mac has it (ad hoc otherwise, as on GitHub), never with an
 # Apple Development certificate, which would put its owner's name in every copy.
 CC_NESTED=1 CODECAT_NO_DEV_CERT=1 OUT="$T/disk" ./build.sh
@@ -20,11 +31,13 @@ ln -s /Applications "$T/disk/Applications"
 cp Resources/AppIcon.icns "$T/disk/.VolumeIcon.icns"
 step "Creating the disk image"
 run hdiutil create -quiet -volname "$V" -srcfolder "$T/disk" -fs HFS+ -format UDRW "$T/rw.dmg"
-run hdiutil attach -quiet -noautoopen "$T/rw.dmg"
+# Where it actually mounted, read from hdiutil rather than assumed.
+MNT=$(hdiutil attach -noautoopen "$T/rw.dmg" | awk -F'\t' '/\/Volumes\//{print $NF; exit}')
+[[ -d "$MNT" ]] || { say "The new disk image didn't mount."; exit 1; }
 step "Arranging the window"
 # Tells Finder the disk has its own icon. SetFile comes with Xcode; the raw flag (kHasCustomIcon) works without it.
-SetFile -a C "/Volumes/$V" 2>/dev/null ||
-  run xattr -wx com.apple.FinderInfo 0000000000000000040000000000000000000000000000000000000000000000 "/Volumes/$V"
+SetFile -a C "$MNT" 2>/dev/null ||
+  run xattr -wx com.apple.FinderInfo 0000000000000000040000000000000000000000000000000000000000000000 "$MNT"
 run osascript <<'A'
 tell application "Finder" to tell disk "Code Cat"
   open
@@ -48,7 +61,7 @@ tell application "Finder" to tell disk "Code Cat"
   close
 end tell
 A
-sync; run hdiutil detach -quiet "/Volumes/$V"
+sync; eject "$MNT" || { say "Couldn't eject the new disk image."; exit 1; }; MNT=""
 step "Compressing"
 rm -f "$V.dmg"; run hdiutil convert -quiet "$T/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$V.dmg"
 step "Setting the file's icon"

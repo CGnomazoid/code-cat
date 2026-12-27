@@ -1,5 +1,5 @@
 # Every push to main builds Code Cat.dmg and publishes it as the next version (1.0.1, 1.0.2, ...).
-# For a bigger step, such as 1.1, publish that release by hand and this carries on from it.
+# For a bigger step, such as 1.1, publish that release by hand (./release.sh) and this carries on from it.
 # To push without a release, put [skip ci] in the commit message.
 # Pushes that only change the website, docs, notes or tools don't make a release; the Website workflow publishes those.
 # A push that changes anything else (Sources, Resources, pets, build scripts...) still does, even if it touches docs too.
@@ -42,7 +42,19 @@ jobs:
             echo "This commit already has a release."
             exit 0
           fi
+          # A run that waited in line can be for an older commit. Skip it if main has moved on
+          # (that push gets its own run) or a release by hand already covers this commit,
+          # so it never replaces a newer release with older code.
+          git fetch -q origin main
+          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo "main has newer commits, so their run makes the release."
+            exit 0
+          fi
           last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          if [[ -n "$last" ]] && git merge-base --is-ancestor HEAD "$last"; then
+            echo "$last already includes this commit."
+            exit 0
+          fi
           IFS=. read -r major minor patch <<< "${last#v}"
           echo "VERSION=${major:-1}.${minor:-0}.$(( ${patch:-0} + 1 ))" >> "$GITHUB_ENV"
           echo "LAST=$last" >> "$GITHUB_ENV"
