@@ -73,7 +73,7 @@ enum PetMaker {
         - Keep the whole pet inside its own cell, with empty space around it.
         - No text, grid lines, shadows, scenery or extra objects.
 
-        AFTER THE IMAGE: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Show the block after the image, so I can copy it. I'll paste it into Code Cat: right-click my pet, then Pet > Write New Thoughts > Paste Thoughts."))
+        AFTER THE IMAGE: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Show the block after the image, so I can copy it. I'll paste it into Code Cat: right-click my pet, then Choose Pet > Write New Thoughts > Paste Thoughts."))
         """
     }
 

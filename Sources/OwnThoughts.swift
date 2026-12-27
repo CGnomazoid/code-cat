@@ -164,7 +164,7 @@ struct OwnThoughts: Equatable {
 }
 
 extension Pet {
-    /// From her Pet menu: ask your AI for thoughts in her voice, then paste them back.
+    /// From her Choose Pet menu: ask your AI for thoughts in her voice, then paste them back.
     @objc func writeThoughts() {
         let path = store.string(forKey: "pet"), name = sprites.name, had = OwnThoughts.load(for: path)
         var natures = store.dictionary(forKey: "petNature") as? [String: String] ?? [:]

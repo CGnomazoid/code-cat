@@ -72,7 +72,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 ![The buttons under Aster, and her text box with a screenshot in it](docs/buttons.png)
 
 - **Pet her.** Click her, then rub her head, cheeks, chin or back.
-- **Play with her.** Right-click her and open **Play** to throw a ball of yarn or give her a treat. You can pick up the yarn and throw it again.
+- **Play with her.** Right-click her and open **Play With Me** to throw a ball of yarn or give her a treat. You can pick up the yarn and throw it again.
 - **Type to Claude.** Hover over her, click the pencil, type, press Return. If you've set up more than one AI, press Tab while typing to switch.
 - **Talk to Claude.** The microphone is dictation, and the sound wave is voice chat.
 - **Show Claude something.** The camera takes a screenshot to go with your message. Drag out an area, or press Space and click a window.

@@ -120,7 +120,7 @@ extension Pet {
             expect("a hard throw stays on screen and stops", inside && b.isStill)
             let spotBefore = feet
             throwYarn()
-            expect("yarn comes out", playing?.toy.kind == .yarn && menu().items.contains { $0.title == "Play" })
+            expect("yarn comes out", playing?.toy.kind == .yarn && menu().items.contains { $0.title == "Play With Me" })
             var pats = 0, ranFor = 0.0
             for n in 0..<240 where playing != nil {
                 _ = wait(0.1, mouse: spot)

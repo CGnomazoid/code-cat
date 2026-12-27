@@ -71,7 +71,7 @@ enum PetShelf {
         let how = """
             \(name) is a pet for Code Cat, a free Mac app: https://github.com/CGnomazoid/code-cat
 
-            To add it, double-click the .\(PetFile.ending) file. Or right-click your pet, choose Pet > Add Pet…, and pick the file or this folder.
+            To add it, double-click the .\(PetFile.ending) file. Or right-click your pet, open Choose Pet > Add Pet…, and pick the file or this folder.
 
             """
         var files: [(name: String, data: Data)] = [("\(dir)/pet.json", card), ("\(dir)/spritesheet.png", try PetFile.clean(read(e.sheet))), ("\(dir)/How to add this pet.txt", Data(how.utf8))]

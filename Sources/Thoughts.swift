@@ -209,7 +209,7 @@ extension Pet {
         if mayThink { think() }
     }
 
-    /// Once, a few minutes in, for people who use Claude: a widget of her for their iPhone. It stays in her Pet menu either way.
+    /// Once, a few minutes in, for people who use Claude: a widget of her for their iPhone. It stays in her Choose Pet menu either way.
     func offerPhone(_ t: Double) {
         if phoneOfferAt == 0 { phoneOfferAt = t + 180 }
         guard t >= phoneOfferAt, brain == .claude, !store.bool(forKey: "phoneOffered") else { return }

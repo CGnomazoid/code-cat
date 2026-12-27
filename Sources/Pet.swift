@@ -884,7 +884,7 @@ final class Pet: NSObject, NSWindowDelegate {
             add("Throw Yarn", #selector(throwYarn), to: play)
             add("Give Treat", #selector(giveTreat), to: play)
             if playing?.toy.kind == .yarn { add("Put Yarn Away", #selector(putToyAway), to: play) }
-            m.addItem(withTitle: "Play", action: nil, keyEquivalent: "").submenu = play
+            m.addItem(withTitle: "Play With Me", action: nil, keyEquivalent: "").submenu = play
         }
         if store.bool(forKey: "roam") || perches || stayPut {
             add("Stay Put", #selector(toggleStayPut), stayPut, to: m)
@@ -913,7 +913,7 @@ final class Pet: NSObject, NSWindowDelegate {
         add("Write New Thoughts…", #selector(writeThoughts), to: pets)
         if brain == .claude { add("Put on Your iPhone…", #selector(openPhone), to: pets) }
         add("Show Pets in Finder", #selector(showPets), to: pets)
-        m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets
+        m.addItem(withTitle: "Choose Pet", action: nil, keyEquivalent: "").submenu = pets
         m.addItem(.separator())
         if !waiting.isEmpty { add("Show Waiting Session", #selector(showWaiting), to: m) }
         add(updates.newer.map { "Update to \($0.version)…" } ?? "Check for Updates…", #selector(checkForUpdates), to: m)
