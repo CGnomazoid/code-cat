@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 
-/// The card that floats beside System Settings and shows how to let Code Cat press buttons.
+/// The card that floats on System Settings, under the list, and shows how to let Code Cat press buttons.
 /// It only points and watches: every click in System Settings is the person's own.
 ///
 /// macOS 27.3 replaced the Accessibility list of switches with "System & App Protection Override":
@@ -48,7 +48,7 @@ private struct Access {
 
 @MainActor
 private final class Guide {
-    enum Side { case right, left, over }
+    enum Side { case under, right, left }
 
     var onGranted: () -> Void
     var onEnd: () -> Void = {}
@@ -57,7 +57,8 @@ private final class Guide {
     private let panel: GuidePanel
     private var follow: Timer?
     private var poll: Timer?
-    private var target: NSRect?
+    private var target: Target?
+    private var aside = false // the person moved the card off the list
     private var lastMove = 0.0
     private var hiddenSince = ProcessInfo.processInfo.systemUptime
     private var someSince: Double?
@@ -83,6 +84,7 @@ private final class Guide {
         panel.title = "How to allow \(GuideCard.appName)"
         panel.contentView = card
         card.onClose = { [weak self] in self?.end() }
+        card.onAside = { [weak self] in self?.aside = true; self?.place() }
     }
 
     func start() {
@@ -141,7 +143,7 @@ private final class Guide {
     /// Checks four times a second, and every frame while the window is moving.
     private func track() {
         let now = ProcessInfo.processInfo.systemUptime
-        let found = Self.settingsWindow()
+        let found = Self.find()
         if found != target {
             target = found
             lastMove = now
@@ -154,43 +156,59 @@ private final class Guide {
         follow = t
     }
 
-    /// The System Settings window on screen now, in AppKit coordinates. Owner and bounds need no permission.
-    private static func settingsWindow() -> NSRect? {
+    /// System Settings as it is on screen now, in AppKit coordinates.
+    private struct Target: Equatable { var window: NSRect; var dialog: NSRect? }
+
+    /// Windows' owners and bounds need no permission. What's inside them does, so the length of the list is unknown.
+    private static func find() -> Target? {
         // By process, because the owner's name is translated.
         let pids = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").map(\.processIdentifier)
         guard !pids.isEmpty, let top = NSScreen.screens.first?.frame.maxY,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        var best: CGRect?
-        for w in list {
-            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid),
-                  w[kCGWindowLayer as String] as? Int == 0,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b),
-                  r.width > 400, r.height > 300 else { continue } // not its alerts and sheets
-            if r.width * r.height > (best.map { $0.width * $0.height } ?? 0) { best = r }
+        // Front to back, ordinary windows only.
+        let all: [(ours: Bool, frame: NSRect)] = list.compactMap { w in
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(), w[kCGWindowLayer as String] as? Int == 0,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
+            return (pids.contains(pid), NSRect(x: r.minX, y: top - r.maxY, width: r.width, height: r.height))
         }
-        return best.map { NSRect(x: $0.minX, y: top - $0.maxY, width: $0.width, height: $0.height) }
+        guard let i = all.indices.filter({ all[$0].ours && all[$0].frame.width > 400 && all[$0].frame.height > 300 })
+            .max(by: { all[$0].frame.width * all[$0].frame.height < all[$1].frame.width * all[$1].frame.height }) else { return nil }
+        let window = all[i].frame
+        // A dialog sits in front and inside. macOS may draw it from a helper process, so any owner counts.
+        let dialog = all[..<i].first { $0.frame.width > 200 && $0.frame.height > 100 && window.insetBy(dx: -20, dy: -20).contains($0.frame) }
+        return Target(window: window, dialog: dialog?.frame)
     }
 
+    /// Under the list, with the arrow in the button's column, so it points at the button however long the list is.
+    /// Beside the window when that space is too small or in use.
     private func place() {
-        func overlap(_ s: NSScreen) -> CGFloat { let r = s.frame.intersection(target ?? .zero); return r.width * r.height }
-        guard let w = target, let screen = NSScreen.screens.max(by: { overlap($0) < overlap($1) }) else {
+        func overlap(_ s: NSScreen) -> CGFloat { let r = s.frame.intersection(target?.window ?? .zero); return r.width * r.height }
+        guard let t = target, let screen = NSScreen.screens.max(by: { overlap($0) < overlap($1) }) else {
             if panel.isVisible { hiddenSince = ProcessInfo.processInfo.systemUptime }
             return panel.orderOut(nil)
         }
-        let room = screen.visibleFrame.insetBy(dx: 8, dy: 8), box = card.box.frame.size, gap = GuideCard.gutter
-        let side: Side = w.maxX + gap + box.width <= room.maxX ? .right : w.minX - gap - box.width >= room.minX ? .left : .over
-        // Where the card itself goes; the cat and arrow stand above it.
-        var p: CGPoint
-        let beside = w.maxY - min(w.height * 0.3, 260) - box.height
-        switch side {
-        case .right: p = CGPoint(x: w.maxX + gap, y: beside)
-        case .left: p = CGPoint(x: w.minX - gap - box.width, y: beside)
-        case .over: p = CGPoint(x: w.maxX - box.width - 16, y: w.minY + 16) // under the list, right of the sidebar
+        let w = t.window, room = screen.visibleFrame.insetBy(dx: 8, dy: 8), box = card.box.frame.size, gap = GuideCard.gutter
+        // The + is at the list's left end; before 27.3 the switches were at its right end.
+        let column = Access.perApp ? w.minX + 263 : w.maxX - 50
+        let under = CGPoint(x: Access.perApp ? column - 23 : column + 23 - box.width, y: max(w.minY + 16, room.minY))
+        let headerAndTwoApps: CGFloat = 260
+        let fits = w.maxY - headerAndTwoApps >= under.y + box.height + GuideCard.catSpace
+            && under.x >= room.minX && under.x + box.width <= room.maxX
+        let side: Side = fits && !aside && t.dialog == nil ? .under
+            : w.maxX + gap + box.width <= room.maxX ? .right
+            : w.minX - gap - box.width >= room.minX ? .left : .under
+        // Beside, it points at a dialog's bottom row of buttons, or where the + is once a long list is scrolled down.
+        let row = t.dialog.map { $0.minY + 34 } ?? w.minY + 34
+        var p = switch side {
+        case .under: under
+        case .right: CGPoint(x: w.maxX + gap, y: row - 40)
+        case .left: CGPoint(x: w.minX - gap - box.width, y: row - 40)
         }
         p.x = min(max(p.x, room.minX), room.maxX - box.width)
         p.y = min(max(p.y, room.minY), room.maxY - box.height - GuideCard.catSpace)
-        card.point(side)
-        panel.setFrameOrigin(CGPoint(x: p.x - card.box.frame.minX, y: p.y - card.box.frame.minY))
+        let origin = CGPoint(x: p.x - card.box.frame.minX, y: p.y - card.box.frame.minY)
+        card.point(side, column: column - origin.x, row: row - origin.y)
+        panel.setFrameOrigin(origin)
         guard !panel.isVisible else { return }
         panel.orderFrontRegardless()
         if !announced { announced = true; say(card.spoken) }
@@ -208,18 +226,22 @@ private final class GuideCard: NSView {
     static let gutter: CGFloat = 52     // beside the card, for the arrow
     static let catSpace: CGFloat = 74   // above it, for the cat
     private static let below: CGFloat = 24 // for the shadow
-    private static let width: CGFloat = 304
+    private static let width: CGFloat = 440 // wide and short, to stay clear of the list
     private static let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
     static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Code Cat"
 
     var onClose: () -> Void = {}
+    var onAside: () -> Void = {}
     let box = NSView()
     let spoken: String
     private let cat = NSImageView()
     private let arrow = NSImageView()
     private let content = NSStackView()
     private let numberOne: NSImageView
+    private lazy var asideButton = IconButton("rectangle.righthalf.inset.filled.arrow.right", "Move off the list", size: 12, target: self, action: #selector(tapAside))
     private var side: Guide.Side?
+    private var picture: NSImage?, mirrored: NSImage?
+    private var done = false
 
     var stepOneDone = false {
         didSet {
@@ -266,23 +288,36 @@ private final class GuideCard: NSView {
         close.contentTintColor = NSColor(white: 0.7, alpha: 1)
         close.keyEquivalent = "\u{1b}"
         close.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(content)
-        box.addSubview(close)
+        asideButton.contentTintColor = NSColor(white: 0.7, alpha: 1)
+        asideButton.translatesAutoresizingMaskIntoConstraints = false
+        [content, asideButton, close].forEach(box.addSubview)
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 16),
             content.topAnchor.constraint(equalTo: box.topAnchor, constant: 16),
             content.widthAnchor.constraint(equalToConstant: Self.width - 32),
-            heading.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -24),
+            heading.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -52),
             close.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
             close.topAnchor.constraint(equalTo: box.topAnchor, constant: 10),
             close.widthAnchor.constraint(equalToConstant: 28),
             close.heightAnchor.constraint(equalToConstant: 28),
+            asideButton.trailingAnchor.constraint(equalTo: close.leadingAnchor),
+            asideButton.centerYAnchor.constraint(equalTo: close.centerYAnchor),
+            asideButton.widthAnchor.constraint(equalToConstant: 28),
+            asideButton.heightAnchor.constraint(equalToConstant: 28),
         ])
         let height = ceil(content.fittingSize.height) + 32
         box.frame = NSRect(x: Self.gutter, y: Self.below, width: Self.width, height: height)
         frame = NSRect(x: 0, y: 0, width: Self.width + Self.gutter * 2, height: Self.below + height + Self.catSpace)
 
-        if let image { cat.image = NSImage(cgImage: image, size: NSSize(width: 72, height: 78)) }
+        if let image {
+            let size = NSSize(width: 72, height: 78), p = NSImage(cgImage: image, size: size)
+            picture = p
+            mirrored = NSImage(size: size, flipped: false) { r in
+                NSGraphicsContext.current?.cgContext.concatenate(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: r.width, ty: 0))
+                p.draw(in: r)
+                return true
+            }
+        }
         cat.imageScaling = .scaleProportionallyUpOrDown
         cat.setAccessibilityElement(false)
         arrow.contentTintColor = Self.coral
@@ -294,22 +329,30 @@ private final class GuideCard: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func tapClose() { onClose() }
+    @objc private func tapAside() { onAside() }
 
-    /// Stands the cat at the end nearest the list, with the arrow in front of her.
-    func point(_ s: Guide.Side) {
+    /// Aims the arrow at a column (from below) or a row (from beside), in this view's coordinates.
+    /// The cat stands next to it. Her picture should look up and to the left; it's flipped when the arrow is to her right.
+    func point(_ s: Guide.Side, column: CGFloat, row: CGFloat) {
+        let top = box.frame.maxY - 6 // her paws rest on the card's edge
+        let rightward = s == .left || s == .under && column > box.frame.midX
+        let catX = s == .under ? (rightward ? column - 104 : column + 32) : rightward ? box.frame.maxX - 82 : box.frame.minX + 10
+        cat.frame = NSRect(x: catX, y: top, width: 72, height: 78)
+        let y = min(max(row, 22), box.frame.maxY - 24) - 22
+        arrow.frame = switch s {
+        case .under: NSRect(x: column - 26, y: top + 10, width: 52, height: 56)
+        case .right: NSRect(x: box.frame.minX - 40, y: y, width: 44, height: 44)
+        case .left: NSRect(x: box.frame.maxX - 4, y: y, width: 44, height: 44)
+        }
         guard s != side else { return }
         side = s
-        let feet = box.frame.maxY - 6 // her paws rest on the card's edge
-        cat.frame = NSRect(x: s == .left ? box.frame.maxX - 82 : box.frame.minX + 10, y: feet, width: 72, height: 78)
-        let (name, x, by, along): (String, CGFloat, CGFloat, String) = switch s {
-        case .right: ("arrow.left", box.frame.minX - 40, -8, "transform.translation.x")
-        case .left: ("arrow.right", box.frame.maxX - 4, 8, "transform.translation.x")
-        case .over: ("arrow.up", box.frame.minX + 84, 8, "transform.translation.y")
-        }
-        arrow.image = Self.symbol(name, 32, .heavy)
-        arrow.frame = NSRect(x: x, y: feet + 14, width: 44, height: 44)
+        asideButton.isHidden = s != .under || done
+        cat.image = rightward ? mirrored : picture
+        arrow.image = Self.symbol(s == .under ? "arrow.up" : s == .right ? "arrow.left" : "arrow.right", s == .under ? 42 : 32, .heavy)
         arrow.layer?.removeAllAnimations()
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let along = s == .under ? "transform.translation.y" : "transform.translation.x"
+        let by: CGFloat = s == .right ? -8 : s == .left ? 8 : 6
         let nudge = CABasicAnimation(keyPath: along)
         nudge.fromValue = 0
         nudge.toValue = by
@@ -321,20 +364,22 @@ private final class GuideCard: NSView {
     }
 
     func showSuccess() {
+        done = true
+        asideButton.isHidden = true
         let tick = NSImageView(image: Self.symbol("checkmark.circle.fill", 40))
         tick.contentTintColor = Self.coral
         tick.setAccessibilityElement(false)
         let line = Self.text("\(Self.appName) can press Send and Voice now.", size: 13)
         line.alignment = .center
-        let done = NSStackView(views: [tick, Self.text("All set!", size: 16, weight: .semibold), line])
-        done.orientation = .vertical
-        done.spacing = 8
-        done.translatesAutoresizingMaskIntoConstraints = false
+        let message = NSStackView(views: [tick, Self.text("All set!", size: 16, weight: .semibold), line])
+        message.orientation = .vertical
+        message.spacing = 8
+        message.translatesAutoresizingMaskIntoConstraints = false
         content.isHidden = true
         arrow.isHidden = true
-        box.addSubview(done)
-        NSLayoutConstraint.activate([done.centerXAnchor.constraint(equalTo: box.centerXAnchor),
-                                     done.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
+        box.addSubview(message)
+        NSLayoutConstraint.activate([message.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+                                     message.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
     }
 
     // MARK: Pieces
@@ -373,7 +418,7 @@ private final class GuideCard: NSView {
         f.attributedStringValue = out
         f.isSelectable = false
         f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        f.preferredMaxLayoutWidth = width - 32 - (size == 14 ? 24 : size == 12 ? 84 : 32)
+        f.preferredMaxLayoutWidth = width - 32 - (size == 14 ? 52 : size == 12 ? 84 : 32)
         return f
     }
 
