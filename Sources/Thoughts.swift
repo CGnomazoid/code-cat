@@ -9,6 +9,9 @@ enum Thoughts {
     /// An experiment: only in builds with the Dev tab for now.
     static var isOffered: Bool { Dev.build != nil }
 
+    static func isReady() -> Bool { SystemLanguageModel.default.isAvailable }
+    static let blank = "Nope. Nothing in here right now."
+
     static func isPluggedIn() -> Bool {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return true }
         return type as String == kIOPSACPowerValue
@@ -34,7 +37,7 @@ enum Thoughts {
 
     /// One thought, or nothing if the model has none worth showing.
     static func think(name: String, isCat: Bool, front: String?, open: [String], hour: Int, recent: [String]) async -> String? {
-        guard SystemLanguageModel.default.isAvailable else { return nil }
+        guard isReady() else { return nil }
         let time = switch hour { case 5..<9: "early morning"; case 9..<12: "morning"; case 12..<17: "afternoon"; case 17..<22: "evening"; default: "late at night" }
         for _ in 0..<3 {
             guard !Task.isCancelled else { return nil }
@@ -150,6 +153,11 @@ extension Pet {
         Thoughts.isOffered && store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen && !carried && run == nil && !dozing
     }
 
+    /// Whether her menu offers "Any Thoughts?".
+    var canAskForThought: Bool {
+        Thoughts.isOffered && Thoughts.isReady() && store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen
+    }
+
     func updateThought(_ t: Double) {
         if thought.isOpen {
             if t > thought.until || !canShowThought { thought.close() } else { thought.place(feet: feet, cat: catSize, in: screenArea) }
@@ -160,15 +168,17 @@ extension Pet {
         if mayThink { think() }
     }
 
-    /// `anyway` is for the Dev tab: it works on battery and during calls too.
+    /// `anyway` is when you ask for one: it works on battery and during calls too, and always gets an answer.
     func think(anyway: Bool = false) {
         guard !thinking else { return }
         thinking = true
+        if anyway, dozing { wake() }
         let mine = Bundle.main.bundleIdentifier
         let open = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != mine }.compactMap(\.localizedName)
         let front = NSWorkspace.shared.frontmostApplication.flatMap { $0.bundleIdentifier == mine ? nil : $0.localizedName }
         Task {
-            let s = await onThink(sprites.name, store.string(forKey: "pet") == nil, front, open, recentThoughts)
+            let made = await onThink(sprites.name, store.string(forKey: "pet") == nil, front, open, recentThoughts)
+            let s = made ?? (anyway ? Thoughts.blank : nil)
             thinking = false
             guard let s, anyway ? canShowThought : mayThink else { return }
             recentThoughts = Array((recentThoughts + [s]).suffix(30))

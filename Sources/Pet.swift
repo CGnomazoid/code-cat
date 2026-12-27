@@ -713,6 +713,10 @@ final class Pet: NSObject, NSWindowDelegate {
             add("Call \(sprites.name) Here", #selector(callHere), to: m)
             m.addItem(.separator())
         }
+        if canAskForThought {
+            add("Any Thoughts?", #selector(askForThought), to: m)
+            m.addItem(.separator())
+        }
         let brains = NSMenu()
         for b in Brain.allCases {
             add(b.name, #selector(chooseBrain(_:)), b == brain, to: brains)
@@ -751,6 +755,7 @@ final class Pet: NSObject, NSWindowDelegate {
         savePosition()
         play(.wave)
     }
+    @objc func askForThought() { think(anyway: true) }
     @objc func chooseBrain(_ i: NSMenuItem) {
         store.set(i.representedObject as? String, forKey: "brain")
         brainChanged()

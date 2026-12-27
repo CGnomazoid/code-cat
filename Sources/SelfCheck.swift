@@ -164,7 +164,7 @@ extension Pet {
         let bar1 = menuBar.isShown, items = NSMenu()
         menuBar.menuNeedsUpdate(items)
         store.set(false, forKey: "menuBar"); updateMenuBar()
-        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call \(sprites.name) Here" && items.items.last?.title == "Quit Code Cat" && menu().items.first?.title == "Talk To")
+        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call \(sprites.name) Here" && items.items.last?.title == "Quit Code Cat" && menu().items.contains { $0.title == "Talk To" })
         store.set(true, forKey: "calls")
         sit(); onCall = { .call }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
@@ -449,6 +449,15 @@ extension Pet {
             off(); let t = await tryNow(); on()
             expect("no thoughts \(what)", !t)
         }
+        // Asking from her menu, on battery, on a call and asleep.
+        thought.close(); pluggedIn = { false }; phoneFor = .call; dozing = true; onThink = { _, _, _, _, _ in nil }
+        let item = menu().items.first
+        if let a = item?.action, item?.title == "Any Thoughts?" { NSApp.sendAction(a, to: item?.target, from: item) }
+        for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
+        expect("\"Any Thoughts?\" always gets an answer", thought.isOpen && thought.model.text == Thoughts.blank)
+        store.set(false, forKey: "thoughts")
+        expect("no \"Any Thoughts?\" when switched off", !menu().items.contains { $0.title == "Any Thoughts?" })
+        store.set(true, forKey: "thoughts"); pluggedIn = { true }; phoneFor = nil; onThink = { _, _, _, _, _ in "They stare at the screen. Not at me." }
         _ = await tryNow(); store.set(false, forKey: "thoughts"); updateThought(now)
         expect("switching it off closes her thought", !thought.isOpen); store.set(true, forKey: "thoughts")
         for look in [NSAppearance.Name.aqua, .darkAqua] {
