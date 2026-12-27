@@ -5,7 +5,8 @@ import ApplicationServices
 /// It only points and watches: every click in System Settings is the person's own.
 ///
 /// macOS 27.3 replaced the Accessibility list of switches with "System & App Protection Override":
-/// a + button, then a choice between a few apps ("Choose Apps") and the whole Mac. The card asks for the few.
+/// a + button, then a choice between a few apps ("Choose Apps", nothing scary) and the whole Mac ("Override System Protections",
+/// a red page with five OK buttons). The card asks for the few, and says how to get back from the red page. Older Macs get the old steps.
 @MainActor
 enum AccessGuide {
     private static var guide: Guide?
@@ -25,6 +26,17 @@ enum AccessGuide {
     }
 
     static func dismiss() { guide?.end() }
+
+    /// The card by itself, for the checks.
+    static func picture(for app: DesktopApp, cat: CGImage?, perApp: Bool) -> (png: Data?, words: String) {
+        let c = GuideCard(cat: cat, apps: [app.name], perApp: perApp)
+        c.appearance = NSAppearance(named: .darkAqua)
+        c.point(.right, column: 0, row: 60)
+        c.layoutSubtreeIfNeeded()
+        guard let rep = c.bitmapImageRepForCachingDisplay(in: c.bounds) else { return (nil, c.spoken) }
+        c.cacheDisplay(in: c.bounds, to: rep)
+        return (rep.representation(using: .png, properties: [:]), c.spoken)
+    }
 }
 
 /// What the person has allowed so far.
@@ -251,12 +263,16 @@ private final class GuideCard: NSView {
         }
     }
 
-    init(cat image: CGImage?, apps: [String]) {
+    init(cat image: CGImage?, apps: [String], perApp asked: Bool? = nil) {
         let name = Self.appName, names = apps.joined(separator: " and ")
+        let perApp = asked ?? Access.perApp
         let one, two, drag: String
-        if Access.perApp {
+        var three: String?, oops: String?
+        if perApp {
             one = "Click **+** under the list and pick **\(name)**."
-            two = "Click **Choose Apps**, add **\(names)**, and set \(apps.count > 1 ? "each" : "it") to **Always**."
+            two = "Click **Choose Apps**. That way it can only use \(names), not your whole Mac."
+            three = "Click **+**, add **\(names)**, and set \(apps.count > 1 ? "each" : "it") to **At Any Time**."
+            oops = "See a red stop sign? That's for your whole Mac, and \(name) doesn't need it. Click **Cancel** and pick **Choose Apps** instead."
             drag = "Not in the **+** menu? Pick **Choose App…** and drag this icon into that window."
         } else {
             one = "Turn on the switch next to **\(name)**."
@@ -264,7 +280,7 @@ private final class GuideCard: NSView {
             drag = "Drag me into the list"
         }
         let title = "Let \(name) press Send for you"
-        spoken = [title, one, two, drag].joined(separator: ". ").replacingOccurrences(of: "**", with: "")
+        spoken = [title, one, two, three, oops, drag].compactMap { $0 }.joined(separator: ". ").replacingOccurrences(of: "**", with: "")
         numberOne = Self.number(1)
         super.init(frame: .zero)
 
@@ -280,7 +296,13 @@ private final class GuideCard: NSView {
         content.alignment = .leading
         content.spacing = 12
         content.translatesAutoresizingMaskIntoConstraints = false
-        content.setViews([heading, Self.row(numberOne, one), Self.row(Self.number(2), two), DragTile(text: Self.text(drag, size: 12))], in: .top)
+        let stop = NSImageView(image: Self.symbol("exclamationmark.octagon.fill", 18))
+        stop.contentTintColor = NSColor(srgbRed: 0.95, green: 0.4, blue: 0.35, alpha: 1)
+        stop.setAccessibilityElement(false)
+        stop.setContentHuggingPriority(.required, for: .horizontal)
+        stop.setContentCompressionResistancePriority(.required, for: .horizontal)
+        content.setViews([heading, Self.row(numberOne, one), Self.row(Self.number(2), two)] + (three.map { [Self.row(Self.number(3), $0)] } ?? [])
+            + (oops.map { [Self.row(stop, $0)] } ?? []) + [DragTile(text: Self.text(drag, size: 12))], in: .top)
         content.setCustomSpacing(14, after: heading)
         for v in content.views.dropFirst() { v.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true }
 

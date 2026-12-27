@@ -42,14 +42,14 @@ You only have to do this once per download. If the button isn't there, try openi
 A short guide opens, with your pet standing in it. You choose:
 
 1. a name
-2. who your pet talks to
+2. which assistant answers you, such as Claude or ChatGPT
 3. what it looks like and how big it is: keep Aster, or [bring your own pet](#bring-your-own-pet)
 4. whether it should [move out of the way](#moving-out-of-the-way) of your windows
 5. whether you want it [on your iPhone](#put-your-pet-on-your-iphone) too
 
 When you're done, your pet runs to the top right of your screen. It's Aster until you add your own, so I'm saying "her" from here on.
 
-There's also a little cat in the menu bar. Click it to call her over, open settings or quit.
+You can also have a little cat in the menu bar, the strip along the top of your screen. Turn on **Show in the menu bar** in her settings.
 
 To talk to Claude you need the [Claude app](https://claude.ai/download), which is free.
 
@@ -65,7 +65,7 @@ It only asks when you use something that needs it. You can say no to all of thes
 | **Screen Recording** | Screenshots when you click that button, and finding empty spots inside windows if you let your pet move out of the way. | No screenshots. She can still move out of the way, but she only knows where your windows are, not what's in them. |
 | **System audio** | Hearing your music app, if you turn on **React to the music**. | She still bobs, just not to the real song. |
 
-For Accessibility, a little card pops up next to System Settings and shows you what to click. On macOS 27.3 or later you can allow just the app she's talking to instead of your whole Mac. Pick that one.
+For Accessibility, a little card pops up next to System Settings and shows you what to click. On macOS 27.3 or later, pick **Choose Apps**, add the app she talks to, and set it to **At Any Time**. If you see a red page about your whole Mac, click **Cancel**: she doesn't need that.
 
 You can change any of these later in **System Settings › Privacy & Security**.
 
@@ -81,7 +81,8 @@ You can change any of these later in **System Settings › Privacy & Security**.
 - **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
 - **Move her.** Drag her anywhere.
 - **Play some music.** She bobs her head along to Apple Music, Spotify and other music apps. Right-click her and choose **React to This Music** to have her follow the real song.
-- **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, and curls up to sleep if you're gone for five minutes.
+- **Read her mind.** Now and then a little thought pops up, usually about herself. Right-click her and choose **Any Thoughts?** to get one now, if Apple Intelligence is on.
+- **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, and curls up to sleep if you're gone for five minutes. Click her to wake her.
 
 A little phone shows up beside her when you're on a call, talking to an AI, playing music or using your microphone. Except on calls, it shows the icon of the app you're using.
 
@@ -92,11 +93,15 @@ A little phone shows up beside her when you're on a call, talking to an AI, play
 The welcome guide helps you do this. To see it again, right-click her and choose **Pet › Make or Find Your Pet…**
 
 - **Don't have one yet?** Pick **Make my pet** and choose a style. The guide opens ChatGPT with the prompt filled in. You add a photo and press Return. When ChatGPT saves your pet on this Mac, the guide finds it.
-- **Already made one in ChatGPT?** Pick **I already have a ChatGPT pet**. If it's on this Mac, it's already in the list. If not, drop in its sprite sheet or zip.
+- **Already made one in ChatGPT?** Pick **I already have a ChatGPT pet**. If it's on this Mac, it's already in the list. If not, drop in its sprite sheet, zip or folder.
 
 This works best with the ChatGPT app for Mac. There's also a prompt for the ChatGPT website, but it may take a few tries.
 
 Your pet will purr and close its eyes when you pet it, and it can run, play and bob to music. The petting hand, paw licking, yawning and curling up are only drawn for Aster. To switch pets, right-click and open **Pet**.
+
+### Share your pet
+
+Right-click your pet and choose **Pet › Share**. That saves it as a zip you can send to anyone with Code Cat. To add a pet someone sent you, choose **Pet › Add Pet…** and pick the zip, or the folder if your Mac already unzipped it.
 
 ### Put your pet on your iPhone
 
@@ -104,9 +109,9 @@ At the end of the guide, Claude can make a Home Screen widget of your pet. Tap i
 
 Your own pet is redrawn inside the widget, so its pictures don't have to be put on the web.
 
-### Choose who she talks to
+### Choose an assistant
 
-Claude by default. Right-click her and open **Talk To** to change it.
+This is the AI that answers when you ask her something. It's Claude by default. Right-click her and open **Assistant** to change it.
 
 | Choice | Where the answer appears | What you need |
 | --- | --- | --- |
@@ -117,14 +122,14 @@ Claude by default. Right-click her and open **Talk To** to change it.
 | Ollama | A speech bubble | [Ollama](https://ollama.com) and a model, on your Mac |
 | Another server | A speech bubble | The address of an OpenAI-compatible server |
 
-If you don't know what the last two are, you don't need them. If you do, set them up in **Settings… › Talks To**. That's also where you choose whether the ones in a speech bubble answer like a cat.
+If you don't know what the last two are, you don't need them. If you do, set them up in **Settings… › Assistant**. That's also where you choose whether the ones in a speech bubble answer like a cat.
 
 ### Settings
 
-Hover over her and click the gear, or right-click her and pick **Settings…**. The window takes on the colors of whoever she talks to. Besides everything above, you can:
+Hover over her and click the gear, or right-click her and pick **Settings…**. The window takes on the colors of your assistant. Besides everything above, you can:
 
 - change her name, her size or the skin tone of the petting hand
-- turn off purring, looking at notifications, the phone, bobbing to music, the keyboard shortcut or the menu bar icon
+- turn off purring, looking at notifications, the phone, bobbing to music, little thoughts, the keyboard shortcut or the menu bar icon
 - turn on **React to the music**, so she bobs to the real beat, gently in quiet parts and bigger when it gets loud
 - open her when you log in
 - hide her when Claude is closed (or ChatGPT or Ollama, if that's who you picked)
@@ -142,7 +147,7 @@ When she's covering part of a window, she looks for an empty spot nearby and wal
 
 When things are quiet, she curls up on top of a window that hasn't moved in a while. Claude and ChatGPT are her favorites. Drag the window and she rides along.
 
-It works without any permission, but then she only knows where your windows are. If one window fills your screen, the best she can do is go to its edge. Allow **Screen Recording** and she can find empty spots inside windows too. You have to quit and reopen Code Cat after allowing it, and your Mac may check with you again now and then.
+It works without any permission, but then she only knows where your windows are. If one window fills your screen, the best she can do is go to its edge. Allow **Screen Recording** and she can find empty spots inside windows too. Code Cat has to quit and reopen after you allow it, and your Mac may check with you again now and then.
 
 ### Remove her
 
@@ -165,7 +170,7 @@ open "Code Cat.app"
 
 It's all Swift, no dependencies. If you don't have an Apple Development certificate, you might have to allow Accessibility again every time you rebuild.
 
-Builds from any branch except `main` also get a Dev tab in Settings and little thought bubbles. Neither is in the download.
+Builds from any branch except `main` also get a Dev tab in Settings. It isn't in the download.
 
 ## Pet sheet format
 
@@ -213,6 +218,7 @@ I don't have a server and I don't collect anything.
 - **Accessibility** lets her read the front window of Claude, ChatGPT or Siri to find the right button or text box and check that your message is there. She doesn't save any of it.
 - **Screenshots** are only taken when you click the button, and only go to whoever you picked, with your message. For Claude, ChatGPT and Siri, the picture goes on your clipboard for a moment, then what was there is put back. If she couldn't send it, the picture stays there so you can paste it.
 - **Moving out of the way** is off until you turn it on. With Screen Recording allowed, she takes a picture of the screen she's on when she might be covering something. It's too small to read. She checks it for empty areas, then it's gone. It's never saved and never leaves your Mac. Without that permission she only checks where windows are.
+- **Little thoughts** are written on your Mac, by Apple Intelligence or by me ahead of time. She only knows the name of the app you're using and what kind of app it is, never what's in it. They only pop up while your Mac is plugged in, and nothing is sent anywhere.
 - **The phone:** she checks which app is using the microphone or playing music, so the phone can show it. She doesn't listen, and doesn't know who you're talking to.
 - **React to the music** is off until you turn it on. Then she listens to your music app, and only that app, for the beat and how loud it is. Nothing is recorded, and it never leaves your Mac.
 - **Notifications:** she can tell that one popped up, not what it says.

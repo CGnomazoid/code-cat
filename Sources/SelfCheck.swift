@@ -164,8 +164,16 @@ extension Pet {
         _ = wait(8, mouse: spot)
         expect("curls up and keeps breathing", dozing && scene?.name == "asleep" && scene!.at >= scene!.loopFrom!); shot("asleep")
         secondsAway = { 0 }
-        _ = wait(2, mouse: spot) { !dozing }
-        expect("wakes when you're back", !dozing)
+        let onHer = CGPoint(x: feet.x, y: feet.y + catSize.height * 0.4)
+        _ = wait(5, mouse: onHer) { !dozing }
+        noticeBanner(in: CGRect(x: 0, y: 0, width: 300, height: 80), now); hear(URL(string: "code-cat://done?id=z")!); _ = wait(2, mouse: spot) { !dozing }
+        expect("sleeps on when you're back, the cursor touches her, or a message arrives", dozing)
+        strokes.begin(at: now); _ = wait(0.3, mouse: onHer) { !dozing }
+        expect("wakes when she's clicked", !dozing)
+        strokes = Petting(); _ = wait(2, mouse: spot)
+        fallAsleep(); _ = wait(6, mouse: spot); hear(URL(string: "code-cat://needs?id=z")!)
+        expect("wakes when Claude needs an answer", !dozing)
+        waiting = [:]; bar.alert = false; sit(); _ = wait(2, mouse: spot)
         _ = wait(1, mouse: spot)
         for (n, strip) in [("licking", sprites.lick(times: 2)), ("yawning", sprites.yawn)] {
             let there = act(n, strip); let took = wait(6, mouse: spot) { scene == nil }
@@ -235,7 +243,11 @@ extension Pet {
         let bar1 = menuBar.isShown, items = NSMenu()
         menuBar.menuNeedsUpdate(items)
         store.set(false, forKey: "menuBar"); updateMenuBar()
-        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Call \(sprites.name) Here" && items.items.last?.title == "Quit Code Cat" && menu().items.contains { $0.title == "Talk To" })
+        let old = feet
+        sitUpTop(); _ = wait(4, mouse: spot) { run == nil }
+        expect("sits in the top right corner when asked", screenArea.maxX - feet.x < catSize.width && screenArea.maxY - feet.y < catSize.height + 20)
+        place(feet: old); savePosition(); sit()
+        expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Come Sit Up Here" && items.items.last?.title == "Quit Code Cat" && menu().items.contains { $0.title == "Assistant" })
         store.set(true, forKey: "calls")
         sit(); onCall = { .call }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
@@ -500,14 +512,16 @@ extension Pet {
         nap(); wait(50, away) { false }
         expect("doesn't nap on a window that only just stopped", roaming.perch == nil && feet == corner)
         wait(60, away) { roaming.perch != nil }
-        expect("picks Claude's window over another one", roaming.perch?.window == 12 && feet.y == claude.frame.maxY && claude.frame.minX + 80 < feet.x && feet.x < claude.frame.maxX)
+        expect("picks Claude's window over another one", roaming.perch?.window == 12 && feet.y == claude.frame.maxY - sink && claude.frame.minX + 80 < feet.x && feet.x < claude.frame.maxX)
         wait(60, away) { isNapping }; wait(20, away) { false }
         expect("falls asleep there, and typing doesn't wake her", isNapping)
         claude.frame = claude.frame.offsetBy(dx: 40, dy: 12); wait(1, away) { false }
-        expect("rides along when the window moves", feet.y == claude.frame.maxY && isNapping)
-        wait(1, CGPoint(x: feet.x, y: feet.y + catSize.height * 0.3)) { !dozing }
-        expect("wakes when you reach for her", !dozing && roaming.perch != nil)
-        bar.apply(.handle); wait(90, away) { isNapping }
+        expect("rides along when the window moves", feet.y == claude.frame.maxY - sink && isNapping)
+        let body = CGPoint(x: feet.x, y: feet.y + catSize.height * 0.3)
+        wait(3, body) { !dozing }; let slept = isNapping
+        strokes.begin(at: now); wait(0.3, body) { !dozing }
+        expect("a cursor doesn't wake her there, but a click does", slept && !dozing && roaming.perch != nil)
+        strokes = Petting(); wait(90, away) { isNapping }
         expect("goes back to sleep", isNapping)
         windowsNow = { [w1] }; windowFrame = { _ in nil }; wait(1, away) { false }
         expect("gets up when the window closes", roaming.perch == nil && !dozing)
@@ -616,13 +630,32 @@ extension Pet {
                 welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 welcome.model?.offerSpace(sprites); await shot("7-space-\(dark ? "dark" : "light")")
                 welcome.model?.page = .see; await shot("7-see-\(dark ? "dark" : "light")")
+                welcome.model?.canSee = { false }; welcome.model?.asked = true; await shot("7-allow-\(dark ? "dark" : "light")"); welcome.model?.asked = false
             }
             let long = try Sprites.astra(); long.name = String(repeating: "Mister Fluff ", count: 3).trimmingCharacters(in: .whitespaces)
             welcome.model?.offerSpace(long); await shot("7-space-long")
-            setRoaming(true, seeing: true); let both = store.bool(forKey: "roam") && askLater
-            setRoaming(true, seeing: false); let some = store.bool(forKey: "roam") && !askLater
+            setRoaming(true, seeing: true); let both = store.bool(forKey: "roam") && store.bool(forKey: "guideWaiting")
+            setRoaming(true, seeing: false); let some = store.bool(forKey: "roam") && !store.bool(forKey: "guideWaiting")
             setRoaming(false, seeing: false)
-            expect("moving out of the way is only on after a yes, and only asks about the screen after another", both && some && !store.bool(forKey: "roam") && !askLater)
+            expect("moving out of the way is only on after a yes, and only asks about the screen after another", both && some && !store.bool(forKey: "roam") && !store.bool(forKey: "guideWaiting"))
+            // Allowed while the guide waits: it goes on by itself.
+            welcome.model?.page = .see; welcome.model?.asked = true; try? await Task.sleep(for: .milliseconds(300))
+            let waits = welcome.model?.page == .see
+            welcome.model?.canSee = { true }; try? await Task.sleep(for: .milliseconds(1500))
+            expect("the guide waits for the screen permission, then goes on by itself", waits && welcome.model?.page == .phone)
+            await shot("8-phone-skip"); let skips = welcome.model?.widgetStarted == false
+            welcome.model?.widgetStarted = true; await shot("8-phone-finish")
+            openPhone(); expect("the iPhone page can be skipped in the guide, but not when it's opened from the menu", skips && welcome.model?.widgetStarted == true)
+            // Restarted by macOS in the middle.
+            leaveGuide(); welcome.close(); try? await Task.sleep(for: .milliseconds(100))
+            let none = !resumeWelcome(canSee: { true })
+            store.set(true, forKey: "guideWaiting"); let on = resumeWelcome(canSee: { true }) && welcome.model?.page == .phone
+            let still = resumeWelcome(canSee: { false }) && welcome.model?.page == .see && welcome.model?.asked == true
+            leaveGuide(); welcome.close(); try? await Task.sleep(for: .milliseconds(100))
+            expect("the guide carries on after a restart, and closing it ends that", none && on && still && !store.bool(forKey: "guideWaiting"))
+            let new = AccessGuide.picture(for: .claude, cat: sprites.gaze(14), perApp: true), old = AccessGuide.picture(for: .claude, cat: sprites.gaze(14), perApp: false)
+            try? new.png?.write(to: URL(filePath: dir).appending(path: "access-new.png")); try? old.png?.write(to: URL(filePath: dir).appending(path: "access-old.png"))
+            expect("the permission card fits this macOS", new.words.contains("Choose Apps") && new.words.contains("At Any Time") && !old.words.contains("Choose Apps") && old.words.contains("switch"))
             leaveGuide(); welcome.close()
             self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()
             let was = feet
@@ -633,7 +666,7 @@ extension Pet {
             expect("stands in the guide's window and moves with it", seated && above())
             let sizeBefore = scale
             var fits = true
-            for s in [0.75, 1.0, 1.5, 2.0] { resize(to: s); let her = cat.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY); fits = fits && above() && screenArea.contains(her) && welcome.frame!.contains(her); await shot("9-size-\(s)") }
+            for s in SizeSlider.sizes.map(\.scale) { resize(to: s); let her = cat.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY); fits = fits && above() && screenArea.contains(her) && welcome.frame!.contains(her); await shot("9-size-\(s)") }
             expect("the window grows and shrinks to fit her, and her own spot is kept", fits && store.string(forKey: "feet") == NSStringFromPoint(was))
             resize(to: sizeBefore)
             try hatch("pip", "Pip")
@@ -664,6 +697,20 @@ extension Pet {
             empty.add(bad); expect("a wrong picture is explained: \(empty.problem ?? "-")", empty.page == .website && empty.problem != nil)
             empty.page = .make
             try hatch("mochi", "Mochi")
+            // Shared, then added back as the zip and as the folder a Mac unzips it to.
+            let gift = place.appending(path: "gift.zip"), opened = place.appending(path: "opened"), given = PetShelf.fromChatGPT(in: place).first { $0.name == "Mochi" }
+            if let given {
+                var back: [PetShelf.Entry] = [], files = ""
+                do {
+                    try PetShelf.share(given, named: "Sir Pip", to: gift)
+                    let p = Process(); p.executableURL = URL(filePath: "/usr/bin/ditto"); p.arguments = ["-xk", gift.path, opened.path]; try p.run(); p.waitUntilExit()
+                    files = ((try? FileManager.default.contentsOfDirectory(atPath: opened.appending(path: "Sir Pip").path)) ?? []).sorted().joined(separator: ", ")
+                    back = [try PetShelf.add(gift), try PetShelf.add(opened.appending(path: "Sir Pip")), try PetShelf.add(opened)]
+                } catch { print("share:", error) }
+                expect("a shared pet can be added as a zip or a folder", back.count == 3 && back.allSatisfy { $0.name.hasPrefix("Sir Pip") } && files == "How to add this pet.txt, pet.json, spritesheet.png")
+                back.forEach { try? FileManager.default.removeItem(at: $0.sheet) }
+            } else { expect("a pet to share", false) }
+            try? FileManager.default.removeItem(at: gift); try? FileManager.default.removeItem(at: opened)
             empty.look()
             expect("a new pet shows up by itself", empty.page == .ready && empty.fresh?.name == "Mochi")
             await shot("5-ready")
@@ -743,26 +790,26 @@ extension Pet {
         usePet(nil)
         expect("a skin tone applies right away and is remembered", now && Pet(sprites: (try? Sprites.astra()) ?? cat).sprites.hand == .dark && sprites.hand == .dark)
 
-        func swatch(_ name: String) async -> Bool { // whether the row is on screen
+        func swatch(_ name: String) async -> Int { // more with the row on screen
             showSettings(tab: 2)
             settings.content?.window?.appearance = NSAppearance(named: .aqua)
             try? await Task.sleep(for: .milliseconds(700))
             defer { settings.close() }
-            guard let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return false }
+            guard let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return 0 }
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-2-\(name).png"))
-            var n = 0 // skin-colored spots below the tabs; nothing else there is brown
+            var n = 0 // skin-colored spots below the tabs; the light background has some too
             for y in stride(from: rep.pixelsHigh * 15 / 100, to: rep.pixelsHigh, by: 2) { for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
                 guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                 if c.redComponent - c.greenComponent > 0.05, c.greenComponent - c.blueComponent > 0.05 { n += 1 }
             } }
             print("skin-colored spots:", n)
-            return n > 100
+            return n
         }
         let shown = await swatch("hand")
         sprites = cat.plain()
-        let hidden = await !swatch("no-hand")
-        expect("Settings offers skin tones only for a pet with a hand", shown && hidden && sprites.pat == nil)
+        let hidden = await swatch("no-hand")
+        expect("Settings offers skin tones only for a pet with a hand", shown > hidden + 100 && sprites.pat == nil)
 
         // Every tone on light and dark, at twice the size of the art.
         let some = [0, 2, 12, 15, 21, 31, 32, 34, 37, 39], w = some.count * 192, h = looks.count * 2 * 208
@@ -790,7 +837,6 @@ extension Pet {
             for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
             return asked > 0 && thought.isOpen
         }
-        guard Thoughts.isOffered else { let t = await tryNow(); expect("releases have no thoughts", !t); exit(0) }
         let yes = await tryNow(); expect("thinks when plugged in", yes)
         for (what, off, on) in [("on battery", { self.pluggedIn = { false } }, { self.pluggedIn = { true } }),
                                 ("when switched off", { self.store.set(false, forKey: "thoughts") }, { self.store.set(true, forKey: "thoughts") }),
@@ -898,7 +944,7 @@ extension Pet {
                 expect("speech bubble fits: \(name), \(shade)", name == "long" ? (300...360).contains(h) : (50...100).contains(h))
             }
             m.answer = "That's **12**. Easy one!"; m.problem = nil; m.busy = false
-            for size in [0.75, 1, 1.5, 2] {
+            for size in [0.75, 1, 1.5, 2, 2.5] {
                 scale = size
                 for (side, edge) in [("above", Edge.bottom), ("left", .trailing), ("right", .leading), ("edge", .bottom)] {
                     move(feet: corner(side)); await settle(); shot("\(side)-\(size)")

@@ -332,7 +332,7 @@ extension Pet {
         endPlay(after: 1.8)
         if testClock == nil { Hearts.rise(from: headOnScreen, scale: scale) }
         if full, act("yawning", sprites.yawn) {} else { play(.jump) }
-        if Thoughts.isOffered, store.bool(forKey: "thoughts") {
+        if store.bool(forKey: "thoughts") {
             let line = full ? ["I regret nothing.", "I live here now. On the floor.", "One more. Then I'll stop."] : ["Finally. A treat.", "I will allow it.", "We never speak of the diet.", "Yes. This. More of this.", "I knew you were good."]
             thought.open(line.randomElement()!, until: t + 4)
             thought.place(head: headOnScreen, in: screenArea)

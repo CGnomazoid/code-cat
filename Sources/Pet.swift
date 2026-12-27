@@ -66,6 +66,8 @@ final class Pet: NSObject, NSWindowDelegate {
     let barSpace: CGFloat = 46
     var scale: CGFloat
     var catSize: CGSize { CGSize(width: 96 * scale, height: 104 * scale) }
+    /// How far below a window's top edge her picture ends when she sits on it, so her paws are on the edge and her tail hangs over.
+    var sink: CGFloat { (catSize.height * 0.09).rounded() }
 
     var anim: Anim?          // playing now; nil means sitting or watching something
     var loops = false
@@ -87,7 +89,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var nextEyes = 0.0
     var run: Run?
     var lastTick = 0.0
-    var dozing = false
+    var dozing = false               // stays that way until she's clicked, carried, called or needed
     var scene: Scene?                // licking, yawning, sleeping
     struct Scene { let name: String; let strip: Sprites.Strip; let loopFrom: Int?; var at = 0 }
     let phone = CALayer()            // in front of her while you're on a call
@@ -100,7 +102,6 @@ final class Pet: NSObject, NSWindowDelegate {
     var ear: MusicEar?, earFor: [AudioObjectID]?
     var home: CGPoint?       // where she lives, while she's up on the welcome guide
     var beforePreview: Sprites?
-    var askLater = false     // for Screen Recording, after the guide
     var phoneArt: [CGImage] = []
     var phoneLook = ""
     var pretendCall: Calls.Kind?   // from the Dev tab
@@ -175,7 +176,7 @@ final class Pet: NSObject, NSWindowDelegate {
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         sprites.paint(Hand(store))
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": true, "thoughts": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": false, "thoughts": true])
         root.addSubview(cat)
         root.addSubview(bar)
 
@@ -236,7 +237,7 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         music.onChange = { [weak self] in self?.nextCallCheck = 0 }
         bar.onSwitch = { [weak self] in self?.switchBrain($0) }
-        if Thoughts.isOffered { watchApps() }
+        watchApps()
         brainChanged()
         bubble.model.close = { [weak self] in
             guard let self else { return }
@@ -311,6 +312,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func compose() {
         bar.canSwitch = Brain.allCases.contains { $0 != brain && $0.isSetUp(store) } // apps come and go
+        if dozing { wake() }
         setBar(.compose)
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(bar.field)
@@ -364,9 +366,16 @@ final class Pet: NSObject, NSWindowDelegate {
         setBar(.handle)
         Task {
             let mine = [panel, bubble.panel, thought.panel] + [playing?.toy.panel].compactMap { $0 }
-            mine.forEach { $0.alphaValue = 0 } // out of the way of whatever is behind her
+            // macOS 27 leaves her out of the picture while she stays on screen. Tried on 27.3; before that she fades out for a moment.
+            var stays = false
+            if #available(macOS 27, *) { stays = true }
+            func fade(_ to: Double) { NSAnimationContext.runAnimationGroup { c in c.duration = 0.18; mine.forEach { $0.animator().alphaValue = to } } }
+            let clicks = mine.map(\.ignoresMouseEvents)
+            mine.forEach { $0.sharingType = .none; $0.ignoresMouseEvents = true }
+            if !stays { fade(0); try? await Task.sleep(for: .milliseconds(200)) }
             let shot = await Screenshot.take()
-            mine.forEach { $0.alphaValue = 1 }
+            for (w, c) in zip(mine, clicks) { w.sharingType = .readOnly; w.ignoresMouseEvents = c }
+            if !stays { fade(1) }
             guard let shot else { return }
             bar.picture = shot
             compose()
@@ -636,7 +645,6 @@ final class Pet: NSObject, NSWindowDelegate {
             return
         }
 
-        if dozing, !isNapping, secondsAway() < 1 { return wake() }
         if var s = scene {
             guard t >= nextFrame else { return }
             s.at += 1
@@ -784,7 +792,7 @@ final class Pet: NSObject, NSWindowDelegate {
             i.target = self; i.state = on ? .on : .off; i.tag = tag
         }
         if fromMenuBar {
-            add("Call \(sprites.name) Here", #selector(callHere), to: m)
+            add("Come Sit Up Here", #selector(sitUpTop), to: m)
             m.addItem(.separator())
         }
         if canAskForThought {
@@ -807,7 +815,7 @@ final class Pet: NSObject, NSWindowDelegate {
             add(b.name, #selector(chooseBrain(_:)), b == brain, to: brains)
             brains.items.last?.representedObject = b.rawValue
         }
-        m.addItem(withTitle: "Talk To", action: nil, keyEquivalent: "").submenu = brains
+        m.addItem(withTitle: "Assistant", action: nil, keyEquivalent: "").submenu = brains
         let pets = NSMenu()
         let chosen = store.string(forKey: "pet")
         add(PetShelf.name(nil, in: store), #selector(choosePet(_:)), chosen == nil, to: pets)
@@ -821,6 +829,7 @@ final class Pet: NSObject, NSWindowDelegate {
         pets.addItem(.separator())
         add("Make or Find Your Pet…", #selector(openWelcome), to: pets)
         add("Add Pet…", #selector(addPet), to: pets)
+        if chosen != nil { add("Share \(sprites.name)…", #selector(sharePet), to: pets) }
         add("Put on Your iPhone…", #selector(openPhone), to: pets)
         add("Show Pets in Finder", #selector(showPets), to: pets)
         m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets
@@ -855,6 +864,7 @@ final class Pet: NSObject, NSWindowDelegate {
     @objc func openPhone() {
         let m = WelcomeModel(brain: brain)
         guard m.offerPhone(sprites) else { return }
+        m.widgetStarted = true // they came for this, so there's nothing to skip
         showWelcome(m)
     }
     func showWelcome(_ m: WelcomeModel?) {
@@ -886,18 +896,33 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Carried or called away: from then on she's on her own again.
     func leaveGuide() { home = nil }
 
-    /// What was chosen in the guide. macOS asks about the screen once the guide is closed, because saying yes there can restart her.
+    /// What was chosen in the guide. Allowing the screen can make macOS quit and reopen her, so she remembers to carry on with the guide.
     func setRoaming(_ on: Bool, seeing: Bool) {
         store.set(on, forKey: "roam")
-        askLater = on && seeing
+        store.set(on && seeing, forKey: "guideWaiting")
+        if on, seeing, testClock == nil, !Screenshot.isAllowed { askForScreen() }
+    }
+
+    /// Back after that restart: on to the next page, or the same one if it isn't allowed yet.
+    func resumeWelcome(canSee: @escaping () -> Bool = { Screenshot.isAllowed }) -> Bool {
+        guard store.bool(forKey: "guideWaiting") else { return false }
+        let m = WelcomeModel(brain: brain)
+        m.canSee = canSee
+        if !canSee() { m.page = .see; m.asked = true } else if !m.offerPhone(sprites) { store.removeObject(forKey: "guideWaiting"); return false }
+        showWelcome(m)
+        return true
     }
 
     func guideClosed() {
         preview(nil)
-        if askLater { askLater = false; if testClock == nil, !Screenshot.isAllowed { askForScreen() } }
+        // A moment later, so it's still remembered if the guide closed because she's being restarted.
+        DispatchQueue.main.async { [weak self] in if self?.welcome.isOpen == false { self?.store.removeObject(forKey: "guideWaiting") } }
         guard home != nil else { return }
         home = nil
-        // All done: off to the top right corner.
+        goToCorner() // all done
+    }
+
+    func goToCorner() {
         let a = screenArea, to = fit(CGPoint(x: a.maxX - catSize.width / 2 - 16, y: a.maxY - catSize.height - 12), in: a)
         let far = hypot(to.x - feet.x, to.y - feet.y)
         if isCalm || hidden || far < 40 { place(feet: to); return savePosition() }
@@ -928,6 +953,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
     /// The first time, unless they've already brought their own pet.
     func welcomeOnce() {
+        if resumeWelcome() { return }
         guard !store.bool(forKey: "welcomed"), store.string(forKey: "pet") == nil else { return }
         openWelcome()
     }
@@ -943,7 +969,7 @@ final class Pet: NSObject, NSWindowDelegate {
             rename: { [weak self] in self?.rename($0) },
             hasHand: { [weak self] in self?.sprites.hasPettingArt ?? false },
             handChanged: { [weak self] in self?.handChanged() },
-            addPet: { [weak self] in self?.addPet() },
+            addPet: { [weak self] in self?.addPet() }, sharePet: { [weak self] in self?.sharePet() },
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
             allowAccess: { [weak self] in self?.askForAccess() }, allowScreen: { [weak self] in self?.askForScreen() },
@@ -954,16 +980,35 @@ final class Pet: NSObject, NSWindowDelegate {
     @objc func addPet() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.png, .webP, .zip]
-        p.message = "Choose a pet sprite sheet or a zipped pet, such as one made with ChatGPT"
+        p.canChooseDirectories = true
+        p.message = "Choose a pet's picture sheet, zip or folder"
         NSApp.activate()
         guard p.runModal() == .OK, let file = p.url else { return }
         do { usePet(try PetShelf.add(file)) } catch { complain("Can't use that pet", error) }
+    }
+    /// Saves the pet as a zip to give to someone. Not Aster: everyone already has her.
+    @objc func sharePet() {
+        guard let path = store.string(forKey: "pet"), let e = (PetShelf.added() + PetShelf.fromChatGPT()).first(where: { $0.sheet.path == path }) else { return }
+        let p = NSSavePanel()
+        p.allowedContentTypes = [.zip]
+        p.nameFieldStringValue = PetShelf.fileName(sprites.name) + ".zip"
+        p.message = "Send this file to anyone with Code Cat, and they can add \(sprites.name) too."
+        NSApp.activate()
+        guard p.runModal() == .OK, let to = p.url else { return }
+        do { try PetShelf.share(e, named: sprites.name, to: to); NSWorkspace.shared.activateFileViewerSelecting([to]) } catch { complain("Couldn't save \(sprites.name)", error) }
     }
     @objc func showPets() {
         try? FileManager.default.createDirectory(at: PetShelf.folder, withIntermediateDirectories: true)
         NSWorkspace.shared.open(PetShelf.folder)
     }
-    @objc func callHere() { if bar.mode != .compose { summon() } }
+    /// From the menu bar: over to the top right corner, just under it.
+    @objc func sitUpTop() {
+        guard !dragging else { return }
+        setHidden(false); leaveGuide()
+        if bar.mode == .compose { setBar(.handle) }
+        roaming.placed = now // you chose this spot, so she stays a while
+        goToCorner()
+    }
     @objc func showWaiting() { _ = openWaitingSession() }
 
     func usePet(_ entry: PetShelf.Entry?) {

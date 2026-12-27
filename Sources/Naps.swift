@@ -30,14 +30,14 @@ extension Pet {
         func age(_ w: Space.Window) -> Double { roaming.still[w.id].map { t - $0.since } ?? 0 }
         func isFavorite(_ w: Space.Window) -> Bool { Self.favorites.contains(w.app) }
         let ready = windows.enumerated().filter { _, w in
-            w.isNormal && w.frame.width > wide * 1.6 && w.frame.maxY > area.minY + barSpace && w.frame.maxY + tall <= area.maxY && (anyAge || age(w) >= (isFavorite(w) ? 60 : 300))
+            w.isNormal && w.frame.width > wide * 1.6 && w.frame.maxY - sink > area.minY + barSpace && w.frame.maxY + tall <= area.maxY && (anyAge || age(w) >= (isFavorite(w) ? 60 : 300))
         }.sorted { a, b in isFavorite(a.element) != isFavorite(b.element) ? isFavorite(a.element) : age(a.element) > age(b.element) }
         for (i, w) in ready {
             let above = windows[..<i], top = w.frame.maxY
             // From the right, clear of the close button on the left.
             for x in stride(from: min(w.frame.maxX - wide * 0.6, area.maxX - catSize.width / 2), through: max(w.frame.minX + wide * 0.5 + 80, area.minX + catSize.width / 2), by: -24) {
                 let body = CGRect(x: x - wide / 2, y: top, width: wide, height: tall), edge = CGRect(x: x - wide / 2, y: top - 14, width: wide, height: 14)
-                if !above.contains(where: { $0.frame.intersects(body) || $0.frame.intersects(edge) }), !body.insetBy(dx: -30, dy: -30).contains(mouse) { return (w, CGPoint(x: x, y: top)) }
+                if !above.contains(where: { $0.frame.intersects(body) || $0.frame.intersects(edge) }), !body.insetBy(dx: -30, dy: -30).contains(mouse) { return (w, CGPoint(x: x, y: (top - sink).rounded())) }
             }
         }
         return nil
@@ -53,7 +53,7 @@ extension Pet {
     func climb(_ spot: (window: Space.Window, feet: CGPoint)) {
         let w = spot.window
         stepAside(to: spot.feet) { [weak self] in
-            guard let self, self.feet.y == spot.feet.y else { return }
+            guard let self, abs(self.feet.y - spot.feet.y) < 1 else { return }
             self.roaming.perch = Perch(window: w.id, frame: w.frame, x: spot.feet.x - w.frame.minX, since: self.now)
         }
     }
@@ -69,7 +69,7 @@ extension Pet {
     /// She rides along if the window moves, and gets up if it goes away or something covers it.
     func updatePerch(_ t: Double, mouse: CGPoint) {
         guard var p = roaming.perch else { return }
-        let seat = CGPoint(x: p.frame.minX + p.x, y: p.frame.maxY)
+        let seat = CGPoint(x: p.frame.minX + p.x, y: (p.frame.maxY - sink).rounded())
         guard !carried, home == nil, playing == nil, run == nil, hypot(feet.x - seat.x, feet.y - seat.y) < 2 else { return getDown() }
         if t >= p.nextCheck {
             p.nextCheck = t + 0.2
@@ -77,7 +77,7 @@ extension Pet {
             if f != p.frame {
                 p.nextCheck = 0 // it's moving: keep up with it
                 p.x = min(max(p.x, catSize.width * 0.45), max(f.width - catSize.width * 0.45, catSize.width * 0.45))
-                let to = CGPoint(x: f.minX + p.x, y: f.maxY)
+                let to = CGPoint(x: f.minX + p.x, y: (f.maxY - sink).rounded())
                 guard fit(to, in: screenArea(at: CGPoint(x: to.x, y: to.y + catSize.height / 2))) == to else { return getDown(look: true) }
                 p.frame = f
                 move(feet: to)
@@ -85,15 +85,15 @@ extension Pet {
         }
         if t >= p.nextLook { // is something in front of her window now?
             p.nextLook = t + 1.5
-            let all = windowsNow(), body = CGRect(x: feet.x - catSize.width * 0.45, y: feet.y - 14, width: catSize.width * 0.9, height: catSize.height * 0.95)
+            let all = windowsNow(), body = CGRect(x: feet.x - catSize.width * 0.45, y: feet.y + sink - 14, width: catSize.width * 0.9, height: catSize.height * 0.95)
             if let i = all.firstIndex(where: { $0.id == p.window }), all[..<i].contains(where: { let o = $0.frame.intersection(body); return !o.isNull && o.width * o.height > body.width * body.height * 0.15 }) {
                 return getDown(look: true)
             }
         }
         let onHer = covered(at: feet).contains(mouse)
         if dozing { p.asleep = true } // she dozed off because you left
-        if p.asleep, !dozing { p.asleep = false; p.since = t } // something woke her
-        if p.asleep, onHer || musicOn || !waiting.isEmpty {
+        if p.asleep, !dozing { p.asleep = false; p.since = t + 40 } // something woke her
+        if p.asleep, !waiting.isEmpty { // Claude needs an answer
             p.asleep = false; p.since = t + 40
             roaming.perch = p
             return wake()

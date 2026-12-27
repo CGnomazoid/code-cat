@@ -10,7 +10,7 @@ struct WelcomeActions {
     var setUpServer: () -> Void
     var resize: (Double) -> Void
     var rename: (String) -> Void
-    var roam: (_ on: Bool, _ seeing: Bool) -> Void
+    var roam: (_ on: Bool, _ seeing: Bool) -> Void // seeing: asks for Screen Recording right away
     var preview: (PetShelf.Entry?) -> Void   // shows a pet on the desktop before it's chosen
     var close: () -> Void
 }
@@ -37,6 +37,8 @@ final class WelcomeModel: ObservableObject {
     let hasApp: Bool
     private let isReady: (Brain) -> Bool
     var canSee: () -> Bool = { Screenshot.isAllowed }
+    @Published var widgetStarted = false          // opened Claude or copied the request, on the iPhone page
+    @Published var asked = false                  // the Mac's question about the screen is up
     private let place: URL
     private var known: Set<String>
 
@@ -89,7 +91,8 @@ final class WelcomeModel: ObservableObject {
     func choose() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.png, .webP, .zip]
-        p.message = "Choose your pet's picture sheet or zip"
+        p.canChooseDirectories = true
+        p.message = "Choose your pet's picture sheet, zip or folder"
         if p.runModal() == .OK, let f = p.url { add(f) }
     }
 }
@@ -151,10 +154,10 @@ struct WelcomeView: View {
                     .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction)
             case .phone:
                 Spacer()
-                Button("Finish") { actions.close() }.buttonStyle(GuideButton())
+                Button(model.widgetStarted ? "Finish" : "Skip and Finish") { actions.close() }.buttonStyle(GuideButton(main: model.widgetStarted))
             default:
                 Button("Back") {
-                    model.problem = nil
+                    model.problem = nil; model.asked = false
                     model.page = model.page == .website ? .make : model.page == .start ? .talk : model.page == .see ? .space : .start
                 }
                 .buttonStyle(GuideButton())
@@ -178,9 +181,8 @@ struct WelcomeView: View {
 
     private var talk: some View {
         VStack(spacing: 0) {
-            headline("Who should \(model.petName) talk to?", "When you ask \(model.petName) something, this is who answers.\nYou can change it any time in Settings.")
+            headline("Choose an assistant", "When you ask \(model.petName) something, this is the AI that answers.\nYou can change it any time in Settings.")
             BrainCards(pick: $model.pick, ready: model.ready, small: true).padding(.top, 18)
-            ServerLink(pick: $model.pick).padding(.top, 12)
             HStack(spacing: 18) {
                 Demo(.ask(model.pick), sprites: current).frame(width: 238, height: 135)
                 about(model.pick)
@@ -231,7 +233,7 @@ struct WelcomeView: View {
                 }
                 .frame(height: min(260, CGFloat((model.found.count + 3) / 4) * 150))
             }
-            drop("\(model.found.isEmpty ? "Drop" : "Or drop") your pet's file here", "The picture sheet with all its poses (PNG or WebP), or a zip", tall: model.found.isEmpty)
+            drop("\(model.found.isEmpty ? "Drop" : "Or drop") your pet's file here", "The picture sheet with all its poses (PNG or WebP), or a pet's zip or folder", tall: model.found.isEmpty)
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "desktopcomputer.and.arrow.down").foregroundStyle(palette.accent).accessibilityHidden(true)
                 Text("Made it on another computer? Its folder is in **.codex/pets** inside your home folder there. Zip it, then drop the zip here.")
@@ -326,16 +328,55 @@ struct WelcomeView: View {
     private var see: some View {
         let who = model.leaving?.name ?? model.petName
         return VStack(spacing: 0) {
-            IconTile(icon: "eye.fill", palette: palette, size: 60).padding(.bottom, 18)
-            headline("Can \(who) peek at your screen?", "This helps \(who) find empty spots inside your windows, not just around them.\nThe pictures are too small to read. They stay on this Mac and are never saved.")
-            VStack(spacing: 10) {
-                choice("eye.fill", "Yes, allow it", "Your Mac will ask about Screen Recording after this guide", main: true) { actions.roam(true, true); leave() }
-                choice("macwindow", "No, just go by where windows are", "This works best when some of your desktop is showing") { actions.roam(true, false); leave() }
+            if model.asked { allowing(who) } else {
+                IconTile(icon: "eye.fill", palette: palette, size: 52).padding(.bottom, 14)
+                headline("Can \(who) peek at your screen?", "This is optional. Everything else works without it.")
+                VStack(alignment: .leading, spacing: 9) {
+                    fact("sparkles", "**What it's for:** finding empty spots inside your windows, so \(who) doesn't cover what you're doing.")
+                    fact("eye.slash.fill", "**What \(who) sees:** a tiny picture, too small to read. It's gone right after, and nothing is recorded.")
+                    fact("lock.fill", "**Where it goes:** nowhere. These pictures are never saved and never leave your Mac.")
+                }
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.primary.opacity(0.05), in: .rect(cornerRadius: 14, style: .continuous)).padding(.top, 16)
+                VStack(spacing: 10) {
+                    choice("eye.fill", "Yes, allow it", "Your Mac opens its settings, and you turn on Code Cat there", main: true) { model.asked = true; actions.roam(true, true) }
+                    choice("hand.raised.fill", "No thanks", "\(who) still moves out of the way, just by where your windows are") { actions.roam(true, false); leave() }
+                }
+                .padding(.top, 14)
             }
-            .padding(.top, 22)
-            Text("If you allow it, your Mac may check with you again now and then.").font(.callout).foregroundStyle(.secondary).padding(.top, 14)
         }
         .padding(.horizontal, 52)
+        .task(id: model.asked) { // moves on by itself once it's allowed
+            while model.asked, !Task.isCancelled {
+                if model.canSee() { return leave() }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func fact(_ icon: String, _ s: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(palette.accent).frame(width: 18).accessibilityHidden(true)
+            Text(s).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
+    }
+
+    /// While System Settings is open.
+    @ViewBuilder private func allowing(_ who: String) -> some View {
+        IconTile(icon: "eye.fill", palette: palette, size: 52).padding(.bottom, 14)
+        headline("Turn on Code Cat", "Changed your mind? Just click Continue. This is optional.")
+        VStack(spacing: 12) {
+            step(1, "Open System Settings") {
+                Text("Click **Open System Settings** in your Mac's message. If you don't see it, use this button.")
+                Button("Open System Settings") { actions.roam(true, true) }.buttonStyle(GuideButton())
+            }
+            step(2, "Turn on the switch next to Code Cat") {
+                Text("Your Mac calls this **Screen & System Audio Recording**, but Code Cat doesn't record anything. If your Mac wants to quit and reopen Code Cat, let it. \(who) will bring you right back here.")
+            }
+        }
+        .padding(.top, 20)
+        Button("Continue") { leave() }.buttonStyle(GuideButton(main: true)).padding(.top, 18)
     }
 
     private func leave() { if !model.offerPhone(model.leaving ?? current) { actions.close() } }
@@ -363,11 +404,12 @@ struct WelcomeView: View {
                         Text("Claude opens with the request filled in. Press Return to send it.")
                         HStack {
                             Button("Open in Claude") {
+                                model.widgetStarted = true
                                 if DesktopApp.claude.isInstalled, let u = URL(string: DesktopApp.claude.link!(p.prompt)) { NSWorkspace.shared.open(u) }
                                 else { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.prompt, forType: .string); NSWorkspace.shared.open(URL(string: "https://claude.ai/new")!) }
                             }
                             .buttonStyle(GuideButton(main: true))
-                            CopyButton(text: p.prompt)
+                            CopyButton(text: p.prompt) { model.widgetStarted = true }
                         }
                         if !DesktopApp.claude.isInstalled { Text("The Claude app isn't on this Mac, so this opens the website and copies the request for you to paste.").font(.callout).foregroundStyle(.secondary) }
                     }
@@ -385,18 +427,11 @@ struct WelcomeView: View {
 
     /// Changes her on the spot, up above the window.
     private var sizes: some View {
-        HStack(spacing: 6) {
-            ForEach([("Small", 0.75), ("Medium", 1.0), ("Large", 1.5), ("Extra Large", 2.0)], id: \.1) { name, s in
-                let on = model.size == s
-                Button { model.size = s; actions.resize(s) } label: {
-                    Text(name).font(.callout.weight(on ? .semibold : .regular)).foregroundStyle(on ? .white : .primary)
-                        .frame(maxWidth: .infinity).padding(.vertical, 6)
-                        .background { if on { Capsule().fill(palette.gradient) } else { Capsule().fill(.primary.opacity(0.07)) } }
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain).accessibilityLabel("\(name) size").accessibilityAddTraits(on ? .isSelected : [])
-            }
+        VStack(spacing: 4) {
+            SizeSlider(scale: model.size) { model.size = $0; actions.resize($0) }
+            Text(SizeSlider.sizes[SizeSlider.index(of: model.size)].name).font(.callout).foregroundStyle(.secondary)
         }
+        .padding(.horizontal, 40)
     }
 
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
@@ -589,12 +624,14 @@ private struct PromptBox: View {
 private struct CopyButton: View {
     let text: String
     var main = false
+    var then: () -> Void = {}
     @State private var copied: String?
     var body: some View {
         Button(copied == text ? "Copied" : "Copy Prompt") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             copied = text
+            then()
         }
         .buttonStyle(GuideButton(main: main))
     }

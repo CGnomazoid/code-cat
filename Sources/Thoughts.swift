@@ -6,9 +6,6 @@ import SwiftUI
 /// Little thoughts she has now and then. Some are written by the model built into the Mac, some by hand (`ThoughtLines`). Nothing leaves the Mac.
 /// The model is told the name of the app in front and what it's for, never what's in it.
 enum Thoughts {
-    /// An experiment: only in builds with the Dev tab for now.
-    static var isOffered: Bool { Dev.build != nil }
-
     static func isReady() -> Bool { SystemLanguageModel.default.isAvailable }
     static let blank = "Nope. Nothing in here right now."
 
@@ -256,7 +253,7 @@ extension Pet {
         canShowThought && (phoneFor == nil || phoneFor?.isMusic == true) && secondsAway() < 120 && !ProcessInfo.processInfo.isLowPowerModeEnabled && pluggedIn()
     }
     private var canShowThought: Bool {
-        Thoughts.isOffered && store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen && !carried && run == nil && !dozing
+        store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen && !carried && run == nil && !dozing
     }
 
     var headOnScreen: CGRect {
@@ -266,7 +263,7 @@ extension Pet {
 
     /// Whether her menu offers "Any Thoughts?".
     var canAskForThought: Bool {
-        Thoughts.isOffered && Thoughts.isReady() && store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen
+        Thoughts.isReady() && store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen
     }
 
     /// Which app is in front, told by macOS with no permission. Code Cat itself doesn't count, so it's the one before.

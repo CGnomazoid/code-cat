@@ -201,13 +201,24 @@ struct BrainCards: View {
     @Binding var pick: Brain
     let ready: Set<Brain>
     var small = false
+    @State private var open = false
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
+    /// Fewer people use these, so they're tucked away unless one is chosen.
+    private var others: Bool { open || ![.claude, .chatGPT, .siri].contains(pick) }
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 10) { card(.claude); card(.chatGPT) }
-            HStack(spacing: 10) { card(.siri); card(.apple); card(.ollama) }
+            HStack(spacing: 10) { card(.claude); card(.chatGPT); card(.siri) }
+            if others {
+                HStack(spacing: 10) { card(.apple); card(.ollama) }
+                ServerLink(pick: $pick).padding(.top, 2)
+            } else {
+                Button { open = true } label: {
+                    Label("Other options", systemImage: "chevron.down").font(.callout).foregroundStyle(.secondary).contentShape(.rect)
+                }
+                .buttonStyle(.plain).padding(.top, 2)
+            }
         }
     }
 
@@ -244,5 +255,25 @@ struct ServerLink: View {
                 .font(.callout).foregroundStyle(pick == .server ? palette.accent : .secondary).contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityAddTraits(pick == .server ? .isSelected : [])
+    }
+}
+
+/// Her size, from a tiny cat to a big one. She changes as it moves.
+struct SizeSlider: View {
+    static let sizes: [(name: String, scale: Double)] = [("Extra Small", 0.75), ("Small", 1), ("Medium", 1.5), ("Large", 2), ("Extra Large", 2.5)]
+    let scale: Double
+    let change: (Double) -> Void
+    @Environment(\.palette) private var palette
+
+    static func index(of scale: Double) -> Int { sizes.indices.min { abs(sizes[$0].scale - scale) < abs(sizes[$1].scale - scale) }! }
+
+    var body: some View {
+        let now = Self.index(of: scale)
+        HStack(spacing: 12) {
+            Image(systemName: "cat.fill").font(.system(size: 11)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Slider(value: Binding(get: { Double(now) }, set: { let s = Self.sizes[Int($0.rounded())].scale; if s != scale { change(s) } }), in: 0...Double(Self.sizes.count - 1), step: 1) { Text("Size") }
+                .labelsHidden().tint(palette.accent).accessibilityValue(Self.sizes[now].name)
+            Image(systemName: "cat.fill").font(.system(size: 26)).foregroundStyle(palette.accent).accessibilityHidden(true)
+        }
     }
 }

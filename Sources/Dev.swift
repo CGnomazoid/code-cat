@@ -29,7 +29,7 @@ struct DevSettings: View {
     @State private var ask: Ask?
     @State private var phone = "real"
     @State private var copied = false
-    private let pages: [(String, WelcomePage)] = [("Name", .name), ("Talk to", .talk), ("Look and size", .start), ("Bring a pet", .have), ("Make a pet", .make), ("Website", .website), ("Stay out of the way", .space), ("See the screen", .see)]
+    private let pages: [(String, WelcomePage)] = [("Name", .name), ("Assistant", .talk), ("Look and size", .start), ("Bring a pet", .have), ("Make a pet", .make), ("Website", .website), ("Stay out of the way", .space), ("See the screen", .see)]
 
     var body: some View {
         Form {
@@ -139,7 +139,7 @@ extension Pet {
                 return """
                 Code Cat \(i["CFBundleShortVersionString"] ?? "?"), \(Dev.build ?? "?")
                 macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
-                Talks to: \(self.brain.rawValue), pet art rows: \(self.sprites.hasGaze ? "with gaze" : "basic"), size: \(self.scale)
+                Assistant: \(self.brain.rawValue), pet art rows: \(self.sprites.hasGaze ? "with gaze" : "basic"), size: \(self.scale)
                 Accessibility: \(self.brain.app?.canPress ?? false), Screen Recording: \(Screenshot.isAllowed), moves out of the way: \(self.store.bool(forKey: "roam"))
                 Using the microphone: \(Calls.listeners().joined(separator: ", "))
                 Playing sound: \(Calls.sounds().filter(\.isPlaying).map(\.bundle).joined(separator: ", "))
@@ -148,7 +148,7 @@ extension Pet {
             })
     }
 
-    func forgetSignUp() { for k in ["welcomed", "brain", "petNames", "scale", "pet", "roam", "askedForScreen", "picked"] { store.removeObject(forKey: k) } }
+    func forgetSignUp() { for k in ["welcomed", "brain", "petNames", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked"] { store.removeObject(forKey: k) } }
 
     /// Closes and opens again, so it starts the way a new launch does.
     private func reopen() {

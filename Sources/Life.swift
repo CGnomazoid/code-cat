@@ -88,7 +88,7 @@ extension Pet {
         }
         bar.alert = !waiting.isEmpty
         guard let (a, times) = reaction, a == .waiting || waiting.isEmpty,
-              !hidden, !dragging, pose == nil, run == nil, bar.mode != .compose, !(anim != nil && loops),
+              !dozing || a == .waiting, !hidden, !dragging, pose == nil, run == nil, bar.mode != .compose, !(anim != nil && loops),
               lastReaction?.what != a || now - lastReaction!.at > 1.5 else { return } // several sessions at once
         lastReaction = (a, now)
         play(a, times: times)
@@ -141,8 +141,8 @@ extension Pet {
     /// Banners slide in at the top right. She looks over; what they say is never read.
     func noticeBanner(in w: CGRect, _ t: Double) {
         watch = (CGPoint(x: w.maxX - 180, y: w.maxY - 60), t + 3)
-        guard !isNapping else { return } // she sleeps through these on her window
-        if dozing || scene != nil || (anim != nil && !loops && pose == nil) { sit() }
+        guard !dozing else { return } // she sleeps through these
+        if scene != nil || (anim != nil && !loops && pose == nil) { sit() }
     }
 
     /// Notification Center's window is only on screen while it's showing something.

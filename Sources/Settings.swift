@@ -14,6 +14,7 @@ struct SettingsActions {
     var hasHand: () -> Bool
     var handChanged: () -> Void
     var addPet: () -> Void
+    var sharePet: () -> Void
     var makePet: () -> Void
     var restartGuide: () -> Void
     var allowAccess: () -> Void
@@ -55,7 +56,7 @@ private struct TabBar: View {
     var body: some View {
         HStack(spacing: 4) {
             item(0, "General", "gearshape.fill")
-            item(1, "Talks To", "bubble.left.fill")
+            item(1, "Assistant", "bubble.left.fill")
             item(2, "Pet", "cat.fill")
             item(3, "Claude Code", "terminal.fill")
             if dev { item(4, "Dev", "hammer.fill", Color(red: 1, green: 0.13, blue: 0.13)) }
@@ -115,7 +116,8 @@ private struct GeneralSettings: View {
     @AppStorage("beat") private var beat = false
     @AppStorage("thoughts") private var thoughts = true
     @AppStorage("follow") private var follow = false
-    @AppStorage("menuBar") private var menuBar = true
+    @AppStorage("menuBar") private var menuBar = false
+    static let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") + (Dev.build == nil ? "" : " (test build)")
     @AppStorage("roam") private var roam = false
     @State private var sees = Screenshot.isAllowed
     @State private var login = SMAppService.mainApp.status == .enabled
@@ -125,10 +127,12 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("Size", selection: Binding(get: { scale }, set: { actions.resize($0) })) {
-                    Text("Small").tag(0.75); Text("Medium").tag(1.0); Text("Large").tag(1.5); Text("Extra Large").tag(2.0)
+                LabeledContent {
+                    SizeSlider(scale: scale) { actions.resize($0) }.frame(width: 240)
+                } label: {
+                    Text("Size")
+                    Text(SizeSlider.sizes[SizeSlider.index(of: scale)].name)
                 }
-                .tint(palette.accent)
                 Toggle("Open at login", isOn: Binding(get: { login }, set: { want in
                     try? want ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
                     login = SMAppService.mainApp.status == .enabled
@@ -137,7 +141,7 @@ private struct GeneralSettings: View {
                 if brain.companion != nil { Toggle("Hide when \(brain.name) is closed", isOn: $follow) }
             }
             Section("Behavior") {
-                Toggle("Purr when petted", isOn: $purr)
+                Toggle("Purr when pet", isOn: $purr)
                 Toggle("Look at notifications when they arrive", isOn: $notice)
                 Toggle("Show a phone when the microphone is in use", isOn: $calls)
                 Toggle("Bob along when music plays", isOn: $music)
@@ -148,11 +152,9 @@ private struct GeneralSettings: View {
                     }
                 }
                 Toggle("Come when I press ⌃⌥A", isOn: $summon)
-                if Thoughts.isOffered {
-                    Toggle(isOn: $thoughts) {
-                        Text("Show little thoughts now and then")
-                        Text("Many are written on this Mac by Apple Intelligence. Only while plugged in.")
-                    }
+                Toggle(isOn: $thoughts) {
+                    Text("Show little thoughts now and then")
+                    Text("Many are written on this Mac by Apple Intelligence. Only while plugged in.")
                 }
             }
             Section {
@@ -178,7 +180,10 @@ private struct GeneralSettings: View {
             Section {
                 ButtonRow("Welcome guide") { Button("Start Over…") { actions.restartGuide() } }
             } footer: {
-                Text("Pick who she talks to and choose or make a pet, from the first page. Nothing changes until you pick something new.")
+                Text("Choose an assistant and choose or make a pet, from the first page. Nothing changes until you pick something new.")
+            }
+            Section {
+                LabeledContent("Version", value: Self.version).textSelection(.enabled)
             }
         }
         .formStyle(.grouped)
@@ -208,12 +213,9 @@ private struct BrainSettings: View {
     var body: some View {
         Form {
             Section {
-                VStack(spacing: 12) {
-                    BrainCards(pick: $brain, ready: ready, small: true)
-                    ServerLink(pick: $brain)
-                }
+                BrainCards(pick: $brain, ready: ready, small: true)
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            } header: { Text("Who she talks to") } footer: { Text(brain.about) }
+            } header: { Text("Choose an assistant") } footer: { Text(brain.about) }
 
             if brain != .server, !ready.contains(brain) {
                 ButtonRow(brain.missing) { if let u = brain.download { Button("Get \(brain.name)") { NSWorkspace.shared.open(u) } } }
@@ -302,7 +304,8 @@ private struct PetSettings: View {
             Section {
                 Button("Make or Find Your Pet…") { actions.makePet() }
                 Button("Add a Pet File…") { actions.addPet(); refresh() }
-            } footer: { Text("Pets made in the ChatGPT app show up here by themselves.") }
+                if chosen != nil { Button("Share \(name.isEmpty ? "Your Pet" : name)…") { actions.sharePet() } }
+            } footer: { Text("Pets made in the ChatGPT app show up here by themselves. Sharing saves your pet as a zip that anyone with Code Cat can add.") }
         }
         .formStyle(.grouped)
         .onAppear(perform: refresh)
