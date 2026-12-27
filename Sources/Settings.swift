@@ -149,7 +149,7 @@ private struct GeneralSettings: View {
                 if Thoughts.isOffered {
                     Toggle(isOn: $thoughts) {
                         Text("Show little thoughts now and then")
-                        Text("Written on this Mac by Apple Intelligence, only while plugged in.")
+                        Text("Many are written on this Mac by Apple Intelligence. Only while plugged in.")
                     }
                 }
             }

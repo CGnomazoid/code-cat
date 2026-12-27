@@ -109,8 +109,9 @@ final class Pet: NSObject, NSWindowDelegate {
     var goingHome: (to: CGPoint, when: Double)?
     var nextThought = 0.0, thinking = false, recentThoughts: [String] = []
     var pluggedIn: () -> Bool = Thoughts.isPluggedIn
-    var onThink: (_ name: String, _ isCat: Bool, _ front: String?, _ open: [String], _ recent: [String]) async -> String? = {
-        await Thoughts.think(name: $0, isCat: $1, front: $2, open: $3, hour: Calendar.current.component(.hour, from: .now), recent: $4)
+    var attention = Attention(), nextIdleLook = 0.0
+    var onThink: (_ isCat: Bool, _ app: AppInFront?, _ facts: [Attention.Fact], _ recent: [String]) async -> String? = {
+        await Thoughts.think(isCat: $0, app: $1, facts: $2, recent: $3)
     }
     var beat = 0, nextBeat = 0.0     // the petting hand's own movement
     var secondsAway: () -> Double = { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
@@ -234,6 +235,7 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         music.onChange = { [weak self] in self?.nextCallCheck = 0 }
         bar.onSwitch = { [weak self] in self?.switchBrain($0) }
+        if Thoughts.isOffered { watchApps() }
         brainChanged()
         bubble.model.close = { [weak self] in
             guard let self else { return }

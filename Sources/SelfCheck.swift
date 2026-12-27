@@ -706,10 +706,10 @@ extension Pet {
     /// `--check-thoughts DIR [COUNT]`: has the Mac's model write that many, and draws the bubble on every side, light and dark.
     func checkThoughts(into dir: String, _ count: Int) async {
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
-        expect("weak thoughts are thrown out", !["The screen glows softly today.", "Hi.", "I sat on nothing. It worked.", "As an AI, I can't think that.", "Same as before, right?"].contains { Thoughts.isGood($0, not: ["same as before, right?"]) }
-            && Thoughts.isGood("They stare at the screen. Not at me.", not: []))
+        expect("weak thoughts are thrown out", !["The screen glows softly at me today.", "Boxes everywhere. Too many windows. Just lines.", "Hi.", "I slept all day. Somebody has to.", "As an AI, I can't think that.", "Same as before, right?"].contains { Thoughts.isGood($0, not: ["same as before, right?"]) }
+            && Thoughts.isGood("They look at the screen. Not at me.", not: []))
         var asked = 0
-        onThink = { _, _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
+        onThink = { _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
         onCall = { nil }; onMusic = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
         func tryNow() async -> Bool { // whether she'd think at the next chance
             thought.close(); nextThought = 1; asked = 0
@@ -729,14 +729,14 @@ extension Pet {
             expect("no thoughts \(what)", !t)
         }
         // Asking from her menu, on battery, on a call and asleep.
-        thought.close(); pluggedIn = { false }; phoneFor = .call; dozing = true; onThink = { _, _, _, _, _ in nil }
+        thought.close(); pluggedIn = { false }; phoneFor = .call; dozing = true; onThink = { _, _, _, _ in nil }
         let item = menu().items.first
         if let a = item?.action, item?.title == "Any Thoughts?" { NSApp.sendAction(a, to: item?.target, from: item) }
         for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
         expect("\"Any Thoughts?\" always gets an answer", thought.isOpen && thought.model.text == Thoughts.blank)
         store.set(false, forKey: "thoughts")
         expect("no \"Any Thoughts?\" when switched off", !menu().items.contains { $0.title == "Any Thoughts?" })
-        store.set(true, forKey: "thoughts"); pluggedIn = { true }; phoneFor = nil; onThink = { _, _, _, _, _ in "They stare at the screen. Not at me." }
+        store.set(true, forKey: "thoughts"); pluggedIn = { true }; phoneFor = nil; onThink = { _, _, _, _ in "They stare at the screen. Not at me." }
         _ = await tryNow(); store.set(false, forKey: "thoughts"); updateThought(now)
         expect("switching it off closes her thought", !thought.isOpen); store.set(true, forKey: "thoughts")
         for look in [NSAppearance.Name.aqua, .darkAqua] {
@@ -762,14 +762,47 @@ extension Pet {
             }
         }
         thought.close()
-        let apps = ["Claude", "Safari", "Xcode", "Music", "Messages", "Mail", "Notes", "TouchDesigner", "Terminal"]
-        var seen: [String] = []
+        checkAttention(expect)
+        let apps = [("com.anthropic.claudefordesktop", "Claude"), ("com.apple.Safari", "Safari"), ("com.apple.dt.Xcode", "Xcode"), ("com.apple.Music", "Music"), ("com.apple.MobileSMS", "Messages"), ("com.apple.mail", "Mail"), ("com.apple.Notes", "Notes"), ("ca.derivative.TouchDesigner", "TouchDesigner"),
+                    ("com.apple.Terminal", "Terminal"), ("com.apple.finder", "Finder"), ("com.openai.codex", "ChatGPT"), ("com.apple.FinalCut", "Final Cut Pro"), ("com.example.unknown", "Skyfall")].map { AppInFront(id: $0.0, name: $0.1) }
+        let facts: [[Attention.Fact]] = [[], [.opened], [.long(hours: 2)], [.backAndForth], [.late], [], [.returned]]
+        var seen: [String] = [], slowest = 0.0
         for i in 0..<count {
-            let s = await Thoughts.think(name: "Aster", isCat: true, front: apps[i % apps.count], open: apps, hour: (8 + i * 3) % 24, recent: seen)
-            print("thought:", s ?? "(none)")
-            if let s { seen.append(s) }
+            let app = apps[i % apps.count], start = CACurrentMediaTime()
+            let s = await Thoughts.think(isCat: i % 5 != 4, app: app, facts: facts[i % facts.count], recent: seen)
+            slowest = max(slowest, CACurrentMediaTime() - start)
+            print("thought:", app.name, facts[i % facts.count].map { "\($0)" }.joined(), "|", s ?? "(none)")
+            if let s { seen = (seen + [s]).suffix(30) }
         }
+        if count > 0, Thoughts.isReady() { expect("a thought always comes, within 3 seconds", seen.count == min(count, 30) && slowest < 3) }
         exit(0)
+    }
+
+    /// What she knows about the app in front, on a made-up clock, and the lines written by hand.
+    private func checkAttention(_ expect: (String, Bool) -> Void) {
+        let mail = AppInFront(id: "com.apple.mail", name: "Mail"), web = AppInFront(id: "com.apple.Safari", name: "Safari")
+        var a = Attention()
+        a.front(mail, at: 0)
+        expect("nothing to say about an app right after she starts", a.facts(at: 5, hour: 12).isEmpty)
+        a.front(web, at: 100)
+        expect("she notices a new app, for a minute", a.facts(at: 110, hour: 12) == [.opened] && a.facts(at: 170, hour: 12).isEmpty)
+        for i in 1...3 { a.front(mail, at: 100 + Double(i) * 40); a.front(web, at: 120 + Double(i) * 40) }
+        expect("she notices going back and forth", a.facts(at: 250, hour: 12) == [.backAndForth] && a.facts(at: 1500, hour: 12).isEmpty)
+        expect("she notices hours in one app, and late nights", a.facts(at: 7400, hour: 12) == [.long(hours: 2)] && a.facts(at: 1500, hour: 1) == [.late] && a.facts(at: 1500, hour: 6) == [.early])
+        a.idle(700, at: 7400); a.idle(1, at: 7410)
+        expect("she notices you coming back, and time away doesn't count", a.facts(at: 7420, hour: 12) == [.returned] && a.facts(at: 7700, hour: 12).isEmpty)
+
+        expect("known apps, categories and unknown apps", web.kind == .web && AppInFront(id: "x.y", name: "Z", category: "public.app-category.puzzle-games").kind == .game
+            && AppInFront(id: "x.y", name: "Z", category: "public.app-category.finance").kind == nil && AppInFront(id: "com.microsoft.VSCode", name: "Code").kind == .code && AppInFront(id: "com.microsoft.Outlook", name: "Outlook").kind == .mail)
+        let facts: [Attention.Fact] = [.opened, .returned, .backAndForth, .early, .late, .long(hours: 0), .long(hours: 1), .long(hours: 6), .long(hours: 9)]
+        var all = ThoughtLines.pet + ThoughtLines.cat + (ThoughtLines.anyApp + ThoughtLines.strangeApp + AppInFront.Kind.allCases.flatMap(ThoughtLines.about)).compactMap { ThoughtLines.fill($0, app: "Final Cut Pro") }
+        for f in facts { var h = 0; if case .long(let n) = f { h = n }; all += ThoughtLines.about(f).compactMap { ThoughtLines.fill($0, app: "Final Cut Pro", hours: h) } }
+        let long = all.filter { $0.split(separator: " ").count > 16 || $0.count > 85 || $0.contains("{") }
+        expect("lines written by hand fit the bubble \(long)", long.isEmpty)
+        expect("lines with an app's name need a short one", ThoughtLines.fill("{app}.", app: nil) == nil && ThoughtLines.fill("{app}.", app: String(repeating: "a", count: 40)) == nil && ThoughtLines.fill("{time} of {app}.", app: "Mail", hours: 1) == "An hour of Mail.")
+        expect("the same joke twice is thrown out", !Thoughts.isGood("They're writing down how amazing I am.", not: ["They're jotting down how amazing I am."]) && Thoughts.isGood("They're planning when they'll finally give me a bath.", not: ["They're writing down how amazing I am."]))
+        expect("pets that aren't cats don't purr", !Thoughts.isGood("I purred the song. They just hit play.", not: [], isCat: false) && Thoughts.isGood("I purred the song. They just hit play.", not: []))
+        expect("dashes become full stops", Thoughts.tidy("\"They’re reading — probably about me.\"") == "They're reading. Probably about me.")
     }
 
     /// Every demo at several moments, in light and dark. `--check-demos DIR` also saves the README's GIF.
