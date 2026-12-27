@@ -182,7 +182,7 @@ It's all Swift, no dependencies. If you don't have an Apple Development certific
 
 Builds from any branch except `main` also get a Dev tab in Settings. It isn't in the download.
 
-They can check for updates but never replace themselves.
+A copy you built yourself can check for updates, but it never replaces itself.
 
 ## How updates are checked
 
