@@ -1,5 +1,6 @@
 #!/bin/zsh
 # ./make-dmg.sh   build "Code Cat.dmg", ready to drag into Applications
+# The window's numbered steps are drawn by dmg/make-background.py; edit the words there.
 set -e
 cd "$(dirname "$0")"
 V="Code Cat"; T=$(mktemp -d); trap 'hdiutil detach "/Volumes/$V" -quiet 2>/dev/null; rm -rf "$T"' EXIT
