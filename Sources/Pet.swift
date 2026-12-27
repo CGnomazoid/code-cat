@@ -736,6 +736,8 @@ final class Pet: NSObject, NSWindowDelegate {
         scale = size
         store.set(size, forKey: "scale")
         place(feet: p)
+        welcome.fit(size, in: screenArea)
+        sitOnGuide()
         savePosition()
         play(.wave)
     }
@@ -773,11 +775,11 @@ final class Pet: NSObject, NSWindowDelegate {
         }
     }
 
-    /// She keeps to a spot just above the guide's window, with room for her buttons in between.
+    /// She stands in the top of the guide's window, as if she were part of it.
     func sitOnGuide() {
         guard home != nil, let w = welcome.frame else { return }
         stopRunning()
-        move(feet: CGPoint(x: w.midX, y: w.maxY + barSpace))
+        move(feet: CGPoint(x: w.midX, y: w.minY + WelcomeView.floor))
         keepOnScreen()
     }
     /// Carried or called away: from then on she's on her own again.
@@ -785,8 +787,10 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func guideClosed() {
         preview(nil)
-        guard let to = home else { return }
+        guard home != nil else { return }
         home = nil
+        // All done: off to the top right corner.
+        let a = screenArea, to = fit(CGPoint(x: a.maxX - catSize.width / 2 - 16, y: a.maxY - catSize.height - 12), in: a)
         let far = hypot(to.x - feet.x, to.y - feet.y)
         if isCalm || hidden || far < 40 { place(feet: to); return savePosition() }
         stopRunning(); sit()

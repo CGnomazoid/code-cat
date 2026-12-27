@@ -88,7 +88,9 @@ struct WelcomeView: View {
     let current: Sprites
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
-    static let size = CGSize(width: 580, height: 580)
+    /// From the bottom of the window up to where she stands. Only the part above it changes with her size.
+    static let floor: CGFloat = 574
+    static func size(for scale: Double) -> CGSize { CGSize(width: 580, height: floor + 104 * scale + 40) }
 
     private var palette: Palette { Palette(model.pick, dark: scheme == .dark) }
 
@@ -109,9 +111,9 @@ struct WelcomeView: View {
             .id(model.page).transition(.opacity)
             footer
         }
-        .padding(.top, 30) // room for the window's close button
-        .frame(width: Self.size.width, height: Self.size.height)
-        .background { Backdrop() }
+        .frame(height: Self.floor - 38) // she stands above this, with her buttons in between
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .background { ZStack(alignment: .bottom) { Backdrop(); Spotlight(size: model.size) } }
         .environment(\.palette, palette).tint(palette.accent)
         .animation(still ? nil : .easeInOut(duration: 0.45), value: model.pick)
         .animation(still ? nil : .easeInOut(duration: 0.22), value: model.page)
@@ -346,7 +348,7 @@ struct WelcomeView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-            .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22) } }
+            .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12); Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22) } }
     }
 
     private var about: some View {
@@ -537,12 +539,10 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
                 model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, preview: preview, close: { [weak self] in self?.close() }), current: current))
             host.sizingOptions = [] // or it adds the title bar's height
             w.contentViewController = host
-            w.setContentSize(WelcomeView.size)
+            w.setContentSize(WelcomeView.size(for: m.size))
             w.center()
             if let a = area {
-                // Together with your pet in the middle of the screen, with room above for the largest size.
-                let h = w.frame.height, pet: CGFloat = 46 + 156, largest: CGFloat = 46 + 208
-                w.setFrameOrigin(NSPoint(x: a.midX - w.frame.width / 2, y: max(a.minY, min(a.midY - (h + pet) / 2, a.maxY - largest - h))))
+                w.setFrameOrigin(NSPoint(x: a.midX - w.frame.width / 2, y: max(a.minY, a.midY - w.frame.height / 2)))
             }
             w.delegate = self
             window = w
@@ -551,6 +551,15 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// Makes room for her new size. The top edge moves; the rest stays put unless it would leave the screen.
+    func fit(_ scale: Double, in a: NSRect) {
+        guard isOpen, let w = window else { return }
+        model?.size = scale
+        var f = w.frame
+        f.size = WelcomeView.size(for: scale)
+        f.origin.y = max(a.minY, min(f.minY, a.maxY - f.height))
+        w.setFrame(f, display: true)
+    }
     func windowDidMove(_ n: Notification) { onMove() }
     func windowWillClose(_ n: Notification) { onClose() }
     var frame: NSRect? { isOpen ? window?.frame : nil }

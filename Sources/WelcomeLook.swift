@@ -101,6 +101,25 @@ struct Backdrop: View {
     }
 }
 
+/// Where your pet stands: a lit disc and a bit of floor. The pet itself is the real one, in front of the window.
+struct Spotlight: View {
+    let size: Double
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let floor = WelcomeView.floor, disc = 112 * size + 10
+        ZStack(alignment: .bottom) {
+            Circle().fill(LinearGradient(colors: [Palette.color(palette.second).opacity(0.5), Palette.color(palette.glow).opacity(0.5)], startPoint: .top, endPoint: .bottom))
+                .overlay { Circle().strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.6), lineWidth: 1.5) }
+                .frame(width: disc, height: disc).offset(y: 8 * size - floor)
+            Ellipse().fill(.black.opacity(0.22)).frame(width: 56 * size, height: 8 * size).blur(radius: 2.5 * size)
+                .offset(y: 3 * size - floor)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// White icon on a rounded tile.
 struct IconTile: View {
     let icon: String
