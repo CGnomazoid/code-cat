@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
+        Reset.onLaunch(args) // after a reset from the Developer page, before any setting is read
         let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts") ?? args.firstIndex(of: "--check-demos") ?? args.firstIndex(of: "--check-updates") ?? args.firstIndex(of: "--check-files")
         do {
             let saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil

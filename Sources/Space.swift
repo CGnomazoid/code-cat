@@ -224,7 +224,7 @@ extension Pet {
         }
     }
 
-    /// From the Dev tab: no waiting and no second look, but the other rules count.
+    /// From the Developer page: no waiting and no second look, but the other rules count.
     func findSpotNow() {
         closeBubble()
         thought.close()

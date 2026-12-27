@@ -58,7 +58,7 @@ extension Pet {
         }
     }
 
-    /// From the Dev tab: any window will do, however long it's been there.
+    /// From the Developer page: any window will do, however long it's been there.
     func napNow() {
         closeBubble(); thought.close()
         if let why = reasonToStay(now, mouse: NSEvent.mouseLocation, asked: true) { return say("Not now: \(why).") }

@@ -179,7 +179,7 @@ open "Code Cat.app"
 
 It's all Swift, no dependencies. If you don't have an Apple Development certificate, you might have to allow Accessibility again every time you rebuild.
 
-Builds from any branch except `main` also get a Dev tab in Settings. It isn't in the download.
+Builds from `nightly` (or any branch except `main`) also get a Developer page in Settings, with Reset Code Cat to start over like a new install. It isn't in the download.
 
 A copy you built yourself can check for updates, but it never replaces itself.
 

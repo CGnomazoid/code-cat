@@ -29,62 +29,63 @@ struct SettingsView: View {
     let actions: SettingsActions
     @State var tab = 0
 
-    private struct Page { let name: String, icon: String, color: Color }
-    private static let pages = [
-        Page(name: "General", icon: "gearshape.fill", color: .gray), Page(name: "Assistant", icon: "bubble.left.fill", color: .orange),
-        Page(name: "Pet", icon: "cat.fill", color: .pink), Page(name: "Claude Code", icon: "terminal.fill", color: .indigo),
-        Page(name: "Dev", icon: "hammer.fill", color: .red),
-    ]
+    /// The sidebar's pages. The numbers are the tabs that showSettings(tab:) opens.
+    enum Page: Int, CaseIterable, Hashable {
+        case general, assistant, pet, claudeCode, developer
 
-    /// Laid out like the Mac's own System Settings: the list and the buttons are the system's Liquid Glass.
+        var name: String {
+            switch self {
+            case .general: "General"
+            case .assistant: "Assistant"
+            case .pet: "Pet"
+            case .claudeCode: "Claude Code"
+            case .developer: "Developer"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .general: "gearshape"
+            case .assistant: "bubble.left"
+            case .pet: "cat"
+            case .claudeCode: "terminal"
+            case .developer: "hammer"
+            }
+        }
+    }
+
+    /// Developer is only there in nightly builds.
+    private var pages: [Page] { Page.allCases.filter { $0 != .developer || actions.dev != nil } }
+    private var page: Page { Page(rawValue: tab).flatMap { pages.contains($0) ? $0 : nil } ?? .general }
+
+    /// The Mac's own sidebar and grouped forms, so it looks and behaves like any other Mac app's settings.
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
-            List(selection: Binding(get: { tab }, set: { tab = $0 ?? tab })) {
-                ForEach(0..<(actions.dev == nil ? 4 : 5), id: \.self) { n in
-                    let p = Self.pages[n]
-                    Label {
-                        Text(p.name)
-                    } icon: {
-                        Image(systemName: p.icon).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
-                            .frame(width: 22, height: 22).background(p.color.gradient, in: .rect(cornerRadius: 6, style: .continuous))
-                    }
-                    .tag(n)
+            List(selection: Binding<Page?>(get: { page }, set: { if let p = $0 { tab = p.rawValue } })) {
+                ForEach(pages, id: \.self) { p in
+                    Label(p.name, systemImage: p.icon).tag(p)
                 }
             }
-            .navigationSplitViewColumnWidth(176)
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 220)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
-                switch tab {
-                case 1: BrainSettings(store: store, actions: actions)
-                case 2: PetSettings(store: store, actions: actions)
-                case 3: CodeSettings()
-                case 4: if let dev = actions.dev { DevSettings(actions: dev) }
-                default: GeneralSettings(actions: actions)
+                switch page {
+                case .assistant: BrainSettings(store: store, actions: actions)
+                case .pet: PetSettings(store: store, actions: actions)
+                case .claudeCode: CodeSettings()
+                case .developer: if let dev = actions.dev { DevSettings(actions: dev) }
+                case .general: GeneralSettings(actions: actions)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .scrollEdgeEffectStyle(.hard, for: .top) // so the title stays readable
-            .navigationTitle(Self.pages[tab].name)
+            .navigationTitle(page.name)
         }
-        .buttonStyle(GlassButton())
         .modifier(Themed())
         .defaultAppStorage(store)
     }
 
     static let size = CGSize(width: 680, height: 600)
-}
-
-/// Clear Liquid Glass, with the words in the assistant's color.
-private struct GlassButton: ButtonStyle {
-    @Environment(\.palette) private var palette
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration c: Configuration) -> some View {
-        c.label.font(.body.weight(.medium)).lineLimit(1).foregroundStyle(palette.accent)
-            .padding(.horizontal, 13).padding(.vertical, 6)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .contentShape(.capsule).opacity(enabled ? 1 : 0.45)
-    }
 }
 
 /// A label and a button, centered on each other.
@@ -95,7 +96,7 @@ private struct ButtonRow<Content: View>: View {
     var body: some View { HStack { Text(name); Spacer(); content } }
 }
 
-/// The guide's colors for whoever she talks to, on the whole window.
+/// The assistant's color on switches, sliders and the sidebar. The window itself stays the Mac's own.
 private struct Themed: ViewModifier {
     @AppStorage("brain") private var brain = Brain.claude
     @Environment(\.colorScheme) private var scheme
@@ -105,7 +106,6 @@ private struct Themed: ViewModifier {
         let palette = Palette(brain, dark: scheme == .dark)
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { Backdrop().ignoresSafeArea() }
             .environment(\.palette, palette).tint(Palette.color(palette.fill))
             .animation(still ? nil : .easeInOut(duration: 0.45), value: brain)
     }

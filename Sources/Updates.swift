@@ -618,7 +618,7 @@ struct UpdateSettings: View {
                 else if updates.isBusy { ProgressView().controlSize(.small) }
                 else if updates.newer != nil {
                     if updates.isHomemade || updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) } }
-                    else { Button("Update Now", action: update).buttonStyle(GuideButton(main: true)) }
+                    else { Button("Update Now", action: update).buttonStyle(.borderedProminent) }
                 } else { Button("Check for Updates") { Task { await updates.check() } } }
             }
             if let r = updates.latest, !r.notes.isEmpty {
