@@ -12,74 +12,78 @@ Code Cat is free. It's an unofficial fan project, **not in any way affiliated wi
 
 ## Install
 
+Needs an Apple Silicon Mac on macOS 26 or later.
+
 1. Go to the [downloads page](https://github.com/CGnomazoid/code-cat/releases).
 2. Under the newest version, click **Code Cat.dmg** to download it.
 3. Open your Downloads folder and double-click **Code Cat.dmg**. A window opens.
 4. In that window, drag **Code Cat** onto the **Applications** folder.
 5. Open your Applications folder and double-click **Code Cat**; or press ⌘ + SPACE, then type "Code Cat", and then RETURN.
 
-The first time, your Mac will stop it from opening. That's expected, and the next part gets you past it.
+Your Mac will block it the first time. Here's how to get around that.
 
 ### Getting past the security warning
 
-You'll see a message saying Apple can't check Code Cat for malicious software.
+You'll get a message saying Apple can't check Code Cat for malicious software.
 
 1. Click **Done**. Don't click Move to Trash.
 2. Click the Apple logo in the top left, then **System Settings**.
 3. Click **Privacy & Security** in the sidebar.
 4. Scroll down to **Security**, find the message about Code Cat, and click **Open Anyway**. If you only see **Open**, click that first.
-5. If your Mac asks again, confirm that you want to open it.
-6. Enter the password you use to log in to your Mac.
+5. If it asks again, say yes.
+6. Enter your Mac password.
 
-You only do this once for this copy of the app. If the button isn't there, open Code Cat again and go straight back: it only stays for about an hour after you try.
+You only have to do this once per download. If the button isn't there, try opening Code Cat again. It disappears after about an hour.
 
-**Why this happens:** Apple makes you pay *100 dollars* for a human to review apps by hand which can take weeks and I never plan to charge for this app so it would just be out of my own pocket basically. The warning doesn't mean something was found. Only download Code Cat from the [downloads page](https://github.com/CGnomazoid/code-cat/releases) above. The code is all here if you, your chatbot of choice, or someone you trust, want to look first.
+**Why this happens:** Apple charges *100 dollars a year* to get rid of this warning, and I never plan to charge for this app, so it would just be out of my own pocket basically. The warning doesn't mean something was found. Only download Code Cat from the [downloads page](https://github.com/CGnomazoid/code-cat/releases) above. The code is all here if you, your chatbot of choice, or someone you trust, want to look first.
 
 ### Where did the cat go?
 
-Look near the bottom right of your screen. You'll see Astra until you add your own pet, so this guide says "her" from here on. While Code Cat is running, there's also a small cat in the menu bar at the top. Click it to call her over, open her settings or quit. You can turn that icon off in her settings.
+Bottom right of your screen. It'll be Astra until you add your own pet, so I'm saying "her" from here on.
 
-To talk to Claude, you also need the free [Claude app for Mac](https://claude.ai/download), signed in to your account.
+There's also a little cat in the menu bar. Click it to call her over, open settings or quit. You can hide it in settings.
+
+To talk to Claude you need the [Claude app](https://claude.ai/download), which is free.
 
 ### What your Mac will ask
 
-It asks only when you use something that needs permission. Petting her and typing to her work either way.
+You can say no to all of these and still pet her and type to her.
 
 | Your Mac asks about | What it's for | If you say no |
 | --- | --- | --- |
-| **Accessibility** | Pressing Send and starting voice for you in the Claude or ChatGPT app, and typing your message into Siri. macOS describes this as letting her control your computer, because it's a broad permission. | Your message still appears in Claude or ChatGPT, and you press Return to send it. She can't start voice in those apps, or send typed messages to Siri. |
-| **Local network** | Reaching an AI model on another computer in your home, if you set one up. | That model won't answer. Everything else works. |
-| **Microphone** | Turning your speech into text when you click her microphone. | Dictation won't work. Typing still does. |
+| **Accessibility** | Pressing Send and starting voice in Claude or ChatGPT, and typing into Siri. Your Mac will say she wants to control your computer. | Your message still shows up in Claude or ChatGPT, but you have to press Return yourself. No voice in those apps, and no typing to Siri. |
+| **Local network** | Using an AI model on another computer in your house, if you have one. | That model won't answer. |
+| **Microphone** | Dictation. | No dictation. |
 
-When she needs Accessibility, a small card appears beside System Settings and shows you what to click. On macOS 27.3 or later you can allow just the app she's talking to, such as Claude, instead of your whole Mac. Choose that.
+For Accessibility, a little card pops up next to System Settings and shows you what to click. On macOS 27.3 or later you can allow just the app she's talking to instead of your whole Mac. Pick that one.
 
-To change your mind later, go to **System Settings › Privacy & Security**.
+You can change any of these later in **System Settings › Privacy & Security**.
 
 ## First things to try
 
 ![The three buttons under Astra, and her text box](docs/buttons.png)
 
-- **Pet her.** Click her, then stroke her head, cheeks or body.
-- **Write something.** Hover over her and click the pencil. Type, then press Return.
-- **Say something.** The microphone turns speech into text. The sound wave starts a voice chat with Claude.
-- **Call her.** Hold Control and Option and press A. She runs to your cursor, ready for you to type.
-- **Move her.** Drag her wherever you like.
-- **Leave her alone.** She looks around, watches your cursor, looks up at notifications, and dozes off when you've been away for five minutes.
+- **Pet her.** Click her, then rub her head, cheeks or body.
+- **Type to Claude.** Hover over her, click the pencil, type, press Return. Press Tab while typing to ask someone else, such as ChatGPT or Siri.
+- **Talk to Claude.** The microphone is dictation. The sound wave is voice chat.
+- **Call her.** Press Control + Option + A and she runs to your cursor, ready for you to type.
+- **Move her.** Drag her anywhere.
+- **Ignore her.** She looks around, watches your cursor, looks up at notifications, and falls asleep if you're gone for five minutes.
 
 ## Make her yours
 
 ### Bring your own pet
 
-Astra is only the starter pet. To use one you've made, right-click her and open **Pet**.
+Right-click her and open **Pet**.
 
-- **Pets ChatGPT saved on this Mac** are listed under **From ChatGPT**. Pick one.
-- **For any other pet,** choose **Add Pet…** and select its picture sheet or zip file. You don't need to unzip it.
+- If ChatGPT saved a pet on your Mac, it's already there under **From ChatGPT**.
+- If not, click **Add Pet…** and pick the sprite sheet or zip.
 
-To get my kitten back, choose **Astra**. Your own pet purrs and closes its eyes when petted, but the petting hand is only drawn for Astra.
+Your pet will purr and close its eyes when you pet it, but the hand only shows up for Astra. Pick **Astra** if you want her back.
 
 ### Choose who she talks to
 
-She talks to Claude unless you pick someone else. Right-click her and open **Talk To**.
+Claude by default. Right-click her and open **Talk To** to change it.
 
 | Choice | Where the answer appears | What you need |
 | --- | --- | --- |
@@ -90,25 +94,30 @@ She talks to Claude unless you pick someone else. Right-click her and open **Tal
 | Ollama | A speech bubble | [Ollama](https://ollama.com) and a model, on your Mac |
 | Another server | A speech bubble | The address of an OpenAI-compatible server |
 
-If you're not sure, stay with Claude. Ollama and Another server are for people who already use other AI models. Set them up under **Settings… › Talks To**.
+If you don't know what the last two are, you don't need them. If you do, set them up in **Settings… › Talks To**.
 
 ### Settings
 
-Right-click her and choose **Settings…** to change her size, turn off purring, noticing notifications, the keyboard shortcut or the menu bar icon, open her when you log in, or hide her while Claude is closed.
+Right-click her and pick **Settings…**. You can:
 
-If Reduce Motion or Low Power Mode is on, she stays calmer and doesn't run.
+- change her size
+- turn off purring, looking at notifications, the keyboard shortcut or the menu bar icon
+- open her when you log in
+- hide her when Claude is closed
+
+She won't run around if you have Reduce Motion or Low Power Mode on.
 
 ### Remove her
 
-If you turned on **Open at login** in her settings, turn it off. Then quit Code Cat and drag it from Applications to the Trash.
+Turn off **Open at login** if you turned it on, quit Code Cat, and drag it to the Trash.
 
 ---
 
-The rest is for people who want the technical details.
+Nerd stuff from here down.
 
 ## Build from source
 
-You need an Apple Silicon Mac with macOS 26 or later, and Xcode or its command line tools.
+You need an Apple Silicon Mac on macOS 26 or later, plus Xcode or its command line tools.
 
 ```bash
 git clone https://github.com/CGnomazoid/code-cat.git
@@ -117,11 +126,11 @@ cd code-cat
 open "Code Cat.app"
 ```
 
-It's native Swift with no dependencies. Without an Apple Development certificate, macOS may forget the Accessibility permission each time you rebuild.
+It's all Swift, no dependencies. If you don't have an Apple Development certificate, you might have to allow Accessibility again every time you rebuild.
 
 ## Pet sheet format
 
-A PNG or WebP with a transparent background, laid out as 8 columns of 192 × 208 pixel cells:
+PNG or WebP, transparent background, 8 columns of 192 × 208 pixel cells:
 
 | Row | Animation |
 | --- | --- |
@@ -134,13 +143,15 @@ A PNG or WebP with a transparent background, laid out as 8 columns of 192 × 208
 | 8, 9 | Two fidgets |
 | 10, 11 | Looking in 16 directions, clockwise from straight up (optional) |
 
-That's 1536 × 2288 pixels, or 1536 × 1872 without the last two rows. Other sizes with the same proportions are resized if they're 768 to 8192 pixels wide. Rows can have fewer than eight frames, and any empty row except the first falls back to sitting.
+That's 1536 × 2288 pixels, or 1536 × 1872 without the last two rows. Other sizes work if the proportions match and it's 768 to 8192 pixels wide. Rows can have fewer than eight frames. If a row is empty she just sits, but the first row can't be empty.
 
-A zip should have the sheet at the top level or one folder down, named `spritesheet.webp` or `spritesheet.png`, or named by `spritesheetPath` in a `pet.json`. ChatGPT's pets are read from `~/.codex/pets` and never changed. Pets you add are copied to `~/Library/Application Support/Code Cat/Pets`.
+In a zip, the sheet goes at the top level or one folder down. Call it `spritesheet.webp` or `spritesheet.png`, or point to it with `spritesheetPath` in a `pet.json`.
+
+ChatGPT's pets are read from `~/.codex/pets` and never changed. Pets you add get copied to `~/Library/Application Support/Code Cat/Pets`.
 
 ## Claude Code plugin
 
-With this plugin, she reacts to your [Claude Code](https://code.claude.com/docs) sessions:
+This makes her react to your [Claude Code](https://code.claude.com/docs) sessions:
 
 ```bash
 claude plugin marketplace add CGnomazoid/code-cat
@@ -150,27 +161,27 @@ claude plugin marketplace add CGnomazoid/code-cat
 claude plugin install code-cat@code-cat
 ```
 
-In new sessions, she jumps when Claude finishes, droops when it fails, and turns the small bar under her coral when it needs an answer. If that session is in the Claude app, click her to go to it.
+She jumps when Claude finishes, droops when it fails, and the little bar under her turns coral when it needs an answer. Click her to go to that session if it's in the Claude app. Only works in sessions you start after installing it.
 
-To remove it, run `claude plugin uninstall code-cat@code-cat`.
+To remove it: `claude plugin uninstall code-cat@code-cat`
 
 ## Privacy
 
-Code Cat has no servers of its own and no analytics.
+I don't have a server and I don't collect anything.
 
-- **Your messages** go to whoever you chose, and their privacy terms apply. Apple Intelligence here uses the model built into your Mac, and Ollama models running on your Mac answer locally too. Any other server receives what you send it. If it needs a key, that's kept in your Mac's Keychain.
-- **Dictation** uses Apple's on-device speech engine. macOS may download its speech model the first time.
-- **Accessibility** is used to read the front window of the app she's talking to (Claude, ChatGPT or Siri), find the right button or text box, and check that your message is there. None of it is kept.
-- **Notifications:** she checks whether a banner is showing, not what it says.
-- **The Claude Code plugin** passes along an event name, session IDs and where the session is running, never what was said.
+- **Your messages** go to whoever you picked, so their privacy policy applies. Apple Intelligence and Ollama models on your Mac stay on your Mac. If your server needs a key, it's saved in your Keychain.
+- **Dictation** happens on your Mac. It might download Apple's speech model the first time.
+- **Accessibility** lets her read the front window of Claude, ChatGPT or Siri to find the right button or text box and check that your message is there. She doesn't save any of it.
+- **Notifications:** she can tell that one popped up, not what it says.
+- **The Claude Code plugin** sends her what happened (finished, failed, etc.), the session IDs and where it's running. Never what was said.
 
 ## Limits
 
-- Automatic sending and voice press buttons in the Claude and ChatGPT apps by their English names. They won't work if the app is in another language, and an update can break them. She can still open a chat with your message filled in. Typing into the Siri app can break after an update too.
-- She can't tell a notification from you opening Notification Center, so she looks over for both.
-- Dictation works only in languages Apple's speech engine supports.
-- If another app already uses Control-Option-A, the shortcut won't work.
+- Auto-send and voice look for buttons by their English names, so they won't work if Claude or ChatGPT is in another language, and an update could break them. Your message will still get filled in. An update could break typing to Siri too.
+- She also looks over when you open Notification Center yourself. She can't tell the difference.
+- Dictation only works in languages Apple supports.
+- Control + Option + A won't work if another app already uses it.
 
 ## License
 
-The code is under the [MIT License](LICENSE). Astra's artwork is under [CC BY-NC 4.0](ART-LICENSE.md): you can share and adapt it with credit, but not commercially.
+The code is [MIT](LICENSE). The art of Astra is [CC BY-NC 4.0](ART-LICENSE.md), so you can share it and change it if you credit me, but not to make money.
