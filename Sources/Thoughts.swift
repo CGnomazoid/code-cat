@@ -2,7 +2,7 @@ import AppKit
 import IOKit.ps
 import SwiftUI
 
-/// Little thoughts she has now and then. All of them are written by hand, in `ThoughtLines`; this picks one that fits and that you haven't seen lately.
+/// Little thoughts she has now and then. They're written by hand, in `ThoughtLines`, plus any her person's AI wrote for her (`OwnThoughts`); this picks one that fits and that you haven't seen lately.
 /// The model built into the Mac used to write some. Few were funny, and filling in blanks or judging lines went no better.
 enum Thoughts {
     static let blank = "Nope. Nothing in here right now."
@@ -25,7 +25,8 @@ enum Thoughts {
     }
 
     /// A line that fits, as written in `ThoughtLines`. Ones she's never had come first, then the ones from longest ago.
-    static func line(from lines: [String], isCat: Bool, app: AppInFront?, recent: [String]) -> String? {
+    /// `rest` is how many thoughts go by before a line can come back. A pet's own few lines rest for less, so they don't run out.
+    static func line(from lines: [String], isCat: Bool, app: AppInFront?, recent: [String], rest: Int = Thoughts.rest) -> String? {
         let last = Dictionary(recent.enumerated().map { ($1, $0) }, uniquingKeysWith: max)
         let fit = lines.filter { l in (isCat || !l.hasPrefix("^")) && last[l].map { $0 < recent.count - rest } ?? true && ThoughtLines.fill(l, app: app?.name) != nil }
         let lately = recent.suffix(3).reduce(into: Set<String>()) { $0.formUnion(about($1)) }
@@ -34,18 +35,26 @@ enum Thoughts {
         return new.randomElement() ?? fresh.sorted { last[$0]! < last[$1]! }.prefix(max(1, fresh.count / 3)).randomElement()
     }
 
+    /// The pet's own thoughts, written by the person's AI, if it has any. Set just before each thought.
+    static var own: OwnThoughts?
+
     /// One thought, before the app's name goes in. About 2 in 3 are about what's happening, the rest only about being a pet.
+    /// Where the pet has its own lines for the moment, about 2 in 3 come from those.
     static func think(isCat: Bool, app: AppInFront?, facts: [Attention.Fact], recent: [String]) -> String? {
-        func pick(_ lines: [String]) -> String? { line(from: lines, isCat: isCat, app: app, recent: recent) }
+        func pick(_ lines: [String], _ heading: String) -> String? {
+            let mine = own?.lines(heading) ?? []
+            if !mine.isEmpty, Int.random(in: 0..<3) > 0, let s = line(from: mine, isCat: isCat, app: app, recent: recent, rest: min(rest, mine.count / 2)) { return s }
+            return line(from: lines, isCat: isCat, app: app, recent: recent)
+        }
         if Int.random(in: 0..<3) > 0 {
-            if let f = facts.randomElement(), Bool.random(), let s = pick(ThoughtLines.about(f)) { return s }
+            if let f = facts.randomElement(), Bool.random(), let s = pick(ThoughtLines.about(f), OwnThoughts.heading(f)) { return s }
             if app != nil {
-                let own = app?.kind.map(ThoughtLines.about) ?? ThoughtLines.strangeApp
-                if Double.random(in: 0..<1) < 0.8, let s = pick(own) { return s }
-                if let s = pick(ThoughtLines.anyApp) { return s }
+                let lines = app?.kind.map(ThoughtLines.about) ?? ThoughtLines.strangeApp
+                if Double.random(in: 0..<1) < 0.8, let s = pick(lines, app?.kind?.rawValue ?? "any app") { return s }
+                if let s = pick(ThoughtLines.anyApp, "any app") { return s }
             }
         }
-        return pick(ThoughtLines.pet + ThoughtLines.cat.map { "^" + $0 })
+        return pick(ThoughtLines.pet + ThoughtLines.cat.map { "^" + $0 }, "pet")
     }
 }
 
@@ -224,6 +233,7 @@ extension Pet {
         if anyway, dozing { wake() }
         let clock = Calendar.current.dateComponents([.hour, .weekday], from: .now), app = attention.app
         let facts = attention.facts(at: now, hour: clock.hour!) + Attention.calendar(hour: clock.hour!, weekday: clock.weekday!)
+        Thoughts.own = OwnThoughts.load(for: store.string(forKey: "pet"))
         Task {
             let made = await onThink(store.string(forKey: "pet") == nil, app, facts, recentThoughts)
             let hours = facts.compactMap { if case .long(let h) = $0 { h } else { nil } }.first ?? 0

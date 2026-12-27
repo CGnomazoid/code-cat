@@ -855,6 +855,7 @@ final class Pet: NSObject, NSWindowDelegate {
         add("Make or Find Your Pet…", #selector(openWelcome), to: pets)
         add("Add Pet…", #selector(addPet), to: pets)
         if chosen != nil { add("Share \(sprites.name)…", #selector(sharePet), to: pets) }
+        add("Write New Thoughts…", #selector(writeThoughts), to: pets)
         if brain == .claude { add("Put on Your iPhone…", #selector(openPhone), to: pets) }
         add("Show Pets in Finder", #selector(showPets), to: pets)
         m.addItem(withTitle: "Pet", action: nil, keyEquivalent: "").submenu = pets

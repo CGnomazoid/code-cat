@@ -147,7 +147,9 @@ extension Pet {
     func meetingCard(_ f: PetShelf.Found) throws -> NSAlert {
         let a = NSAlert(), pet = try Sprites(picture: f.picture, name: f.name)
         a.messageText = "Add \(f.name)?"
+        let thoughts = f.thoughts.map { OwnThoughts.read($0).thoughts.count } ?? 0
         a.informativeText = "\(f.name) will take \(sprites.name)'s place. You can switch back any time: right-click your pet and choose Pet."
+            + (thoughts > 0 ? "\n\n\(f.name) comes with \(thoughts) thoughts of its own." : "")
         a.addButton(withTitle: "Add \(f.name)")
         a.addButton(withTitle: "Cancel")
         let v = NSHostingView(rootView: PetPreview(sprites: pet, height: 170).frame(width: 330, height: 180))

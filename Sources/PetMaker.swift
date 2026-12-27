@@ -40,6 +40,8 @@ enum PetMaker {
         - No clothes or accessories unless they're in the photo.
         - Make the idle animation a slow blink, sitting and facing me, with both eyes fully closed in the third frame.
         - When it's finished, save it to my pets folder on this Mac.
+
+        THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, then: "Save that block as thoughts.txt in the pet's folder, next to pet.json."))
         """
     }
 
@@ -70,6 +72,8 @@ enum PetMaker {
         - Same size and same ground line in every frame. In rows 10 and 11 only the head moves.
         - Keep the whole pet inside its own cell, with empty space around it.
         - No text, grid lines, shadows, scenery or extra objects.
+
+        AFTER THE IMAGE: \(OwnThoughts.ask(name: name, about: details, then: "Show the block after the image, so I can copy it. I'll paste it into Code Cat: right-click my pet, then Pet > Write New Thoughts > Paste Thoughts."))
         """
     }
 

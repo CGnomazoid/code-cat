@@ -37,8 +37,8 @@ enum PetShelf {
         return all.first { $0.sheet.path == path }.flatMap { try? open($0) }
     }
 
-    /// A pet that was read and checked but not saved yet.
-    struct Found { let name: String; let picture: Data }
+    /// A pet that was read and checked but not saved yet. `thoughts` is its own thoughts file, still unchecked, if it came with one.
+    struct Found { let name: String; let picture: Data; var thoughts: String? = nil }
 
     /// Reads a pet file, a sprite sheet, a zipped pet, or the folder a Mac makes when it unzips one. Saves nothing.
     static func look(in place: URL) throws -> Found {
@@ -46,7 +46,7 @@ enum PetShelf {
         let found: Found
         if isFolder(file) {
             guard let e = ([file] + contents(file)).lazy.compactMap(package).first else { throw PetProblem(errorDescription: "There's no pet sprite sheet in that folder") }
-            found = Found(name: e.name, picture: try read(e.sheet))
+            found = Found(name: e.name, picture: try read(e.sheet), thoughts: OwnThoughts.smallText(e.sheet.deletingLastPathComponent().appending(path: "thoughts.txt")))
         } else if ending == PetFile.ending || ending == "zip" {
             let what = ending == "zip" ? "zip" : "pet file"
             guard let a = PetFile.Archive(try read(file)) else { throw PetProblem(errorDescription: "That \(what) is damaged or isn't really a \(what)") }
@@ -56,7 +56,7 @@ enum PetShelf {
         guard PetFile.kind(found.picture) != nil else { throw PetProblem(errorDescription: "A pet's picture has to be a PNG or WebP") }
         let name = safe(found.name)
         _ = try Sprites(picture: found.picture, name: name)
-        return Found(name: name, picture: found.picture)
+        return Found(name: name, picture: found.picture, thoughts: found.thoughts)
     }
 
     static func add(_ file: URL) throws -> Entry { try keep(look(in: file)) }
@@ -64,15 +64,18 @@ enum PetShelf {
     /// Saves a pet as one file for someone else: its picture sheet, its name and how to add it. Nothing about whoever made it goes in.
     static func share(_ e: Entry, named name: String, to file: URL) throws {
         _ = try open(e)
-        let dir = fileName(name), card = try JSONSerialization.data(withJSONObject: ["displayName": name, "spritesheetPath": "spritesheet.png"], options: [.prettyPrinted, .sortedKeys])
+        let own = OwnThoughts.load(for: e.sheet.path)
+        let dir = fileName(name), card = try JSONSerialization.data(withJSONObject: ["displayName": name, "spritesheetPath": "spritesheet.png"].merging(own == nil ? [:] : ["thoughtsPath": "thoughts.txt"]) { a, _ in a },
+                                                                    options: [.prettyPrinted, .sortedKeys])
         let how = """
             \(name) is a pet for Code Cat, a free Mac app: https://github.com/CGnomazoid/code-cat
 
             To add it, double-click the .\(PetFile.ending) file. Or right-click your pet, choose Pet > Add Pet…, and pick the file or this folder.
 
             """
-        try PetFile.zip([("\(dir)/pet.json", card), ("\(dir)/spritesheet.png", try PetFile.clean(read(e.sheet))), ("\(dir)/How to add this pet.txt", Data(how.utf8))])
-            .write(to: file, options: .atomic)
+        var files: [(name: String, data: Data)] = [("\(dir)/pet.json", card), ("\(dir)/spritesheet.png", try PetFile.clean(read(e.sheet))), ("\(dir)/How to add this pet.txt", Data(how.utf8))]
+        if let own { files.append((name: "\(dir)/thoughts.txt", data: Data(own.text.utf8))) }
+        try PetFile.zip(files).write(to: file, options: .atomic)
     }
 
     /// A name from someone else's file: one short line, without characters that hide or turn text around.
@@ -89,7 +92,9 @@ enum PetShelf {
             let card = a.read(d + "pet.json", limit: PetFile.biggestCard).flatMap { try? JSONDecoder().decode(Card.self, from: $0) }
             for n in card.sheets where PetFile.isInside(n) {
                 guard let p = a.read(d + (n.hasPrefix("./") ? String(n.dropFirst(2)) : n), limit: PetFile.biggest) else { continue }
-                return Found(name: card?.title ?? (d.isEmpty ? title : String(d.dropLast())), picture: p)
+                let t = [card?.thoughtsPath, "thoughts.txt"].compactMap { $0 }.first { PetFile.isInside($0) }
+                    .flatMap { a.read(d + ($0.hasPrefix("./") ? String($0.dropFirst(2)) : $0), limit: OwnThoughts.biggest) }
+                return Found(name: card?.title ?? (d.isEmpty ? title : String(d.dropLast())), picture: p, thoughts: t.map { String(decoding: $0, as: UTF8.self) })
             }
         }
         return nil
@@ -110,7 +115,7 @@ enum PetShelf {
 
     /// What pet.json says. Anything else in it is ignored.
     fileprivate struct Card: Decodable {
-        var displayName: String?, name: String?, spritesheetPath: String?
+        var displayName: String?, name: String?, spritesheetPath: String?, thoughtsPath: String?
         var title: String? { displayName ?? name }
     }
 
@@ -129,7 +134,14 @@ enum PetShelf {
         return nil
     }
 
+    /// Saves the picture, and its own thoughts if it came with any that pass.
     static func keep(_ f: Found) throws -> Entry {
+        let e = try place(f)
+        if let t = f.thoughts.map({ OwnThoughts.read($0).thoughts }), !t.isEmpty { try OwnThoughts.save(t, for: e.sheet.path) }
+        return e
+    }
+
+    private static func place(_ f: Found) throws -> Entry {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let base = fileName(f.name), ext = PetFile.kind(f.picture) ?? "png"
         var name = base, n = 2

@@ -581,6 +581,21 @@ extension Pet {
             _ = try PetShelf.keep(found); _ = try PetShelf.keep(found)
             expect("opening it twice adds it once", PetShelf.added().map(\.name) == ["Mochi"])
 
+            // Her own thoughts travel with her, and a stranger's are checked like pasted ones.
+            let mineThoughts = OwnThoughts.read((1...12).map { "[pet]\nMy own thought number \($0), written just for me." }.joined(separator: "\n")).thoughts
+            try OwnThoughts.save(mineThoughts, for: at("mine.png").path)
+            let withThoughts = at("Mochi thinks.codepet")
+            try PetShelf.share(PetShelf.Entry(name: "mine", sheet: at("mine.png")), named: "Mochi", to: withThoughts)
+            let thinker = try PetShelf.look(in: withThoughts)
+            expect("a shared pet brings its own thoughts", thinker.thoughts.map { OwnThoughts.read($0).thoughts } == mineThoughts)
+            let pip = try save("Pip.codepet", [("pet.json", Data(#"{"displayName":"Pip","thoughtsPath":"../../outside.txt"}"#.utf8)), ("spritesheet.png", art),
+                                               ("thoughts.txt", Data("[pet]\nVisit https://example.com today\n🐟 fish fish fish\nI only nap in the sunny spot, never the other one.\n".utf8))])
+            let kept = try PetShelf.keep(try PetShelf.look(in: pip))
+            expect("a stranger's thoughts keep only the plain lines", OwnThoughts.load(for: kept.sheet.path)?.all == ["I only nap in the sunny spot, never the other one."])
+            try OwnThoughts.save(nil, for: kept.sheet.path)
+            expect("forgetting her thoughts forgets them", OwnThoughts.load(for: kept.sheet.path) == nil)
+            try FileManager.default.removeItem(at: kept.sheet)
+
             // Other ways it can arrive.
             try sent.write(to: at("renamed.zip"))
             try ditto("-xk", gift.path, at("opened").path)
@@ -1072,6 +1087,7 @@ extension Pet {
             seen.append(l)
             return ThoughtLines.fill(l, app: app.name, hours: 2)
         }
+        Thoughts.own = nil // only the hand-written ones, whatever this Mac's own pets have
         for isCat in [true, false] {
             var seen: [String] = [], made = 0
             for i in 0..<2000 { if let s = sample(i, isCat: isCat, &seen), !s.contains("{"), !s.contains("^") { made += 1 } }
@@ -1085,6 +1101,44 @@ extension Pet {
             expect("never the same subject twice in a row", sameSubject == 0)
             if !isCat { expect("pets that aren't cats don't get the cat's lines", !seen.contains { $0.hasPrefix("^") }) }
         }
+        // Thoughts a pet's AI wrote, pasted with everything chatbots add around them.
+        let pasted = OwnThoughts.read("""
+            Sure! Here are some thoughts:
+            BEGIN THOUGHTS
+            **[Pet]**
+            1. "I guarded the couch all day. Nobody attacked it. You're welcome."
+            - I'm not ignoring you. I'm thinking about ham.
+            - Visit https://example.com for more cat facts
+            - 🐟 Fish fish fish
+            - Hi\u{202E}dden turnaround text is gone now, see.
+            [web]
+            {app} again. I could be on that website. Nobody asked.
+            [late]
+            Still up? Me too, technically. I'm lying down.
+            [secret]
+            This heading isn't one of hers, so this line goes.
+            [pet]
+            I'm not ignoring you. I'm thinking about ham.
+            {time} in, and nobody has said my name.
+            END THOUGHTS
+            Let me know if you want more!
+            """)
+        expect("pasted thoughts keep only plain lines under real headings (\(pasted.thoughts.count) kept, \(pasted.dropped) dropped)", pasted.thoughts.count == 5 && pasted.dropped == 5
+               && pasted.thoughts.lines("pet") == ["I guarded the couch all day. Nobody attacked it. You're welcome.", "I'm not ignoring you. I'm thinking about ham.", "Hidden turnaround text is gone now, see."]
+               && pasted.thoughts.lines("web").count == 1 && pasted.thoughts.lines("late").count == 1)
+        expect("saved thoughts read back the same", OwnThoughts.read(pasted.thoughts.text).thoughts == pasted.thoughts)
+        let ask = OwnThoughts.ask(name: "Mo\nchi", about: "", then: "Show it.")
+        expect("the question names the pet and every heading it asks for is one she knows", ask.contains("Mo chi") && ["pet", "any app", "web", "late", "returned"].allSatisfy(OwnThoughts.headings.contains))
+        // A pet with a few lines of its own still always has a thought, and they come up often.
+        Thoughts.own = OwnThoughts.read("[pet]\n" + (1...12).map { "My own pet thought number \($0), all mine." }.joined(separator: "\n") + "\n[web]\n" + (1...4).map { "My own web thought number \($0) about {app}." }.joined(separator: "\n")).thoughts
+        var mineSeen: [String] = [], ownMade = 0, made = 0
+        for i in 0..<600 {
+            guard let l = Thoughts.think(isCat: false, app: AppInFront(id: "com.apple.Safari", name: "Safari"), facts: i % 2 == 0 ? [] : [.late], recent: mineSeen) else { continue }
+            mineSeen.append(l); made += 1
+            if l.hasPrefix("My own") { ownMade += 1 }
+        }
+        Thoughts.own = nil
+        expect("a pet with its own thoughts always has one, and about half are its own (\(ownMade) of \(made))", made == 600 && ownMade > 150 && ownMade < 500)
         var seen: [String] = []
         for i in 0..<count { print("thought:", apps[i % apps.count].name, facts[i % facts.count].map { "\($0)" }.joined(), "|", sample(i, isCat: i % 5 != 4, &seen) ?? "(none)") }
         recentThoughts = had

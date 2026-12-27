@@ -79,6 +79,7 @@ You can change any of these later in **System Settings › Privacy & Security**.
 - **Move her.** Drag her anywhere.
 - **Play some music.** She bobs her head along to Apple Music, Spotify and other music apps. Right-click her and choose **React to This Music** to have her follow the real song.
 - **Read her mind.** Now and then a little thought pops up, usually about herself. Right-click her and choose **Any Thoughts?** to get one now.
+- **Give her a voice of her own.** When ChatGPT makes your pet, it also writes about 30 thoughts in its voice. For any pet, Aster included, right-click it and choose **Pet › Write New Thoughts…**: Code Cat asks your AI for them, and you paste the answer back. Shared pets bring their thoughts along.
 - **Ignore her.** She looks around, watches your cursor, licks her paw, yawns, looks up at notifications, and curls up to sleep if you're gone for five minutes. Click her to wake her.
 
 A little phone shows up beside her when you're on a call, talking to an AI, playing music or using your microphone. Except on calls, it shows the icon of the app you're using.
@@ -243,7 +244,7 @@ I don't have a server and I don't collect anything.
 - **Accessibility** lets her read the front window of Claude, ChatGPT or Siri to find the right button or text box and check that your message is there. She doesn't save any of it.
 - **Screenshots** are only taken when you click the button, and only go to whoever you picked, with your message. For Claude, ChatGPT and Siri, the picture goes on your clipboard for a moment, then what was there is put back. If she couldn't send it, the picture stays there so you can paste it.
 - **Moving out of the way** is off until you turn it on. With Screen Recording allowed, she takes a picture of the screen she's on when she might be covering something. It's too small to read. She checks it for empty areas, then it's gone. It's never saved and never leaves your Mac. Without that permission she only checks where windows are.
-- **Little thoughts** are all written ahead of time, and she picks one that fits. She only knows the name of the app you're using and what kind of app it is, never what's in it, plus the time and day. She remembers which thoughts she's had so she doesn't repeat them. They only pop up while your Mac is plugged in, and nothing is sent anywhere.
+- **Little thoughts** are all written ahead of time, by hand or by your own AI when you ask it, and she picks one that fits. She only knows the name of the app you're using and what kind of app it is, never what's in it, plus the time and day. She remembers which thoughts she's had so she doesn't repeat them. They only pop up while your Mac is plugged in, and nothing is sent anywhere.
 - **The phone:** she checks which app is using the microphone or playing music, so the phone can show it. She doesn't listen, and doesn't know who you're talking to.
 - **React to the music** is off until you turn it on. Then she listens to your music app, and only that app, for the beat and how loud it is. Nothing is recorded, and it never leaves your Mac.
 - **Updates:** about once a day she asks GitHub for the newest version of Code Cat. Nothing about you or your Mac goes along, but GitHub sees your internet address, like any website you visit. You can turn it off in Settings.
