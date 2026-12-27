@@ -8,24 +8,15 @@ A pet that lives on your Mac, purrs when you stroke it, and knows Claude.
 
 Your pet sits on your screen while you work. Hover over it to type or talk to Claude.
 
-Code Cat is free. It's an unofficial fan project, not affiliated with Anthropic, OpenAI or Apple.
+Code Cat is free. It's an unofficial fan project, **not in any way affiliated with Anthropic, OpenAI or Apple**.
 
 ## Install
 
-You don't need Terminal or any technical know-how.
-
-**Check your Mac first.** Click the Apple logo in the top left of your screen, then **About This Mac**. You need both of these:
-
-- **Chip** starts with "Apple", such as Apple M1. If it says Intel, Code Cat won't run.
-- **macOS** is 26 or higher. If it's lower, look for an update in **System Settings › General › Software Update**.
-
-**Then install Code Cat:**
-
-1. Go to the [Code Cat downloads page](https://github.com/CGnomazoid/code-cat/releases).
+1. Go to the [downloads page](https://github.com/CGnomazoid/code-cat/releases).
 2. Under the newest version, click **Code Cat.dmg** to download it.
 3. Open your Downloads folder and double-click **Code Cat.dmg**. A window opens.
 4. In that window, drag **Code Cat** onto the **Applications** folder.
-5. Open your Applications folder and double-click **Code Cat**.
+5. Open your Applications folder and double-click **Code Cat**; or press ⌘ + SPACE, then type "Code Cat", and then RETURN.
 
 The first time, your Mac will stop it from opening. That's expected, and the next part gets you past it.
 
@@ -42,7 +33,7 @@ You'll see a message saying Apple can't check Code Cat for malicious software.
 
 You only do this once for this copy of the app. If the button isn't there, open Code Cat again and go straight back: it only stays for about an hour after you try.
 
-**Why this happens:** Apple scans apps for known malware when developers pay for a yearly membership and send them in. Code Cat hasn't been through that, so your Mac can't vouch for it. The warning doesn't mean something was found, but it does mean you're trusting this project instead of Apple's check. Only download Code Cat from the page above. The code is all here if you, or someone you trust, want to look first. Apple explains more in [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
+**Why this happens:** Apple makes you pay *100 dollars* for a human to review apps by hand which can take weeks and I never plan to charge for this app so it would just be out of my own pocket basically. The warning doesn't mean something was found. Only download Code Cat from the [downloads page](https://github.com/CGnomazoid/code-cat/releases) above. The code is all here if you, your chatbot of choice, or someone you trust, want to look first.
 
 ### Where did the cat go?
 
