@@ -104,6 +104,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var phoneLook = ""
     var pretendCall: Calls.Kind?   // from the Dev tab
     let thought = ThoughtBubble()
+    var playing: Playing?, treats: [Double] = []
+    var goingHome: (to: CGPoint, when: Double)?
     var nextThought = 0.0, thinking = false, recentThoughts: [String] = []
     var pluggedIn: () -> Bool = Thoughts.isPluggedIn
     var onThink: (_ name: String, _ isCat: Bool, _ front: String?, _ open: [String], _ recent: [String]) async -> String? = {
@@ -550,6 +552,8 @@ final class Pet: NSObject, NSWindowDelegate {
         checkClaude(t)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
         updateThought(t)
+        updateToy(t)
+        updateGoingHome(t)
         if hidden { ear = nil; earFor = nil; return }
         if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
@@ -727,6 +731,13 @@ final class Pet: NSObject, NSWindowDelegate {
         if canAskForThought {
             add("Any Thoughts?", #selector(askForThought), to: m)
             m.addItem(.separator())
+        }
+        if canPlay || playing != nil {
+            let play = NSMenu()
+            add("Throw Yarn", #selector(throwYarn), to: play)
+            add("Give Treat", #selector(giveTreat), to: play)
+            if playing?.toy.kind == .yarn { add("Put Yarn Away", #selector(putToyAway), to: play) }
+            m.addItem(withTitle: "Play", action: nil, keyEquivalent: "").submenu = play
         }
         let brains = NSMenu()
         for b in Brain.allCases {

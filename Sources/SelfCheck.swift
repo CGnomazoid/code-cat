@@ -88,6 +88,76 @@ extension Pet {
         var ran = false
         for i in 0..<900 { _ = wait(1, mouse: CGPoint(x: spot.x + CGFloat(i % 40), y: spot.y)) { ran = ran || run != nil; return false } }
         expect("stays put for 15 minutes of mouse use", !ran && feet == start)
+        // Toys: she chases, bats, gives up, and goes back to where she was. Pictures are taken along the way.
+        do {
+            let toyArea = screenArea
+            var film: [NSImage] = []
+            func still() {
+                let w = CGSize(width: 520, height: 260), at = CGPoint(x: min(max(feet.x - 260, toyArea.minX), toyArea.maxX - 520), y: toyArea.minY)
+                let catAt = CGRect(x: feet.x - catSize.width / 2 - at.x, y: feet.y - at.y, width: catSize.width, height: catSize.height)
+                guard let c = CGContext(data: nil, width: 520, height: 260, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+                c.setFillColor(NSColor(white: film.count % 2 == 0 ? 0.86 : 0.8, alpha: 1).cgColor); c.fill(CGRect(origin: .zero, size: w))
+                if let i = sprite.contents { c.draw(i as! CGImage, in: catAt) }
+                if let t = playing?.toy {
+                    c.interpolationQuality = .none
+                    if let i = t.shown { c.draw(i, in: t.panel.frame.offsetBy(dx: -at.x, dy: -at.y)) }
+                }
+                if let i = c.makeImage() { film.append(NSImage(cgImage: i, size: w)) }
+            }
+            func save(_ name: String) {
+                let sheet = NSImage(size: CGSize(width: 520 * 4, height: 260 * CGFloat((film.count + 3) / 4)), flipped: false) { r in
+                    for (n, i) in film.enumerated() { i.draw(in: CGRect(x: CGFloat(n % 4) * 520, y: r.height - 260 * CGFloat(n / 4 + 1), width: 520, height: 260)) }
+                    return true
+                }
+                if let t = sheet.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name).png")) }
+                film = []
+            }
+            expect("toy pictures", ToyArt.yarn.count == ToyArt.turns && ToyArt.fish.count == 3 && ToyArt.heart != nil)
+            var b = Ball(at: CGPoint(x: 500, y: 700), speed: CGVector(dx: 2400, dy: 1500), radius: 25), inside = true
+            let box = CGRect(x: 0, y: 0, width: 1000, height: 800)
+            for _ in 0..<1200 { b.step(1.0 / 60, in: box); inside = inside && box.contains(b.at) }
+            expect("a hard throw stays on screen and stops", inside && b.isStill)
+            let spotBefore = feet
+            throwYarn()
+            expect("yarn comes out", playing?.toy.kind == .yarn && menu().items.contains { $0.title == "Play" })
+            var pats = 0, ranFor = 0.0
+            for n in 0..<240 where playing != nil {
+                _ = wait(0.1, mouse: spot)
+                if n % 5 == 0, film.count < 16 { still() }
+                pats = max(pats, playing?.pats ?? 0); if run != nil { ranFor += 0.1 }
+                if playing?.bored == true { break }
+            }
+            save("yarn")
+            expect("she chases the yarn and bats it", ranFor > 0.5 && pats == 4)
+            if let toy = playing?.toy { // your throw, leftward
+                let far: CGFloat = toy.ball.at.x > toyArea.midX ? -1 : 1
+                toy.hold(at: toy.ball.at, time: 1, fresh: true)
+                for i in 1...5 { toy.hold(at: CGPoint(x: toy.ball.at.x + far * 14, y: toy.ball.at.y + 8), time: 1 + Double(i) * 0.012) }
+                _ = wait(0.3, mouse: spot)
+                expect("she waits while you hold it", run == nil && toy.held)
+                toy.letGo(time: 1.065)
+                expect("it keeps your throw", toy.ball.speed.dx * far > 600 && toy.ball.speed.dy > 300)
+                _ = wait(1.5, mouse: spot) { run != nil }
+                expect("throwing it again gets her going", run != nil && playing?.bored == false)
+            }
+            _ = wait(60, mouse: spot) { playing == nil && goingHome == nil && run == nil }
+            expect("she gets bored, tidies up and goes back to her spot", playing == nil && feet == spotBefore)
+            _ = wait(2, mouse: spot)
+            giveTreat()
+            for n in 0..<60 where playing != nil { _ = wait(0.1, mouse: spot); if n % 3 == 0, film.count < 12 { still() } }
+            save("treat")
+            _ = wait(12, mouse: spot) { goingHome == nil && run == nil && anim == nil }
+            expect("eats the treat and goes back", playing == nil && treats.count == 1 && feet == spotBefore)
+            throwYarn(); _ = wait(1, mouse: spot)
+            bar.apply(.compose); _ = wait(0.1, mouse: spot)
+            expect("the toy goes away when you type to her", playing == nil && feet == spotBefore)
+            bar.apply(.handle); calm = { true }; isCalm = true
+            throwYarn(); var everRan = false
+            _ = wait(40, mouse: spot) { everRan = everRan || run != nil; return playing == nil }
+            expect("no running with Reduce Motion", !everRan)
+            calm = { false }; isCalm = false; endPlay(goHome: false); goingHome = nil; treats = []; watch = nil
+            thought.close(); move(feet: spotBefore); sit()
+        }
         secondsAway = { 400 }
         _ = wait(60, mouse: spot) { dozing }
         expect("dozes when you're away", dozing)
