@@ -135,7 +135,6 @@ Hover over her and click the gear, or right-click her and pick **Settings…**. 
 - turn on **React to the music**, so she bobs to the real beat, gently in quiet parts and bigger when it gets loud
 - open her when you log in
 - hide her when Claude is closed (or ChatGPT or Ollama, if that's who you picked)
-- go through the welcome guide again with **Start Over…**
 
 She won't run around if you have Reduce Motion or Low Power Mode on.
 
@@ -147,7 +146,13 @@ This is off unless you say yes in the welcome guide or turn on **Settings… ›
 
 When she's covering part of a window, she looks for an empty spot nearby and walks there. She stays on the same display, and won't move while you're using her or just after you've put her somewhere yourself.
 
-When things are quiet, she curls up on top of a window that hasn't moved in a while. Claude and ChatGPT are her favorites. Drag the window and she rides along.
+When things are quiet, she curls up on top of a window that hasn't moved in a while. Drag the window and she rides along.
+
+### Sitting on your apps
+
+She sits on top of any app you stay in for a minute or two. To choose one for her, right-click her and open **Where Should I Sit?**: the app you pick gets a check mark, and she goes back to it whenever it has a window open. **Stay Put**, at the top of that menu, keeps her right where she is. You can also drag her over a window and hold for a moment: its top lights up, and when you let go she sits there. None of this needs a permission. To turn it off, use **Settings › General › Hang out on your apps**.
+
+She hides when an app goes full screen, like a video or anything you make full screen with the green button. She stays out over Claude and ChatGPT, and you can change that list in **Settings › General**.
 
 It works without any permission, but then she only knows where your windows are. If one window fills your screen, the best she can do is go to its edge. Turn on **Peek at the screen** in **Settings › Advanced** and she can find empty spots inside windows too. Your Mac asks for Screen Recording then, Code Cat has to quit and reopen after you allow it, and your Mac may check with you again now and then.
 

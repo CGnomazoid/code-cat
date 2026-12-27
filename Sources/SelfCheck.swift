@@ -436,7 +436,7 @@ extension Pet {
     private func checkSpace(into dir: String, _ expect: (String, Bool) -> Void, _ wait: (Double, CGPoint, () -> Bool) -> Void) {
         let screen = NSScreen.screens.first { $0.visibleFrame == screenArea }!.frame, area = screenArea
         let was = (windowsNow, look, feet, frontApp)
-        defer { (windowsNow, look, frontApp) = (was.0, was.1, was.3); move(feet: was.2); for k in ["roam", "perch", "stayPut"] { store.set(false, forKey: k) }; roaming = Roaming() }
+        defer { (windowsNow, look, frontApp) = (was.0, was.1, was.3); move(feet: was.2); for k in ["roam", "perch", "stayPut"] { store.set(false, forKey: k) }; store.removeObject(forKey: "pinnedApp"); roaming = Roaming() }
         let whole = Space.Window(frame: area, front: true)
         enum Screen: String { case page, busy, dark, blank }
         func draw(_ kind: Screen) -> Space.Picture {
