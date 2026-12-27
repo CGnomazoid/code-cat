@@ -171,27 +171,28 @@ struct WelcomeView: View {
     private var talk: some View {
         VStack(spacing: 0) {
             headline("Who should \(model.petName) talk to?", "When you ask \(model.petName) something, this is who answers.\nYou can change it any time in Settings.")
-            BrainCards(pick: $model.pick, ready: model.ready).padding(.top, 22)
-            ServerLink(pick: $model.pick).padding(.top, 14)
-            about(model.pick).padding(.top, 14)
-                .frame(height: 66, alignment: .top) // the same for everyone, so picking never moves the page
+            BrainCards(pick: $model.pick, ready: model.ready, small: true).padding(.top, 18)
+            ServerLink(pick: $model.pick).padding(.top, 12)
+            HStack(spacing: 18) {
+                Demo(.ask(model.pick), sprites: current).frame(width: 238, height: 135)
+                about(model.pick)
+            }
+            .padding(.top, 14)
         }
         .padding(.horizontal, 36)
     }
 
     /// What the chosen one does, and how to get it if it's missing.
     private func about(_ b: Brain) -> some View {
-        VStack(spacing: 8) {
-            Text(b.about).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(b.about).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !model.ready.contains(b) {
-                HStack(spacing: 10) {
-                    Text(b.missing).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
-                    if let u = b.download { Button("Get \(b.name)") { NSWorkspace.shared.open(u) }.buttonStyle(GuideButton()) }
-                    if b == .server { Button("Set It Up…") { actions.talkTo(b); model.chosen(keep: true); model.page = .talk; actions.setUpServer() }.buttonStyle(GuideButton()) }
-                }
+                Text(b.missing).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                if let u = b.download { Button("Get \(b.name)") { NSWorkspace.shared.open(u) }.buttonStyle(GuideButton()) }
+                if b == .server { Button("Set It Up…") { actions.talkTo(b); model.chosen(keep: true); model.page = .talk; actions.setUpServer() }.buttonStyle(GuideButton()) }
             }
         }
-        .font(.callout).frame(maxWidth: .infinity)
+        .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var start: some View {
@@ -246,6 +247,7 @@ struct WelcomeView: View {
                 }
                 step(3, "Send your photo and this prompt") {
                     Text("ChatGPT opens with the prompt filled in. **Drag your photo into the chat**, then press Return.")
+                    Demo(.photo, sprites: current).frame(width: 300, height: 170)
                     let p = PetMaker.prompt(name: model.name, details: model.details, style: model.style)
                     HStack {
                         Button("Open in ChatGPT") { NSWorkspace.shared.open(PetMaker.link(p)) }.buttonStyle(GuideButton(main: true))

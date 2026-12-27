@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 extension Pet {
     // MARK: Self-check (./build.sh check) - draws each state to PNG files, never touches Claude
@@ -420,6 +421,7 @@ extension Pet {
             testClock = nil
             expect("lives happily as the pet", anim == nil || !loops)
         } catch { print("FAIL", error.localizedDescription) }
+        checkDemos(into: dir)
         let odd = PetMaker.prompt(name: "Mo\nchi & \"Co\"", details: "50% fluff + 1 tooth? #1", style: "Pixel art")
         let back = URLComponents(url: PetMaker.link(odd), resolvingAgainstBaseURL: false)?.queryItems?.first
         expect("the link carries the whole prompt", back?.name == "prompt" && back?.value == odd && odd.contains("Mo chi"))
@@ -494,6 +496,45 @@ extension Pet {
             if let s { seen.append(s) }
         }
         exit(0)
+    }
+
+    /// Every demo at several moments, in light and dark. `--check-demos DIR` also saves the README's GIF.
+    func checkDemos(into dir: String, gif: Bool = false) {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        func draw(_ k: Demo.Kind, _ t: Double, _ b: Brain, dark: Bool, still: Bool = false, scale: Double = 2) -> CGImage? {
+            let r = ImageRenderer(content: DemoScene(kind: k, sprites: sprites, time: t, still: still).frame(width: 300, height: 170)
+                .environment(\.palette, Palette(b, dark: dark)).environment(\.colorScheme, dark ? .dark : .light))
+            r.scale = scale
+            return r.cgImage
+        }
+        func png(_ i: CGImage) -> Data? { NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:]) }
+        let all: [(String, Demo.Kind, Brain)] = [("away", .outOfTheWay, .claude), ("app", .ask(.claude), .claude), ("bubble", .ask(.apple), .apple), ("photo", .photo, .chatGPT)]
+        for (name, k, b) in all {
+            for dark in [false, true] {
+                var seen = Set<Data>()
+                let moments = (0..<8).map { 0.5 + Double($0) * (k.length - 1) / 7 }
+                for (i, t) in moments.enumerated() {
+                    guard let d = draw(k, t, b, dark: dark).flatMap(png) else { continue }
+                    seen.insert(d)
+                    try? d.write(to: URL(filePath: dir).appending(path: "d-\(name)-\(dark ? "dark" : "light")-\(i).png"))
+                }
+                expect("\(name) demo moves in \(dark ? "dark" : "light")", seen.count >= 6) // it may sit still for a moment
+                let quiet = draw(k, k.clearest, b, dark: dark, still: true).flatMap(png)
+                try? quiet?.write(to: URL(filePath: dir).appending(path: "d-\(name)-\(dark ? "dark" : "light")-still.png"))
+                expect("\(name) demo has a still in \(dark ? "dark" : "light")", quiet != nil)
+            }
+            expect("\(name) demo loops without a jump", draw(k, 0, b, dark: false).flatMap(png) == draw(k, k.length - 0.01, b, dark: false).flatMap(png))
+        }
+        guard gif else { return }
+        let to = URL(filePath: dir).appending(path: "out-of-the-way.gif"), k = Demo.Kind.outOfTheWay, step = 0.07
+        let count = Int(k.length / step)
+        guard let out = CGImageDestinationCreateWithURL(to as CFURL, "com.compuserve.gif" as CFString, count, nil) else { return expect("GIF opens", false) }
+        CGImageDestinationSetProperties(out, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for i in 0..<count {
+            if let f = draw(k, Double(i) * step, .claude, dark: false) { CGImageDestinationAddImage(out, f, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: step, kCGImagePropertyGIFDelayTime: step]] as CFDictionary) }
+        }
+        let saved = CGImageDestinationFinalize(out), bytes = (try? Data(contentsOf: to).count) ?? 0
+        expect("GIF is under 3 MB (\(bytes / 1000) KB)", saved && bytes > 0 && bytes < 3_000_000)
     }
 
     /// `--check-talk DIR BRAIN [SERVER MODEL]`: asks a real model two linked questions, and draws the bubble and settings.
