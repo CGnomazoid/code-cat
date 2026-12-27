@@ -561,6 +561,8 @@ final class Pet: NSObject, NSWindowDelegate {
         AccessGuide.dismiss() // it may be about the last app
         bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
         bar.hasVoice = brain.hasVoice
+        let fill = Palette(brain, dark: true).fill // the same color as this assistant's buttons everywhere else
+        bar.accent = NSColor(srgbRed: Double(fill >> 16 & 255) / 255, green: Double(fill >> 8 & 255) / 255, blue: Double(fill & 255) / 255, alpha: 1)
         layoutBar(animated: false)
         closeBubble()
     }
