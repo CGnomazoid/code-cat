@@ -198,10 +198,12 @@ private struct GeneralSettings: View {
                 Text(hideFullScreen ? "That includes a video you make full screen in your browser. \(g.She) stays out over the apps listed here."
                      : "When it's off, \(g.she) stays on screen over full-screen apps and videos.")
             }
-            Section("Support the Developer") {
+            Section {
                 ButtonRow("Code Cat is free") {
                     Button("Support the Developer…") { NSWorkspace.shared.open(Support.page) }
                 }
+            } header: { Text("Support the Developer") } footer: {
+                Text("I make Code Cat on my own. Tips help pay for an Apple Developer account, which would make updates smoother, without permission prompts after each one, and could bring Code Cat to the App Store. Someday I might make an iPhone app too, so you can take \(name) with you, with more than a widget can do.")
             }
         }
         .formStyle(.grouped)
