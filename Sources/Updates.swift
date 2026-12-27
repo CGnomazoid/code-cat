@@ -377,7 +377,8 @@ final class Updates {
 
     /// Downloads and checks the new version. It goes in when `Pet` finds a quiet moment.
     func get() async {
-        guard step == .resting, !isHomemade, let r = newer else { return }
+        // A copy someone built themselves is only replaced when they press Update Now.
+        guard step == .resting, !isHomemade || asked, let r = newer else { return }
         step = .downloading; problem = nil
         do { staged = try await UpdateRules.prepare(r, for: app, mine: mine, from: source); step = .ready }
         catch { fail(error); if problem == .wrongApp || problem == .needsNewerMac { store.set("\(r.version)", forKey: "updateBad") } }
@@ -544,21 +545,43 @@ extension Pet {
         let notes = store.stringArray(forKey: "updateNotes") ?? []
         // Only what's turned on in Advanced is worth asking for again. Read now, before a lost one turns itself off.
         let using = Set(Advanced.Feature.allCases.filter { Advanced.isOn($0, store) }.compactMap(\.allowedName))
+        // The release's own note (Resources/whats-new.txt, written by release.sh), once per version,
+        // for people who had an older copy. New installs never see it.
+        let note = Self.whatsNew.flatMap { store.string(forKey: "whatsNewShown") != "\(updates.mine)" && (before != nil || store.bool(forKey: "welcomed")) ? $0 : nil }
+        store.set("\(updates.mine)", forKey: "whatsNewShown")
         store.set("\(updates.mine)", forKey: "ranVersion")
         store.removeObject(forKey: "updateNotes")
-        guard let before, before < updates.mine else { return }
+        guard let before, before < updates.mine else {
+            if let note {
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !welcome.isOpen, bar.mode != .compose else { return }
+                    play(.wave)
+                    say(note)
+                }
+            }
+            return
+        }
         updates.nextNote = now + 60 // not before it's been compared
         Task {
             try? await Task.sleep(for: .seconds(2)) // after the wave
             let have = Self.allowedNow(brain: brain)
             if had.contains("login"), !have.contains("login") { try? SMAppService.mainApp.register() } // they had it on
             guard !welcome.isOpen, bar.mode != .compose else { return }
-            greet(lost: had.filter { !have.contains($0) && (using.contains($0) || ["key", "login"].contains($0)) }, had: had, notes: notes)
+            greet(lost: had.filter { !have.contains($0) && (using.contains($0) || ["key", "login"].contains($0)) }, had: had, notes: notes, note: note)
         }
     }
 
     /// Says she's new, and kindly explains what the Mac wants to be asked again.
-    func greet(lost: [String], had: [String], notes: [String]) {
+    /// What this release wants to tell people, if it says anything. Plain text, kept short.
+    static var whatsNew: String? {
+        guard let u = Bundle.main.url(forResource: "whats-new", withExtension: "txt"),
+              let t = try? String(contentsOf: u, encoding: .utf8) else { return nil }
+        let s = String(t.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        return s.isEmpty ? nil : s
+    }
+
+    func greet(lost: [String], had: [String], notes: [String], note: String? = nil) {
         var s = "All done! I'm version \(updates.mine) now.", offers: [BubbleText.Offer] = []
         let words = [("press", "press Send and start voice for you"), ("screen", "see the screen"), ("microphone", "hear you when you dictate")].filter { lost.contains($0.0) }.map(\.1)
         if words.isEmpty { s += news(notes) } else {
@@ -573,6 +596,7 @@ extension Pet {
         if had.contains("key"), brain == .server {
             s += "\n\nYour Mac may also ask for your password before I can read the key you saved for your server. If you'd rather not, say no and type the key in again in Settings."
         }
+        if let note { s += "\n\n" + note } // the release's own words, last
         say(s, offers: offers)
     }
 
@@ -602,10 +626,10 @@ struct UpdateSettings: View {
         }
         if let p = updates.problem { return p.localizedDescription }
         if let r = updates.newer {
-            if updates.isHomemade { return "Version \(r.version) is out. You built this copy yourself, so I won't replace it." }
+            if updates.isHomemade, updates.obstacle == nil { return "Version \(r.version) is out. Updating replaces the copy you built yourself." }
             return "Version \(r.version) is out." + (updates.obstacle.map { " " + $0.localizedDescription } ?? "")
         }
-        return updates.latest == nil ? "This is the version you have." : "You have the newest version."
+        return updates.latest == nil ? "This is the version you have." : "You're up to date."
     }
 
     var body: some View {
@@ -619,7 +643,7 @@ struct UpdateSettings: View {
                 if updates.step == .ready, !updates.asked { Button("Switch Now") { updates.asked = true } }
                 else if updates.isBusy { ProgressView().controlSize(.small) }
                 else if updates.newer != nil {
-                    if updates.isHomemade || updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) } }
+                    if updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) }.buttonStyle(.borderedProminent) }
                     else { Button("Update Now", action: update).buttonStyle(.borderedProminent) }
                 } else { Button("Check for Updates") { Task { await updates.check() } } }
             }
