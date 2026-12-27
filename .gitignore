@@ -5,3 +5,4 @@ HANDOFF.md
 .claude/
 *.dSYM/
 .build/
+__pycache__/
