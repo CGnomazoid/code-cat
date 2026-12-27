@@ -1,0 +1,292 @@
+{
+  "maple": {
+    "name": "Maple",
+    "gender": "female",
+    "about": "A red fox who keeps a list of everything she's going to sniff later.",
+    "picture": "pets/maple.png",
+    "download": "https://github.com/CGnomazoid/code-cat/raw/main/pets/Maple.codepet",
+    "frame": [
+      192,
+      208
+    ],
+    "moves": {
+      "idle": {
+        "strip": "pets/maple-idle.png",
+        "frames": 7,
+        "seconds": 0.11
+      },
+      "run-right": {
+        "strip": "pets/maple-run-right.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "run-left": {
+        "strip": "pets/maple-run-left.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "wave": {
+        "strip": "pets/maple-wave.png",
+        "frames": 4,
+        "seconds": 0.15
+      },
+      "jump": {
+        "strip": "pets/maple-jump.png",
+        "frames": 5,
+        "seconds": 0.1
+      },
+      "sad": {
+        "strip": "pets/maple-sad.png",
+        "frames": 8,
+        "seconds": 0.15
+      },
+      "waiting": {
+        "strip": "pets/maple-waiting.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "paw": {
+        "strip": "pets/maple-paw.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "curious": {
+        "strip": "pets/maple-curious.png",
+        "frames": 6,
+        "seconds": 0.17
+      }
+    }
+  },
+  "sprocket": {
+    "name": "Sprocket",
+    "gender": "male",
+    "about": "A tiny robot who runs on compliments and the occasional firmware update.",
+    "picture": "pets/sprocket.png",
+    "download": "https://github.com/CGnomazoid/code-cat/raw/main/pets/Sprocket.codepet",
+    "frame": [
+      192,
+      208
+    ],
+    "moves": {
+      "idle": {
+        "strip": "pets/sprocket-idle.png",
+        "frames": 7,
+        "seconds": 0.11
+      },
+      "run-right": {
+        "strip": "pets/sprocket-run-right.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "run-left": {
+        "strip": "pets/sprocket-run-left.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "wave": {
+        "strip": "pets/sprocket-wave.png",
+        "frames": 4,
+        "seconds": 0.15
+      },
+      "jump": {
+        "strip": "pets/sprocket-jump.png",
+        "frames": 5,
+        "seconds": 0.1
+      },
+      "sad": {
+        "strip": "pets/sprocket-sad.png",
+        "frames": 8,
+        "seconds": 0.15
+      },
+      "waiting": {
+        "strip": "pets/sprocket-waiting.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "paw": {
+        "strip": "pets/sprocket-paw.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "curious": {
+        "strip": "pets/sprocket-curious.png",
+        "frames": 6,
+        "seconds": 0.17
+      }
+    }
+  },
+  "pinch": {
+    "name": "Pinch",
+    "gender": "male",
+    "about": "A warm little crab with strong opinions about tidy code and soft sand.",
+    "picture": "pets/pinch.png",
+    "download": "https://github.com/CGnomazoid/code-cat/raw/main/pets/Pinch.codepet",
+    "frame": [
+      192,
+      208
+    ],
+    "moves": {
+      "idle": {
+        "strip": "pets/pinch-idle.png",
+        "frames": 7,
+        "seconds": 0.11
+      },
+      "run-right": {
+        "strip": "pets/pinch-run-right.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "run-left": {
+        "strip": "pets/pinch-run-left.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "wave": {
+        "strip": "pets/pinch-wave.png",
+        "frames": 4,
+        "seconds": 0.15
+      },
+      "jump": {
+        "strip": "pets/pinch-jump.png",
+        "frames": 5,
+        "seconds": 0.1
+      },
+      "sad": {
+        "strip": "pets/pinch-sad.png",
+        "frames": 8,
+        "seconds": 0.15
+      },
+      "waiting": {
+        "strip": "pets/pinch-waiting.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "paw": {
+        "strip": "pets/pinch-paw.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "curious": {
+        "strip": "pets/pinch-curious.png",
+        "frames": 6,
+        "seconds": 0.17
+      }
+    }
+  },
+  "mochi": {
+    "name": "Mochi",
+    "gender": "female",
+    "about": "A pink axolotl who smiles at everything, including problems.",
+    "picture": "pets/mochi.png",
+    "download": "https://github.com/CGnomazoid/code-cat/raw/main/pets/Mochi.codepet",
+    "frame": [
+      192,
+      208
+    ],
+    "moves": {
+      "idle": {
+        "strip": "pets/mochi-idle.png",
+        "frames": 7,
+        "seconds": 0.11
+      },
+      "run-right": {
+        "strip": "pets/mochi-run-right.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "run-left": {
+        "strip": "pets/mochi-run-left.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "wave": {
+        "strip": "pets/mochi-wave.png",
+        "frames": 4,
+        "seconds": 0.15
+      },
+      "jump": {
+        "strip": "pets/mochi-jump.png",
+        "frames": 5,
+        "seconds": 0.1
+      },
+      "sad": {
+        "strip": "pets/mochi-sad.png",
+        "frames": 8,
+        "seconds": 0.15
+      },
+      "waiting": {
+        "strip": "pets/mochi-waiting.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "paw": {
+        "strip": "pets/mochi-paw.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "curious": {
+        "strip": "pets/mochi-curious.png",
+        "frames": 6,
+        "seconds": 0.17
+      }
+    }
+  },
+  "pip": {
+    "name": "Pip",
+    "gender": "male",
+    "about": "A brave duckling who follows your cursor like it's his mother.",
+    "picture": "pets/pip.png",
+    "download": "https://github.com/CGnomazoid/code-cat/raw/main/pets/Pip.codepet",
+    "frame": [
+      192,
+      208
+    ],
+    "moves": {
+      "idle": {
+        "strip": "pets/pip-idle.png",
+        "frames": 7,
+        "seconds": 0.11
+      },
+      "run-right": {
+        "strip": "pets/pip-run-right.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "run-left": {
+        "strip": "pets/pip-run-left.png",
+        "frames": 8,
+        "seconds": 0.08
+      },
+      "wave": {
+        "strip": "pets/pip-wave.png",
+        "frames": 4,
+        "seconds": 0.15
+      },
+      "jump": {
+        "strip": "pets/pip-jump.png",
+        "frames": 5,
+        "seconds": 0.1
+      },
+      "sad": {
+        "strip": "pets/pip-sad.png",
+        "frames": 8,
+        "seconds": 0.15
+      },
+      "waiting": {
+        "strip": "pets/pip-waiting.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "paw": {
+        "strip": "pets/pip-paw.png",
+        "frames": 6,
+        "seconds": 0.16
+      },
+      "curious": {
+        "strip": "pets/pip-curious.png",
+        "frames": 6,
+        "seconds": 0.17
+      }
+    }
+  }
+}

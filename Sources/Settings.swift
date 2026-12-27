@@ -39,7 +39,7 @@ struct SettingsView: View {
     /// The sidebar's pages, in sidebar order. The numbers are the tabs that showSettings(tab:) opens, so they never change:
     /// Updates came later and got the next free one.
     enum Page: Int, CaseIterable, Hashable {
-        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, developer = 5
+        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, feedback = 7, developer = 5
 
         var name: String {
             switch self {
@@ -49,6 +49,7 @@ struct SettingsView: View {
             case .agents: "Coding Agents"
             case .updates: "Updates"
             case .advanced: "Advanced"
+            case .feedback: "Feedback"
             case .developer: "Developer"
             }
         }
@@ -61,6 +62,7 @@ struct SettingsView: View {
             case .agents: "terminal"
             case .updates: "arrow.triangle.2.circlepath"
             case .advanced: "switch.2"
+            case .feedback: "exclamationmark.bubble"
             case .developer: "hammer"
             }
         }
@@ -69,6 +71,13 @@ struct SettingsView: View {
     /// Developer is only there in nightly builds. Advanced is in every build.
     private var pages: [Page] { Page.allCases.filter { $0 != .developer || actions.dev != nil } }
     private var page: Page { Page(rawValue: tab).flatMap { pages.contains($0) ? $0 : nil } ?? .general }
+
+    /// Wide enough for the longest page name, icon and padding included, so none is cut off.
+    private var sidebarWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widest = pages.map { ($0.name as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        return max(200, ceil(widest) + 96)
+    }
 
     /// The Mac's own sidebar and grouped forms, so it looks and behaves like any other Mac app's settings.
     var body: some View {
@@ -79,7 +88,7 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 220)
+            .navigationSplitViewColumnWidth(min: sidebarWidth, ideal: sidebarWidth, max: sidebarWidth + 40)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
@@ -89,6 +98,7 @@ struct SettingsView: View {
                 case .agents: CodeSettings()
                 case .updates: Form { UpdateSettings(updates: actions.updates, update: actions.update) }.formStyle(.grouped)
                 case .advanced: AdvancedSettings(actions: actions)
+                case .feedback: FeedbackSettings(store: store)
                 case .developer: if let dev = actions.dev { DevSettings(actions: dev) }
                 case .general: GeneralSettings(actions: actions)
                 }
@@ -99,7 +109,8 @@ struct SettingsView: View {
         .defaultAppStorage(store)
     }
 
-    static let size = CGSize(width: 680, height: 600)
+    static let size = CGSize(width: 700, height: 600)
+    static let shortest: CGFloat = 440
 }
 
 /// A label and a button, centered on each other.
@@ -198,6 +209,13 @@ private struct GeneralSettings: View {
                 Text(hideFullScreen ? "That includes a video you make full screen in your browser. \(g.She) stays out over the apps listed here."
                      : "When it's off, \(g.she) stays on screen over full-screen apps and videos.")
             }
+            Section {
+                ButtonRow("Code Cat is free") {
+                    Button("Support the Developer…") { NSWorkspace.shared.open(Support.page) }
+                }
+            } header: { Text("Support the Developer") } footer: {
+                Text("I make Code Cat on my own. Tips help pay for an Apple Developer account, which would make updates smoother, without permission prompts after each one, and could bring Code Cat to the App Store. Someday I might make an iPhone app too, so you can take \(name) with you, with more than a widget can do.")
+            }
         }
         .formStyle(.grouped)
         .onChange(of: [notice, calls, music, follow, purr, menuBar, roam, perch, hideFullScreen]) { actions.toggled() }
@@ -220,7 +238,7 @@ private struct GeneralSettings: View {
     private func movingFooter(_ name: String, _ g: Gender) -> String {
         let moving = roam ? "When \(name) covers a window, \(g.she) walks to an empty spot nearby. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
             : "When \(name) covers a window, \(g.she) can walk to an empty spot nearby."
-        return perch ? moving + " \(g.She) sits on top of Claude, or any app you stay in for a minute or two. To keep \(g.her) in one place, right-click \(g.her) and choose Stay Put." : moving
+        return perch ? moving + " \(g.She) sits on top of any app you stay in for a minute or two. To pick an app for \(g.her), or keep \(g.her) in one place, right-click \(g.her) and open Where Should I Sit?" : moving
     }
 }
 
@@ -423,6 +441,7 @@ private struct PetSettings: View {
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
     @Environment(\.palette) private var palette
+    @State private var builtIn: [PetShelf.Entry] = []
     @State private var added: [PetShelf.Entry] = []
     @State private var chatGPT: [PetShelf.Entry] = []
 
@@ -433,7 +452,7 @@ private struct PetSettings: View {
                 LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
                 if hasHand { HandPicker(changed: actions.handChanged) }
             }
-            Section("Pets") { row(nil) }
+            Section("Pets") { row(nil); ForEach(builtIn, id: \.sheet) { row($0) } }
             if !added.isEmpty { Section("Your pets") { ForEach(added, id: \.sheet) { row($0) } } }
             if !chatGPT.isEmpty { Section("From ChatGPT") { ForEach(chatGPT, id: \.sheet) { row($0) } } }
             Section {
@@ -458,7 +477,7 @@ private struct PetSettings: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); builtIn = PetShelf.builtIn(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
 /// Claude Code, Codex, OpenCode, Pi and Hermes: one way to set each up, all telling the pet the same few things.
@@ -502,14 +521,19 @@ private struct CodeSettings: View {
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    private var store: UserDefaults?
     var onClose: () -> Void = {}
 
     func show(store: UserDefaults, actions: SettingsActions, tab: Int = 0) {
+        self.store = store
         if window == nil {
-            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            // Taller or shorter, like System Settings, but always the same width.
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Code Cat Settings"
             w.isReleasedWhenClosed = false
             w.toolbarStyle = .unified
+            w.contentMinSize = CGSize(width: SettingsView.size.width, height: SettingsView.shortest)
+            w.contentMaxSize = CGSize(width: SettingsView.size.width, height: .greatestFiniteMagnitude)
             w.delegate = self
             window = w
         }
@@ -519,7 +543,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             host.sizingOptions = []
             host.sceneBridgingOptions = [.title, .toolbars]
             window?.contentViewController = host
-            window?.setContentSize(SettingsView.size)
+            let saved = store.double(forKey: "settingsHeight"), room = (NSScreen.main?.visibleFrame.height ?? 900) - 60
+            window?.setContentSize(CGSize(width: SettingsView.size.width, height: min(max(saved > 0 ? saved : SettingsView.size.height, SettingsView.shortest), room)))
             window?.center()
         }
         NSApp.activate()
@@ -531,5 +556,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var frame: NSRect? { window?.isVisible == true ? window?.frame : nil }
     func move(to p: NSPoint) { window?.setFrameOrigin(p) }
     func windowWillClose(_ n: Notification) { onClose() }
+    /// Opens at the height they left it.
+    func windowDidEndLiveResize(_ n: Notification) {
+        guard let w = window else { return }
+        store?.set(w.contentRect(forFrameRect: w.frame).height, forKey: "settingsHeight")
+    }
     func close() { window?.close() }
 }

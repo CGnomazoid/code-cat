@@ -9,6 +9,32 @@ enum PetShelf {
 
     static let firstName = "Aster"   // the cat that comes with the app
 
+    /// The other pets that come with the app, unpacked from pets/*.codepet into the app's Resources/Pets by build.sh.
+    static var builtInFolder: URL? = Bundle.main.resourceURL?.appending(path: "Pets", directoryHint: .isDirectory)
+    static let builtInOrder = ["Maple", "Sprocket", "Pinch", "Mochi", "Pip"]
+
+    static func builtIn() -> [Entry] {
+        guard let f = builtInFolder else { return [] }
+        return contents(f).compactMap(package).sorted {
+            (builtInOrder.firstIndex(of: $0.name) ?? .max, $0.name) < (builtInOrder.firstIndex(of: $1.name) ?? .max, $1.name)
+        }
+    }
+
+    /// Every pet there is to choose, besides Aster.
+    static func all() -> [Entry] { builtIn() + added() + fromChatGPT() }
+
+    /// A path saved by a copy of the app that has since moved, such as from the disk image to Applications, points into this copy instead.
+    static func current(_ path: String) -> String {
+        guard let f = builtInFolder, !FileManager.default.fileExists(atPath: path), let r = path.range(of: "/Contents/Resources/Pets/") else { return path }
+        return f.appending(path: String(path[r.upperBound...])).path
+    }
+
+    /// The she or he its pet.json gives, for pets that come in a folder.
+    static func cardGender(_ e: Entry) -> Gender? {
+        let card = (try? read(e.sheet.deletingLastPathComponent().appending(path: "pet.json"), limit: PetFile.biggestCard)).flatMap { try? JSONDecoder().decode(Card.self, from: $0) }
+        return card?.gender.flatMap(Gender.init)
+    }
+
     /// What someone calls a pet: the name they gave it, or the one it came with. No entry means the first cat.
     static func name(_ e: Entry?, in store: UserDefaults) -> String {
         (store.dictionary(forKey: "petNames")?[e?.sheet.path ?? ""] as? String) ?? e?.name ?? firstName
@@ -33,8 +59,8 @@ enum PetShelf {
 
     /// Reopens the pet chosen last time, if it's still there.
     static func saved(_ path: String) -> Sprites? {
-        let all = added() + fromChatGPT()
-        return all.first { $0.sheet.path == path }.flatMap { try? open($0) }
+        let path = current(path)
+        return all().first { $0.sheet.path == path }.flatMap { try? open($0) }
     }
 
     /// A pet that was read and checked but not saved yet. `thoughts` is its own thoughts file, still unchecked, if it came with one.

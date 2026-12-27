@@ -12,11 +12,11 @@
 <link rel="icon" type="image/png" href="site/favicon.png">
 <link rel="apple-touch-icon" href="site/apple-touch-icon.png">
 <link rel="stylesheet" href="site/style.css">
+<script>try { const b = localStorage.getItem("codecat-brain"); if (b) document.documentElement.dataset.brain = b; } catch (e) {}</script>
 </head>
 <body>
 
 <header class="hero">
-  <div class="pet" role="img" aria-label="Aster, the kitten that comes with Code Cat, sitting and blinking"></div>
   <h1>Code Cat</h1>
   <p class="pitch">A pet that lives on your Mac, purrs when you stroke it, and knows Claude.</p>
   <a class="download" href="https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg" download>
@@ -24,10 +24,78 @@
     Download for Mac
   </a>
   <p class="meta">Free &middot; Apple silicon (M1 or later) &middot; macOS 26 or later</p>
-  <p class="meta"><a href="https://github.com/CGnomazoid/code-cat">Source code on GitHub</a> &middot; <a href="#first-open">Opening it the first time</a></p>
+  <p class="meta"><a href="https://github.com/CGnomazoid/code-cat">Source code on GitHub</a> &middot; <a href="#first-open">Opening it the first time</a> &middot; <a href="#treats">Buy her treats</a></p>
+
+  <p class="brains-label" id="brains-label">Who should she talk to?</p>
+  <div class="brains" role="radiogroup" aria-labelledby="brains-label">
+    <button type="button" role="radio" aria-checked="true" data-brain="claude"><span class="tile claude"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="currentColor"/><path d="M7.5 9h9M7.5 12.5h6" stroke="#0004" stroke-width="1.8" stroke-linecap="round"/></svg></span>Claude</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="chatGPT"><span class="tile chatGPT"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h8A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-4 3v-3.3A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/><path d="M18 8h.5A2.5 2.5 0 0 1 21 10.5v5a2.5 2.5 0 0 1-1 2V21l-3.5-2.5H12a2.5 2.5 0 0 1-2.5-2.5v-1" fill="currentColor" opacity=".75"/></svg></span>ChatGPT</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="siri"><span class="tile siri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"/></svg></span>Siri</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="apple"><span class="tile apple"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2l1.8 5.2L17 9l-5.2 1.8L10 16l-1.8-5.2L3 9l5.2-1.8zM18 13l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor"/></svg></span>Apple Intelligence</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="ollama"><span class="tile ollama"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="1.5" fill="currentColor"/><path d="M2 19h20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Ollama</button>
+    <button type="button" role="radio" aria-checked="false" data-brain="server"><span class="tile server"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="5" rx="1.2" fill="currentColor"/><rect x="4" y="9.5" width="16" height="5" rx="1.2" fill="currentColor"/><rect x="4" y="16" width="16" height="5" rx="1.2" fill="currentColor"/><circle cx="7.5" cy="5.5" r="1" fill="#0006"/><circle cx="7.5" cy="12" r="1" fill="#0006"/><circle cx="7.5" cy="18.5" r="1" fill="#0006"/></svg></span>Another server</button>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="actor" id="actor">
+      <p class="bubble" id="bubble" hidden></p>
+      <div class="pet" id="pet" role="button" tabindex="0" aria-label="Aster. Click or rub her to pet her."></div>
+      <div class="phone" id="phone" hidden></div>
+      <p class="bar" id="bar" hidden></p>
+    </div>
+    <svg class="yarn" id="yarn" viewBox="0 0 40 40" aria-hidden="true" hidden>
+      <circle cx="20" cy="20" r="17" fill="#ee685c"/>
+      <path d="M6 14c9 3 19 3 28-2M4 22c11 4 22 3 32-4M9 31c8 1 16-1 24-8M14 5c-2 9 0 21 7 31M24 4c-3 8-2 20 4 30" fill="none" stroke="#c9483d" stroke-width="2" stroke-linecap="round"/>
+      <path d="M33 32c4 3 6 5 4 7" fill="none" stroke="#ee685c" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <p class="hint">Click her, or rub her head, cheeks, chin or back.</p>
+  </div>
+  <p class="brains-label small-label" id="chooser-label" hidden>Play with</p>
+  <div class="chooser" id="chooser" role="radiogroup" aria-labelledby="chooser-label" hidden></div>
+  <div class="tricks" role="group" aria-label="Things to try with Aster">
+    <button type="button" data-act="ask">Ask <span data-brain-name>Claude</span></button>
+    <button type="button" id="music" aria-pressed="false">Play music</button>
+    <button type="button" data-act="yarn">Throw yarn</button>
+    <button type="button" data-act="think">Any thoughts?</button>
+    <button type="button" data-act="call">Take a call</button>
+    <button type="button" data-act="done">Claude Code finished</button>
+    <button type="button" data-act="needs">Claude Code needs you</button>
+    <button type="button" data-act="failed">Claude Code failed</button>
+    <button type="button" data-act="nap">Nap time</button>
+    <button type="button" id="sound" class="quiet" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12 .5a4 4 0 0 1 0 5M18.5 7a7.5 7.5 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Sound off</span></button>
+  </div>
+  <p class="sr" aria-live="polite" id="said"></p>
+  <p class="meta small">Everything here is pretend. The app does it for real on your desktop.</p>
 </header>
 
 <main>
+
+<section class="naps">
+  <h2>She naps on your windows</h2>
+  <p>When things are quiet, she hops up on a window and curls up. Drag a window by its title bar and she rides along, or pick her up and drop her on another one.</p>
+  <div class="desk" id="desk">
+    <div class="menubar" aria-hidden="true"><b>Code Cat</b><span>File</span><span>Edit</span><span>View</span><span class="clock">9:41</span></div>
+    <div class="win" data-x=".05" data-y=".15" data-w=".52" data-max="470" aria-label="Pretend code editor window">
+      <div class="titlebar"><i></i><i></i><i></i><span>cat.swift</span></div>
+      <pre class="body code"><span class="k">func</span> <span class="f">pet</span>(_ cat: <span class="t">Cat</span>) {
+    cat.<span class="f">purr</span>(volume: .soft)
+    <span class="k">if</span> cat.isSleepy {
+        cat.<span class="f">curlUp</span>(on: .window)
+    }
+}</pre>
+    </div>
+    <div class="win" data-x=".6" data-y=".3" data-w=".35" data-max="300" aria-label="Pretend notes window">
+      <div class="titlebar"><i></i><i></i><i></i><span>Notes</span></div>
+      <div class="body notes"><b>Today</b><ul><li class="done">Water the plant</li><li>Buy treats</li><li>Don't wake the cat</li></ul></div>
+    </div>
+    <div class="win" data-x=".27" data-y=".6" data-w=".38" data-max="330" aria-label="Pretend music player window">
+      <div class="titlebar"><i></i><i></i><i></i><span>Music</span></div>
+      <div class="body music"><span class="art"></span><span class="track"><b>Nap Time</b><small>Lo-fi Lullabies</small><span class="progress"><span></span></span></span></div>
+    </div>
+    <div class="napper" id="napper" role="button" tabindex="0" aria-label="Aster. Press Enter to wake her or move her to another window."></div>
+    <div class="dock" aria-hidden="true"></div>
+  </div>
+</section>
 
 <section class="intro">
   <img src="cat-to-pet.gif" width="600" height="240" alt="A photo of a real tabby kitten, an arrow, and the animated desktop pet based on her, looking around and being petted">
@@ -53,6 +121,12 @@
     <p>Code Cat needs no permissions to float, walk around, move out of the way, react, think, take screenshots, and hand your messages to Claude or ChatGPT.</p>
     <p>A few extras, like pasting and sending for you, need one. They're all off in <b>Settings › Advanced</b> until you turn them on, and only then does your Mac ask.</p>
   </div>
+</section>
+
+<section id="pets" hidden>
+  <h2>Meet the pets</h2>
+  <p>Aster isn't the only one. Meet a few friends, or make your own pet from a photo.</p>
+  <ul class="pets" id="pet-list"></ul>
 </section>
 
 <section>
@@ -83,12 +157,39 @@
   <p>There's no account and no server. Your messages go only to the assistant you pick. Screenshots are taken only when you click the button. Once a day she asks GitHub whether there's a newer version, and you can turn that off.</p>
 </section>
 
+<section class="support">
+  <h2>Keep her in treats</h2>
+  <p>Code Cat is free and always will be. If she's made your desk a little nicer, you can chip in.</p>
+  <p>Tips go toward an Apple Developer account first. That gets rid of the scary warning the first time you open her, makes updates smoother, and could put her on the App Store. Someday they might help pay for an iPhone app, so you can bring her along and do more with her than a widget can.</p>
+  <div class="treats-wrap" id="treats">
+    <div class="mini-aster" id="mini-aster" aria-hidden="true"></div>
+    <a class="treats" href="https://buymeacoffee.com/code_cat" aria-label="Buy me cat treats on Buy Me a Coffee">
+      <svg class="cup" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6V8zm13 1h1.5a2.5 2.5 0 0 1 0 5H17M8 2.5c-.6 1 .6 1.8 0 3M12 2.5c-.6 1 .6 1.8 0 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Buy me a</span>
+      <span class="was">coffee<svg class="scribble" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M2 19C16 12 30 22 44 14S70 9 84 16 96 12 98 10M4 9c18 9 40 3 58 10s28-2 34 4"/></svg><svg class="claws" viewBox="0 0 30 30" aria-hidden="true"><path d="M6 4l7 21M13 3l7 21M20 3l6 18"/></svg></span>
+      <span class="now"><svg viewBox="0 0 32 20" aria-hidden="true"><path d="M3 10c5-7 14-8 20 0-6 8-15 7-20 0zm20 0 7-6v12z" fill="currentColor"/><circle cx="9" cy="8.5" r="1.4" fill="#fff"/></svg>cat treats</span>
+    </a>
+  </div>
+</section>
+
+<section class="feedback">
+  <h2>Feedback</h2>
+  <p>Found a bug, or have an idea for her? Email <a href="mailto:code.cat.feedback@icloud.com">code.cat.feedback@icloud.com</a> or <a href="https://github.com/CGnomazoid/code-cat/issues/new">open an issue on GitHub</a>. In the app, Settings has a Feedback tab that fills most of it in for you.</p>
+</section>
+
 </main>
 
 <footer>
+  <p>Feedback: <a href="mailto:code.cat.feedback@icloud.com">code.cat.feedback@icloud.com</a> &middot; <a href="https://github.com/CGnomazoid/code-cat/issues/new">GitHub issues</a></p>
   <p>Code Cat is free and open source. It's an unofficial fan project, not affiliated with Anthropic, OpenAI or Apple.</p>
   <p>Code under the <a href="https://github.com/CGnomazoid/code-cat/blob/main/LICENSE">MIT license</a>. Aster's art under <a href="https://github.com/CGnomazoid/code-cat/blob/main/ART-LICENSE.md">CC BY-NC 4.0</a>.</p>
 </footer>
+
+<script src="site/brains.js"></script>
+<script src="site/demo.js"></script>
+<script src="site/desk.js"></script>
+<script src="site/pets.js"></script>
+<script src="site/treats.js"></script>
 
 </body>
 </html>

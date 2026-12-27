@@ -1,0 +1,50 @@
+BEGIN THOUGHTS
+[pet]
+I'm smiling. I'm always smiling. It's just how my face is.
+My gills are fluffy on purpose. They're for feelings.
+Axolotls can regrow almost anything. Even a bad mood.
+I don't rush. Water has taught me patience.
+If you need a calm friend, I'm right here, being pink about it.
+Today feels like a good day to float around and be nice.
+Every problem looks smaller when you blink slowly at it.
+I'm not lost. I'm just exploring very gently.
+I like you. That's the whole thought.
+Someone told me I look like a cartoon. I took it as a compliment.
+I would hold your hand, but mine are very tiny.
+Bubbles are just little hopes going up.
+[any app]
+You look focused in {app}. I'll smile quietly.
+{app} is lucky to have your attention.
+[web]
+So much to read. Take it one bubble at a time.
+[mail]
+Every email is just someone hoping for a nice reply.
+[chat]
+I hope they're being kind to you. You deserve kind.
+[code]
+Bugs regrow too, sometimes. That's okay. You'll get them.
+[music]
+I'm swaying to this. Gently. Underwater style.
+[writing]
+Your words are doing their best. So are you.
+[video]
+I'll watch with you. Let me know if there's a sad part.
+[game]
+You can do it. And if not, you can respawn. Like me, sort of.
+[late]
+It's late. Even the fish are asleep.
+[early]
+Good morning. The water is still and so is the world.
+[monday]
+Monday. Let's be soft about it.
+[friday]
+Friday! My gills are doing a little wiggle.
+[weekend]
+Weekend. A good time to float.
+[lunch]
+Time for lunch. Eat something nice, please.
+[dinner]
+Dinner time. You've done enough today.
+[returned]
+You're back. I smiled the whole time you were gone, which is normal.
+END THOUGHTS

@@ -14,6 +14,7 @@ struct WelcomeActions {
     var roam: (_ on: Bool, _ seeing: Bool) -> Void // seeing: asks for Screen Recording right away
     var preview: (PetShelf.Entry?) -> Void   // shows a pet on the desktop before it's chosen
     var close: () -> Void
+    var refit: () -> Void = {}               // after the page asks for a taller window
 }
 
 enum WelcomePage: Equatable { case name, start, have, make, website, ready, see, phone }
@@ -22,6 +23,9 @@ enum WelcomePage: Equatable { case name, start, have, make, website, ready, see,
 final class WelcomeModel: ObservableObject {
     @Published var page: WelcomePage
     @Published var found: [PetShelf.Entry] = []
+    @Published var shelf: [PetShelf.Entry] = []    // the pets in the first page's row, after Aster
+    @Published var petPath = DesktopApp.settings.string(forKey: "pet") // the one picked there; nothing is Aster
+    var back = WelcomePage.name                   // where Back goes from making a pet: the first page, with its +
     @Published var fresh: PetShelf.Entry?          // the one to show off on the last page
     @Published var makerOn = PetMaker.isOn
     @Published var problem: String?
@@ -32,6 +36,7 @@ final class WelcomeModel: ObservableObject {
     @Published var style = PetMaker.styles[0]
     @Published var pocket: PocketPet?              // for the iPhone page
     @Published var size = 1.5
+    @Published var floor = WelcomeView.floor      // grows when a page has more in it than fits
     @Published private(set) var chosen: Sprites?  // the pet they picked in the guide
     @Published var roams = false                  // moves out of the way
     var original = PetShelf.firstName             // what it's called before the guide changes it
@@ -60,6 +65,8 @@ final class WelcomeModel: ObservableObject {
         if able != ready { ready = able }
         let now = PetShelf.fromChatGPT(in: place)
         if now.map(\.sheet) != found.map(\.sheet) || now.map(\.name) != found.map(\.name) { found = now }
+        let all = PetShelf.builtIn() + PetShelf.added() + now
+        if all.map(\.sheet) != shelf.map(\.sheet) { shelf = all }
         // A file that's still being saved won't open yet; the next look gets it.
         guard let new = now.first(where: { !known.contains($0.sheet.path) }), (try? PetShelf.open(new)) != nil else { return }
         known.insert(new.sheet.path)
@@ -72,8 +79,16 @@ final class WelcomeModel: ObservableObject {
         if let e = brought { brought = nil; show(e) } else { page = .start }
     }
 
-    /// Back to the second page, with the new pet.
-    func use(_ s: Sprites) { chosen = s; name = s.name; original = s.name; page = .start }
+    /// Back to the first page, with the new pet picked in its row.
+    func use(_ s: Sprites, path: String? = nil) {
+        if let path { petPath = path }
+        chosen = s; name = s.name; original = s.name; page = .name
+    }
+
+    /// A pet picked in the first page's row. Its name starts out as the one it has.
+    func choosePet(_ e: PetShelf.Entry?, _ s: Sprites, called: String) {
+        petPath = e?.sheet.path; s.name = called; chosen = s; name = ""; original = called
+    }
 
     /// For people who also want their pet on their iPhone. Opened from her menu or a thought, not part of the guide.
     func offerPhone(_ s: Sprites?) -> Bool {
@@ -111,9 +126,9 @@ struct WelcomeView: View {
     let current: Sprites
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
-    /// From the bottom of the window up to where she stands. Only the part above it changes with her size.
+    /// From the bottom of the window up to where she stands, at the least. A page with more in it makes it taller, up to what the screen holds.
     static let floor: CGFloat = 574
-    static func size(for scale: Double) -> CGSize { CGSize(width: 580, height: floor + 104 * scale + 40) }
+    static func size(for scale: Double, floor: CGFloat = WelcomeView.floor) -> CGSize { CGSize(width: 580, height: floor + 104 * scale + 40) }
 
     private var palette: Palette { Palette(model.pick, dark: scheme == .dark) }
 
@@ -135,15 +150,24 @@ struct WelcomeView: View {
             .id(model.page).transition(.opacity)
             footer
         }
-        .frame(height: Self.floor - 38) // she stands above this, with her buttons in between
+        .frame(height: model.floor - 38) // she stands above this, with her buttons in between
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .background { ZStack(alignment: .bottom) { Backdrop(); Spotlight(size: model.size) } }
+        .background { ZStack(alignment: .bottom) { Backdrop(); Spotlight(size: model.size, floor: model.floor) } }
+        .onPreferenceChange(Overflow.self) { more in DispatchQueue.main.async { fit(more) } }
         .environment(\.palette, palette).tint(palette.accent)
         .animation(still ? nil : .easeInOut(duration: 0.45), value: model.pick)
         .animation(still ? nil : .easeInOut(duration: 0.22), value: model.page)
         .ignoresSafeArea()
         .onChange(of: model.page == .ready ? model.fresh?.sheet : nil) { _, new in actions.preview(new == nil ? nil : model.fresh) }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(2)); model.look() } }
+    }
+
+    /// Taller for a page that doesn't fit, and back down for one that does, never under the usual height.
+    private func fit(_ more: CGFloat) {
+        let want = max(Self.floor, (model.floor + more).rounded())
+        guard abs(more) > 2, abs(want - model.floor) > 2 else { return }
+        model.floor = want
+        actions.refit()
     }
 
     private var footer: some View {
@@ -162,7 +186,7 @@ struct WelcomeView: View {
                 Spacer()
                 Button("Done") { actions.close() }.buttonStyle(GuideButton())
             default:
-                Button("Back") { model.problem = nil; model.page = model.page == .website ? .make : .start }.buttonStyle(GuideButton())
+                Button("Back") { model.problem = nil; model.page = model.page == .website ? .make : model.back }.buttonStyle(GuideButton())
                 Spacer()
                 if model.page == .make, model.hasApp {
                     ProgressView().controlSize(.small)
@@ -186,24 +210,88 @@ struct WelcomeView: View {
     private var meet: some View {
         page {
             VStack(spacing: 0) {
-                headline("Meet your pet", "Give it a name, and choose the AI that answers\nwhen you ask it something.")
+                // Right under her, as if they were her name tag.
                 HStack(spacing: 10) {
                     NameField(name: $model.name, original: model.original, done: next)
                     GenderToggle(gender: $model.gender, size: 40)
                 }
-                .padding(.top, 16)
-                BrainCards(pick: $model.pick, ready: model.ready, small: true).padding(.top, 20)
-                HStack(spacing: 18) {
-                    if model.ready.contains(model.pick) { Demo(.ask(model.pick), sprites: shown).frame(width: 194, height: 110) } // or how to get it, which needs the room
-                    about(model.pick)
+                Text("Pick a pet, give it a name, and choose the AI that answers when you ask it something.")
+                    .foregroundStyle(.primary.opacity(0.7)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                bubbles.padding(.top, 14)
+                if let p = model.problem {
+                    Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
                 }
-                .padding(.top, 14)
+                // The choices down the left, and the demo of the one picked, big, on the right.
+                HStack(alignment: .top, spacing: 16) {
+                    BrainCards(pick: $model.pick, ready: model.ready, small: true, vertical: true).frame(width: 190)
+                    VStack(alignment: .leading, spacing: 10) {
+                        if model.ready.contains(model.pick) { Demo(.ask(model.pick), sprites: shown).frame(maxWidth: .infinity) }
+                        about(model.pick)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.top, 20)
             }
             .frame(maxWidth: .infinity)
         }
     }
 
     private var shown: Sprites { model.chosen ?? current }
+
+    /// Aster, the pets that come with her and any they've added, each in a bubble, then + for a new one.
+    private var bubbles: some View {
+        // Two rows, so every pet and the + show without scrolling.
+        let count = model.shelf.count + 3, across = min(6, (count + 1) / 2)
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(PetBubble.size + 12), spacing: 8), count: across), spacing: 10) {
+            PetBubble(entry: nil, name: PetShelf.name(nil, in: DesktopApp.settings), on: model.petPath == nil) { choose(nil, $0) }
+            ForEach(model.shelf, id: \.sheet) { e in
+                PetBubble(entry: e, name: PetShelf.name(e, in: DesktopApp.settings), on: model.petPath == e.sheet.path) { choose(e, $0) }
+            }
+            extra("square.and.arrow.down", "Import", "Import a pet file", act: importPet)
+            extra("plus", "New", "Make a new pet") { model.back = .name; model.page = .make }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The round, dashed bubbles after the pets.
+    private func extra(_ icon: String, _ s: String, _ label: String, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 24, weight: .semibold)).foregroundStyle(palette.accent)
+                    .frame(width: PetBubble.size, height: PetBubble.size)
+                    .background {
+                        Circle().fill(palette.accent.opacity(0.06))
+                            .overlay { Circle().strokeBorder(palette.accent.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }
+                    }
+                Text(s).font(.callout).foregroundStyle(.secondary).frame(width: PetBubble.size + 10)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
+    }
+
+    /// A pet file someone sent them, or one they made elsewhere. It joins the row, picked.
+    private func importPet() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.codePet, .png, .webP, .zip]
+        p.canChooseDirectories = true
+        p.message = "Choose a pet file, or a pet's picture sheet, zip or folder"
+        guard p.runModal() == .OK, let f = p.url else { return }
+        do {
+            let e = try PetShelf.add(f)
+            model.problem = nil
+            model.look()
+            if let s = try? PetShelf.open(e) { choose(e, s) }
+        } catch { model.problem = error.localizedDescription }
+    }
+
+    /// She swaps right away, up above the window.
+    private func choose(_ e: PetShelf.Entry?, _ s: Sprites) {
+        guard model.petPath != e?.sheet.path else { return }
+        actions.usePet(e)
+        model.gender = Gender.of(e?.sheet.path, in: DesktopApp.settings)
+        model.choosePet(e, s, called: PetShelf.name(e, in: DesktopApp.settings))
+    }
 
     /// What the chosen one does, and how to get it if it's missing.
     private func about(_ b: Brain) -> some View {
@@ -223,11 +311,6 @@ struct WelcomeView: View {
             VStack(spacing: 0) {
                 headline("Make \(model.petName) yours", "You can change all of this later in Settings.")
                 sizes.padding(.top, 16)
-                VStack(spacing: 10) {
-                    choice("wand.and.stars", "Make my pet", "Turn a photo of your cat, dog or other pet into one", main: true) { model.page = .make }
-                    choice("tray.and.arrow.down.fill", "Add a pet I have", "Made with ChatGPT, or a file someone sent you") { model.page = .have }
-                }
-                .padding(.top, 16)
                 outOfTheWay.padding(.top, 10)
             }
             .padding(.horizontal, 20).frame(maxWidth: .infinity)
@@ -334,7 +417,7 @@ struct WelcomeView: View {
                     actions.usePet(e); actions.rename(called)
                     if let g = model.madeGender { actions.setGender(g) }
                     model.gender = Gender.of(e.sheet.path, in: DesktopApp.settings)
-                    s.name = called; model.use(s)
+                    s.name = called; model.use(s, path: e.sheet.path)
                 } label: { Text("Use \(called)").font(.title3.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 3) }
                     .buttonStyle(GuideButton(main: true)).keyboardShortcut(.defaultAction).padding(.top, 26)
             }
@@ -431,6 +514,7 @@ struct WelcomeView: View {
         return GeometryReader { room in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) { inside }.padding(.horizontal, 32).padding(.vertical, 12)
+                    .background { GeometryReader { g in Color.clear.preference(key: Overflow.self, value: g.size.height - room.size.height) } }
                     .frame(maxWidth: .infinity, minHeight: room.size.height) // short pages sit in the middle
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -560,6 +644,44 @@ struct PetPreview: View {
     }
 }
 
+/// How much taller a page is than the room it has. It scrolls only when the screen can't hold it.
+private struct Overflow: PreferenceKey {
+    static var defaultValue: CGFloat { 0 }
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// One pet in the first page's row: round, moving, with its name under it and a ring when it's the one.
+private struct PetBubble: View {
+    static let size: CGFloat = 76
+    let entry: PetShelf.Entry?
+    let name: String
+    let on: Bool
+    let act: (Sprites) -> Void
+    @State private var sprites: Sprites?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button { if let sprites { act(sprites) } } label: {
+            VStack(spacing: 5) {
+                ZStack(alignment: .bottom) {
+                    Circle().fill(palette.accent.opacity(on ? 0.2 : 0.09))
+                    if let sprites { PetPreview(sprites: sprites, height: Self.size * 1.3).offset(y: 6) }
+                }
+                .frame(width: Self.size, height: Self.size).clipShape(.circle)
+                .overlay { Circle().strokeBorder(on ? palette.accent : .primary.opacity(0.12), lineWidth: on ? 3 : 1) }
+                Text(name).font(.callout.weight(on ? .semibold : .regular)).foregroundStyle(on ? Color.primary : Color.secondary)
+                    .lineLimit(1).frame(width: Self.size + 10)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).disabled(sprites == nil)
+        .accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .task {
+            if let entry { sprites = try? PetShelf.open(entry) } else { sprites = try? Sprites.astra() }
+        }
+    }
+}
+
 private struct PetCard: View {
     let entry: PetShelf.Entry
     let act: () -> Void
@@ -644,10 +766,11 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
             self.model = m
             self.talkTo = talkTo
             let host = NSHostingController(rootView: WelcomeView(
-                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, setGender: setGender, roam: roam, preview: preview, close: { [weak self] in self?.close() }), current: current))
+                model: m, actions: WelcomeActions(usePet: usePet, talkTo: talkTo, setUpServer: setUpServer, resize: resize, rename: rename, setGender: setGender, roam: roam, preview: preview,
+                                  close: { [weak self] in self?.close() }, refit: { [weak self] in self?.refit() }), current: current))
             host.sizingOptions = [] // or it adds the title bar's height
             w.contentViewController = host
-            w.setContentSize(WelcomeView.size(for: m.size))
+            w.setContentSize(WelcomeView.size(for: m.size, floor: m.floor))
             w.center()
             if let a = area {
                 w.setFrameOrigin(NSPoint(x: a.midX - w.frame.width / 2, y: max(a.minY, a.midY - w.frame.height / 2)))
@@ -663,10 +786,23 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     func fit(_ scale: Double, in a: NSRect) {
         guard isOpen, let w = window else { return }
         model?.size = scale
+        if let m = model { m.floor = min(m.floor, max(WelcomeView.floor, a.height - 104 * scale - 40)) }
         var f = w.frame
-        f.size = WelcomeView.size(for: scale)
+        f.size = WelcomeView.size(for: scale, floor: model?.floor ?? WelcomeView.floor)
         f.origin.y = max(a.minY, min(f.minY, a.maxY - f.height))
         w.setFrame(f, display: true)
+    }
+    /// The page asked for another height. It grows upward, as far as the screen goes, and she moves up with it.
+    func refit() {
+        guard isOpen, let w = window, let m = model else { return }
+        let a = w.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? w.frame
+        m.floor = min(m.floor, max(WelcomeView.floor, a.height - 104 * m.size - 40))
+        var f = w.frame
+        f.size = WelcomeView.size(for: m.size, floor: m.floor)
+        guard abs(f.height - w.frame.height) > 1 else { return }
+        f.origin.y = max(a.minY, min(f.minY, a.maxY - f.height))
+        w.setFrame(f, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        onMove()
     }
     /// Aside for the Settings window, and back.
     func slide(to x: CGFloat, animate: Bool) {

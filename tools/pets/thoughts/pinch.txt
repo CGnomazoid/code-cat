@@ -1,0 +1,50 @@
+BEGIN THOUGHTS
+[pet]
+I walk sideways. It's not a problem, it's a perspective.
+My claws are for snipping, and for waving, mostly waving.
+I'd like it on record that I am small but extremely tidy.
+Sand is the best floor. Your desk is a close second.
+I keep my shell neat. Everything has a place in there.
+Some crabs pinch people. I pinch only bad ideas.
+If you need me, I'll be right here, slightly to the left.
+My eyes are on stalks so I can see both sides of every argument.
+I molted once and came back better. You can too, metaphorically.
+A warm color is a warm heart. That's just science.
+Every tide comes back. So will the thing you're stuck on.
+I'm not shy. I just like to scuttle in at my own pace.
+[any app]
+You're doing good work in {app}. I can tell by the posture.
+I'll guard {app} from the side. Crabs are good at sides.
+[web]
+Lots of tabs. I'd sort them, but my claws are busy waving.
+[mail]
+A short reply is a kind reply. Snip snip.
+[chat]
+Whoever that is, give them a little wave from me.
+[code]
+A well named function is a beautiful thing. I'm a little emotional.
+[code]
+If it works and it's tidy, it's done. Commit and go to the beach.
+[music]
+This one makes me want to click my claws in time.
+[writing]
+Cut the last sentence. Trust me. Snip.
+[video]
+I'll watch from my rock. Sideways, the way it was meant to be seen.
+[late]
+It's late. The tide's out and so should you be, soon.
+[early]
+Early! The best time to find shells, and to get things done.
+[monday]
+Monday. Fresh sand, no footprints yet.
+[friday]
+Friday. I can hear the waves calling.
+[weekend]
+Weekend. Even crabs take a day off from scuttling.
+[lunch]
+Lunch break. I'll keep an eye on things, both eyes actually.
+[dinner]
+Dinner time. Something from the sea? No reason.
+[returned]
+You're back. I scuttled in circles while you were gone.
+END THOUGHTS

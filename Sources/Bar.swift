@@ -66,9 +66,10 @@ final class Bar: NSView, NSTextFieldDelegate {
     let field = NSTextField()
     private lazy var write = IconButton("square.and.pencil", "Write", size: 15, tall: 16, target: self, action: #selector(tapCompose))
     private lazy var voice = IconButton("waveform", "Talk", size: 15, tall: 16, target: self, action: #selector(tapVoice))
-    private lazy var send = IconButton("arrow.up", "Send", size: 12, target: self, action: #selector(tapSend))
+    // Fitted to their drawn shape, so they sit in the middle of their circles; symbols carry extra room below.
+    private lazy var send = IconButton("arrow.up", "Send", size: 12, tall: 12, target: self, action: #selector(tapSend))
     private lazy var dictate = IconButton("mic", "Dictate", size: 15, tall: 16, target: self, action: #selector(tapDictate))
-    private lazy var mic = IconButton("mic", "Dictate", size: 14, target: self, action: #selector(tapDictate))
+    private lazy var mic = IconButton("mic", "Dictate", size: 14, tall: 15, target: self, action: #selector(tapDictate))
     private lazy var shoot = IconButton("camera.viewfinder", "Screenshot", size: 15, tall: 16, target: self, action: #selector(tapScreenshot))
     private lazy var gear = IconButton("gearshape", "Settings", size: 15, tall: 16, target: self, action: #selector(tapSettings))
     private let thumb = NSImageView()
@@ -77,6 +78,10 @@ final class Bar: NSView, NSTextFieldDelegate {
     private let who = NSTextField(labelWithString: "") // who gets the message, once it covers the hint
     private lazy var tab = NSButton(title: "", target: self, action: #selector(tapSwitch))
     private let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
+    /// The color of whoever gets the message: the Send button, and the mic while it listens.
+    var accent = NSColor(srgbRed: 0.75, green: 0.31, blue: 0.15, alpha: 1) {
+        didSet { refreshSend(); if listening { mic.contentTintColor = accent } }
+    }
 
     /// Off for a moment at the start, or longer while macOS downloads its speech model.
     var micIsOn = true { didSet { if listening { setHint(listeningHint) } } }
@@ -84,7 +89,7 @@ final class Bar: NSView, NSTextFieldDelegate {
 
     var listening = false {
         didSet {
-            mic.contentTintColor = listening ? coral : NSColor(white: 0.8, alpha: 1)
+            mic.contentTintColor = listening ? accent : NSColor(white: 0.8, alpha: 1)
             mic.toolTip = listening ? "Stop dictating" : "Dictate"
             setHint(listening ? listeningHint : "Ask \(askWho)")
             layoutText()
@@ -246,7 +251,12 @@ final class Bar: NSView, NSTextFieldDelegate {
                 right -= w + 40
             }
         }
-        let f = NSRect(x: left, y: 10, width: right - left, height: 20)
+        // Just tall enough for one line, placed so the middle of the letters is the bar's middle, where the mic and Send sit.
+        let font = field.font ?? .systemFont(ofSize: 14)
+        // Text draws from the top of the field, so the 2 points of slack go below, where they don't move it.
+        let line = ceil(font.ascender - font.descender), slack: CGFloat = 2
+        let y = (size(.compose).height / 2 - font.capHeight / 2 + font.ascender - line - slack) * 2
+        let f = NSRect(x: left, y: y.rounded() / 2, width: right - left, height: line + slack)
         if field.frame != f { field.frame = f }
     }
 
@@ -254,8 +264,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         layoutText()
         let empty = text.isEmpty && picture == nil
         send.isEnabled = !empty
-        send.layer?.backgroundColor = (empty ? NSColor(white: 0.34, alpha: 1)
-            : coral).cgColor
+        send.layer?.backgroundColor = (empty ? NSColor(white: 0.34, alpha: 1) : accent).cgColor
     }
 
     /// Where the text cursor is on screen, so the cat can watch it.

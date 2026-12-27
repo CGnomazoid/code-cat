@@ -144,6 +144,9 @@ final class Pet: NSObject, NSWindowDelegate {
     var hidden = false
     var followHides = false, fullScreenHides = false  // why she's hidden: her assistant's app is closed, or something's full screen
     var nextFullScreenCheck = 0.0
+    var dropTarget: DropTarget?       // the window she'd sit on if you let go now
+    var nextDropCheck = 0.0
+    let dropGlow = DropGlow()
     var restingTick = 0
     var calm: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled }
     var isCalm = false               // Reduce Motion or Low Power Mode: she mostly just sits
@@ -225,7 +228,9 @@ final class Pet: NSObject, NSWindowDelegate {
             self.dragging = false
             self.carried = false
             if moved {
-                self.keepOnScreen(); self.savePosition()
+                self.keepOnScreen()
+                if self.perchWhereDropped() { return }
+                self.savePosition()
                 self.roaming.placed = self.now
                 self.play(.jump)
             } else {
@@ -556,6 +561,8 @@ final class Pet: NSObject, NSWindowDelegate {
         AccessGuide.dismiss() // it may be about the last app
         bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
         bar.hasVoice = brain.hasVoice
+        let fill = Palette(brain, dark: true).fill // the same color as this assistant's buttons everywhere else
+        bar.accent = NSColor(srgbRed: Double(fill >> 16 & 255) / 255, green: Double(fill >> 8 & 255) / 255, blue: Double(fill & 255) / 255, alpha: 1)
         layoutBar(animated: false)
         closeBubble()
     }
@@ -738,6 +745,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let t = now
         checkClaude(t)
         checkFullScreen(t)
+        updateDropTarget(t, mouse: mouse)
         bubble.place(feet: feet, cat: catSize, in: screenArea)
         updateThought(t)
         updateToy(t)
@@ -935,10 +943,8 @@ final class Pet: NSObject, NSWindowDelegate {
             if playing?.toy.kind == .yarn { add("Put Yarn Away", #selector(putToyAway), to: play) }
             m.addItem(withTitle: "Play With Me", action: nil, keyEquivalent: "").submenu = play
         }
-        if store.bool(forKey: "roam") || perches || stayPut {
-            add("Stay Put", #selector(toggleStayPut), stayPut, to: m)
-            m.addItem(.separator())
-        }
+        m.addItem(withTitle: "Where Should I Sit?", action: nil, keyEquivalent: "").submenu = sitMenu()
+        m.addItem(.separator())
         let brains = NSMenu()
         for b in Brain.allCases {
             add(b.name, #selector(chooseBrain(_:)), b == brain, to: brains)
@@ -948,7 +954,7 @@ final class Pet: NSObject, NSWindowDelegate {
         let pets = NSMenu()
         let chosen = store.string(forKey: "pet")
         add(PetShelf.name(nil, in: store), #selector(choosePet(_:)), chosen == nil, to: pets)
-        for (heading, list) in [("", PetShelf.added()), ("From ChatGPT", PetShelf.fromChatGPT())] where !list.isEmpty {
+        for (heading, list) in [("", PetShelf.builtIn()), ("Your Pets", PetShelf.added()), ("From ChatGPT", PetShelf.fromChatGPT())] where !list.isEmpty {
             if !heading.isEmpty { pets.addItem(.sectionHeader(title: heading)) }
             for e in list {
                 add(PetShelf.name(e, in: store), #selector(choosePet(_:)), chosen == e.sheet.path, to: pets)
@@ -965,10 +971,21 @@ final class Pet: NSObject, NSWindowDelegate {
         m.addItem(withTitle: "Choose Pet", action: nil, keyEquivalent: "").submenu = pets
         m.addItem(.separator())
         if !waiting.isEmpty { add("Show Waiting Session", #selector(showWaiting), to: m) }
-        add(updates.newer.map { "Update to \($0.version)…" } ?? "Check for Updates…", #selector(checkForUpdates), to: m)
+        // Only when there's something to get. Checking by hand is in Settings > Updates.
+        if let r = updates.newer { add("Update to \(r.version)…", #selector(checkForUpdates), to: m) }
+        add("Do More…", #selector(openAdvanced), to: m)
         add("Settings…", #selector(openSettings), to: m)
+        m.addItem(.separator())
+        add("Support the Developer…", #selector(supportDeveloper), to: m)
         add("Quit Code Cat", #selector(quit), to: m)
     }
+    /// Support for whoever makes Code Cat. Only from the menu and Settings, never a pop-up.
+    /// The extras that each need a permission: Settings > Advanced.
+    @objc func openAdvanced() {
+        settings.close() // opens fresh, on the right tab
+        showSettings(tab: SettingsView.Page.advanced.rawValue)
+    }
+    @objc func supportDeveloper() { NSWorkspace.shared.open(Support.page) }
 
     func resize(to size: Double) {
         let p = feet
@@ -1032,7 +1049,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func sitOnGuide() {
         guard home != nil, let w = welcome.frame else { return }
         stopRunning()
-        move(feet: CGPoint(x: w.midX, y: w.minY + WelcomeView.floor))
+        move(feet: CGPoint(x: w.midX, y: w.minY + (welcome.model?.floor ?? WelcomeView.floor)))
         keepOnScreen()
     }
     /// Carried or called away: from then on she's on her own again.
@@ -1078,7 +1095,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func rename(_ raw: String) {
         let path = store.string(forKey: "pet")
         PetShelf.setName(PetShelf.tidy(raw), path, in: store)
-        sprites.name = PetShelf.name(path.flatMap { p in (PetShelf.added() + PetShelf.fromChatGPT()).first { $0.sheet.path == p } }, in: store)
+        sprites.name = PetShelf.name(path.flatMap { p in PetShelf.all().first { $0.sheet.path == p } }, in: store)
         cat.setAccessibilityLabel(sprites.name)
     }
 
@@ -1143,7 +1160,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
     /// Saves the pet as a file to give to someone. Not Aster: everyone already has her.
     @objc func sharePet() {
-        guard let path = store.string(forKey: "pet"), let e = (PetShelf.added() + PetShelf.fromChatGPT()).first(where: { $0.sheet.path == path }) else { return }
+        guard let path = store.string(forKey: "pet"), let e = PetShelf.all().first(where: { $0.sheet.path == path }) else { return }
         let p = NSSavePanel()
         p.allowedContentTypes = [.codePet]
         p.nameFieldStringValue = PetShelf.fileName(sprites.name) + ".\(PetFile.ending)"
@@ -1169,6 +1186,8 @@ final class Pet: NSObject, NSWindowDelegate {
     func usePet(_ entry: PetShelf.Entry?) {
         do {
             let new = try entry.map(PetShelf.open) ?? Sprites.astra()
+            // A pet that comes with a she or he, unless they've already chosen for it.
+            if let e = entry, !Gender.isSet(e.sheet.path, in: store), let g = PetShelf.cardGender(e) { Gender.set(g, e.sheet.path, in: store) }
             new.name = PetShelf.name(entry, in: store)
             new.paint(Hand(store))
             sprites = new

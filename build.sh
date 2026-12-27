@@ -3,13 +3,25 @@
 # ./build.sh check DIR [AUDIO]  build, draw each state to PNGs in DIR, transcribe AUDIO
 set -e
 cd "$(dirname "$0")"
+[[ -n "$CC_NESTED" ]] || { export CC_STEPS=4 CC_STEP=0; }
+source tools/progress.sh
 APP="${OUT:+$OUT/}Code Cat.app"
 A="$APP/Contents"
 rm -rf "$APP" && mkdir -p "$A/MacOS" "$A/Resources"
+step "Compiling Code Cat"
 # Compiled from a copy, so saving a file mid-build is harmless.
 SRC=$(mktemp -d); trap 'rm -rf "$SRC"' EXIT; cp Sources/*.swift "$SRC/"
-nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
-cp -R Resources/* "$A/Resources/"  # -R for the assistant-icons folder
+run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
+step "Copying art and pets"
+copy_resources() {
+  cp -R Resources/* "$A/Resources/"  # -R for the assistant-icons folder
+  # The other pets that come with her, each unpacked into its own folder: pet.json, its sheet and its thoughts.
+  mkdir -p "$A/Resources/Pets"
+  for f in pets/*.codepet(N); do ditto -x -k "$f" "$A/Resources/Pets/"; done
+  find "$A/Resources/Pets" -name "How to add this pet.txt" -delete
+}
+run copy_resources
+step "Writing the app's details"
 cat > "$A/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -41,17 +53,18 @@ cat > "$A/Info.plist" <<'P'
 </dict></plist>
 P
 # Releases set VERSION and BUILD; builds made here stay 1.0 (1).
-plutil -replace CFBundleShortVersionString -string "${VERSION:-1.0}" "$A/Info.plist"
-plutil -replace CFBundleVersion -string "${BUILD:-1}" "$A/Info.plist"
+run plutil -replace CFBundleShortVersionString -string "${VERSION:-1.0}" "$A/Info.plist"
+run plutil -replace CFBundleVersion -string "${BUILD:-1}" "$A/Info.plist"
 # Turns on the Dev tab. Never in releases or on main.
 BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
 if [[ -z "$VERSION" && -n "$BRANCH" && "$BRANCH" != main && "$BRANCH" != HEAD ]]; then
-  plutil -insert CodeCatBranch -string "$BRANCH $(git rev-parse --short HEAD)" "$A/Info.plist"
+  run plutil -insert CodeCatBranch -string "$BRANCH $(git rev-parse --short HEAD)" "$A/Info.plist"
 fi
 # macOS ties permissions (Accessibility, Screen Recording, microphone) to the signing certificate.
 # Signing every build with the same certificate keeps them; ad-hoc signing is new each build and loses them.
 # The certificate is "Code Cat Signing" (self-signed, made in Keychain Access). Set CODECAT_SIGN_ID to use
 # another, or to "-" for ad-hoc. Without it (another Mac, GitHub's build) she falls back to ad-hoc.
+step "Signing"
 WANT=${CODECAT_SIGN_ID:-${SIGN:-Code Cat Signing}}
 # Signed by fingerprint, so two certificates with the same name can't make codesign refuse.
 ID=""; [[ "$WANT" == - ]] && ID=-
@@ -60,10 +73,12 @@ if [[ -z "$ID" ]]; then
   # An Apple Development certificate carries its owner's name, so the DMG never uses one.
   [[ -z "$CODECAT_NO_DEV_CERT" ]] && ID=$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')
   HOW="ad hoc"; [[ -n "$ID" ]] && HOW="with your Apple Development certificate"
-  print -u2 "WARNING: no \"$WANT\" certificate in your keychain, so this build is signed $HOW"
-  print -u2 "         and macOS may ask for Code Cat's permissions again. See \"Signing\" in README.md."
+  say "WARNING: no \"$WANT\" certificate in your keychain, so this build is signed $HOW"
+  say "         and macOS may ask for Code Cat's permissions again. See \"Signing\" in README.md."
   ID=${ID:--}
 fi
-codesign --force --sign "$ID" "$APP"
+run codesign --force --sign "$ID" "$APP"
+[[ -n "$CC_NESTED" ]] && exit 0
+finish "Built $APP"
 [[ "$1" == check ]] && { mkdir -p "$2"; "$A/MacOS/CodeCat" --check "${2:a}" ${3:+"${3:a}"}; }
-echo "Built $APP"
+exit 0
