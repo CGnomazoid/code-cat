@@ -5,9 +5,9 @@ set -e
 cd "$(dirname "$0")"
 V="Code Cat"; T=$(mktemp -d); trap 'hdiutil detach "/Volumes/$V" -quiet 2>/dev/null; rm -rf "$T"' EXIT
 [[ -e "/Volumes/$V" ]] && { echo "Eject the open Code Cat disk first."; exit 1; }
-# Signed without a name: a development certificate would put its owner's name in every copy.
-# Set SIGN to a "Developer ID Application" identity once there is one, then notarize the result.
-SIGN="${SIGN:--}" OUT="$T/disk" ./build.sh
+# Signed with "Code Cat Signing" when this Mac has it (ad hoc otherwise, as on GitHub), never with an
+# Apple Development certificate, which would put its owner's name in every copy.
+CODECAT_NO_DEV_CERT=1 OUT="$T/disk" ./build.sh
 mkdir "$T/disk/.background"
 tiffutil -cathidpicheck dmg/background.png dmg/background@2x.png -out "$T/disk/.background/background.tiff" >/dev/null
 ln -s /Applications "$T/disk/Applications"

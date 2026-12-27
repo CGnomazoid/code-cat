@@ -178,7 +178,18 @@ cd code-cat
 open "Code Cat.app"
 ```
 
-It's all Swift, no dependencies. If you don't have an Apple Development certificate, you might have to allow Accessibility again every time you rebuild.
+It's all Swift, no dependencies. Without a signing certificate (below), you might have to allow Accessibility again every time you rebuild.
+
+### Signing
+
+macOS remembers Code Cat's permissions (Accessibility, Screen Recording, microphone) by the certificate she's signed with. Ad-hoc signing makes a new signature every build, so each rebuild or update loses them. `build.sh` and `make-dmg.sh` sign with a certificate named **Code Cat Signing** when your keychain has one, and fall back to ad hoc with a warning when it doesn't.
+
+To make one: Keychain Access > Certificate Assistant > Create a Certificate, name it `Code Cat Signing`, Identity Type **Self Signed Root**, Certificate Type **Code Signing**. To use a different one, set `CODECAT_SIGN_ID` to its name (or `-` for ad hoc). Check a build with `codesign -dv --verbose=2 "Code Cat.app"`, which should show `Authority=Code Cat Signing`. The first time you sign, macOS may ask to let `codesign` use the key; click **Always Allow**.
+
+- **Back it up.** Export it from Keychain Access (My Certificates, right-click, Export, `.p12` with a password) and keep the file somewhere safe. If it's lost, a new certificate counts as a new maker, and everyone allows the permissions again.
+- **The first build after switching** still asks once, since the copy before it was signed ad hoc.
+- **Releases** are built on GitHub, which doesn't have this certificate, so they're still signed ad hoc.
+
 
 Builds from `nightly` (or any branch except `main`) also get a Developer page in Settings, with Reset Code Cat to start over like a new install. It isn't in the download.
 

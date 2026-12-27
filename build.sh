@@ -47,8 +47,22 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
 if [[ -z "$VERSION" && -n "$BRANCH" && "$BRANCH" != main && "$BRANCH" != HEAD ]]; then
   plutil -insert CodeCatBranch -string "$BRANCH $(git rev-parse --short HEAD)" "$A/Info.plist"
 fi
-# A real certificate keeps the Accessibility permission across rebuilds; ad-hoc signing would lose it.
-ID=${SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')}
-codesign --force --sign "${ID:--}" "$APP"
+# macOS ties permissions (Accessibility, Screen Recording, microphone) to the signing certificate.
+# Signing every build with the same certificate keeps them; ad-hoc signing is new each build and loses them.
+# The certificate is "Code Cat Signing" (self-signed, made in Keychain Access). Set CODECAT_SIGN_ID to use
+# another, or to "-" for ad-hoc. Without it (another Mac, GitHub's build) she falls back to ad-hoc.
+WANT=${CODECAT_SIGN_ID:-${SIGN:-Code Cat Signing}}
+# Signed by fingerprint, so two certificates with the same name can't make codesign refuse.
+ID=""; [[ "$WANT" == - ]] && ID=-
+[[ -z "$ID" ]] && ID=$(security find-identity -p codesigning 2>/dev/null | awk -v n="\"$WANT\"" -v h=" $WANT " 'index($0, n) || index($0, h) {print $2; exit}')
+if [[ -z "$ID" ]]; then
+  # An Apple Development certificate carries its owner's name, so the DMG never uses one.
+  [[ -z "$CODECAT_NO_DEV_CERT" ]] && ID=$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')
+  HOW="ad hoc"; [[ -n "$ID" ]] && HOW="with your Apple Development certificate"
+  print -u2 "WARNING: no \"$WANT\" certificate in your keychain, so this build is signed $HOW"
+  print -u2 "         and macOS may ask for Code Cat's permissions again. See \"Signing\" in README.md."
+  ID=${ID:--}
+fi
+codesign --force --sign "$ID" "$APP"
 [[ "$1" == check ]] && { mkdir -p "$2"; "$A/MacOS/CodeCat" --check "${2:a}" ${3:+"${3:a}"}; }
 echo "Built $APP"
