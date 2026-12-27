@@ -27,7 +27,7 @@
   ];
 
   let mode = "idle", timer = 0, x = 0, frame = [A.idle, 0], lastMove = performance.now(), gazeUntil = 0;
-  let purr = null, soundOn = false;
+  let purr = null, soundOn = false, hasGaze = true, petName = "Aster";
 
   // Shows one cell of the atlas. Bob and gaze run on into the next row.
   function show(row, col) {
@@ -87,7 +87,7 @@
   // Her eyes follow your pointer while she's sitting.
   addEventListener("pointermove", e => {
     lastMove = performance.now();
-    if (mode !== "idle" || e.target === pet) return;
+    if (mode !== "idle" || e.target === pet || !hasGaze) return;
     const r = pet.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * 0.35;
     const dx = e.clientX - cx, dy = e.clientY - cy;
     if (Math.hypot(dx, dy) < r.width * 0.6) return;
@@ -303,6 +303,18 @@
     nap,
   };
   document.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => actions[b.dataset.act]()));
+
+  // Another pet to play with, from "Meet the pets". Only Aster has looking-around art, so the others don't follow the pointer.
+  const hint = stage.querySelector(".hint");
+  window.codeCatSetPet = p => {
+    begin("busy"); hidePhone(); bubble.hidden = true; bar.hidden = true;
+    pet.style.backgroundImage = `url('${p.sheet}')`;
+    hasGaze = p.id === "aster"; petName = p.name;
+    const he = p.gender === "male";
+    pet.setAttribute("aria-label", `${p.name}. Click or rub ${he ? "him" : "her"} to pet ${he ? "him" : "her"}.`);
+    hint.textContent = `Click ${he ? "him" : "her"}, or rub ${he ? "his" : "her"} head, cheeks, chin or back.`;
+    play([...run(A.wave, [0, 1, 2, 3, 2, 1], 140)], idle);
+  };
 
   stage.classList.add("live");
   idle();

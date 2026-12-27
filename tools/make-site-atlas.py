@@ -53,3 +53,35 @@ for i, (name, fr) in enumerate(layout):
     print(i, name, len(fr))
 atlas.save(f"{R}/docs/site/aster.webp", "WEBP", quality=88, method=6)
 
+
+# The other pets: the same 15 rows, so the demo can swap the picture. They have no extra art, so rows stand in
+# the way the app does it: petting shows them with eyes closed, naps use their waiting row, and the bob is drawn
+# from their sitting picture like any pet's.
+import json, os
+pets = json.load(open(f"{R}/docs/pets/pets.json"))
+os.makedirs(f"{R}/docs/site/pets", exist_ok=True)
+for pid, p in pets.items():
+    def strip(move):
+        m = p["moves"][move]; im = Image.open(f"{R}/docs/{m['strip']}").convert("RGBA")
+        return [im.crop((i * W, 0, (i + 1) * W, H)) for i in range(m["frames"])]
+    def eight(fr):  # stretch a shorter row across eight cells
+        return [fr[i * len(fr) // 8] for i in range(8)]
+    idle = strip("idle")
+    idle0 = np.asarray(idle[0]).astype(np.float64)
+    a = np.asarray(idle[0].resize((96, 104)))[:, :, 3]
+    rows = [y for y in range(104) if (a[y] > 100).any()]
+    top, last = rows[0], rows[-1]
+    chin = top + (last - top) * 45 // 100
+    cols = [x for x in range(96) if (a[top:chin+1, x] > 100).any()]
+    l, r = cols[0], cols[-1]
+    head_minY = (104 - chin) / 104; head_midX = (l + (r - l + 1) / 2) / 96
+    pb = [bob(i * 2) for i in range(16)]
+    shut = idle[min(2, len(idle) - 1)]
+    layout = [idle, strip("wave"), strip("jump"), strip("sad"), strip("run-right"), strip("run-left"),
+              eight(strip("paw")), eight(strip("curious")), eight(strip("waiting")), [shut] * 8, [shut] * 8,
+              pb[:8], pb[8:], [idle[0]] * 8, [idle[0]] * 8]
+    atlas = Image.new("RGBA", (8 * W, len(layout) * H))
+    for i, fr in enumerate(layout):
+        for j, f in enumerate(fr): atlas.paste(f, (j * W, i * H))
+    atlas.save(f"{R}/docs/site/pets/{pid}.webp", "WEBP", quality=88, method=6)
+    print(pid)
