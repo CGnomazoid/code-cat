@@ -221,12 +221,16 @@ struct WelcomeView: View {
                 if let p = model.problem {
                     Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
                 }
-                BrainCards(pick: $model.pick, ready: model.ready, small: true).padding(.top, 20)
-                HStack(spacing: 18) {
-                    if model.ready.contains(model.pick) { Demo(.ask(model.pick), sprites: shown).frame(width: 194, height: 110) } // or how to get it, which needs the room
-                    about(model.pick)
+                // The choices down the left, and the demo of the one picked, big, on the right.
+                HStack(alignment: .top, spacing: 16) {
+                    BrainCards(pick: $model.pick, ready: model.ready, small: true, vertical: true).frame(width: 190)
+                    VStack(alignment: .leading, spacing: 10) {
+                        if model.ready.contains(model.pick) { Demo(.ask(model.pick), sprites: shown).frame(maxWidth: .infinity) }
+                        about(model.pick)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.top, 14)
+                .padding(.top, 20)
             }
             .frame(maxWidth: .infinity)
         }

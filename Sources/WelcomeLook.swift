@@ -244,6 +244,8 @@ struct BrainCards: View {
     @Binding var pick: Brain
     let ready: Set<Brain>
     var small = false
+    /// One under the other, as a list beside the welcome guide's demo.
+    var vertical = false
     @State private var open = false
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
@@ -254,6 +256,46 @@ struct BrainCards: View {
     private var others: Bool { open || !Self.main(ready).contains(pick) }
 
     var body: some View {
+        if vertical { list } else { grid }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Self.main(ready), id: \.self) { row($0) }
+            if others {
+                ForEach(rest, id: \.self) { row($0) }
+                ServerLink(pick: $pick).padding(.top, 4).padding(.leading, 4)
+            } else {
+                Button { open = true } label: {
+                    Label("Other options", systemImage: "chevron.down").font(.callout).foregroundStyle(.secondary).contentShape(.rect)
+                }
+                .buttonStyle(.plain).padding(.top, 4).padding(.leading, 4)
+            }
+        }
+    }
+
+    private func row(_ b: Brain) -> some View {
+        let chosen = pick == b, able = ready.contains(b)
+        return Button { pick = b } label: {
+            HStack(spacing: 10) {
+                BrainIcon(brain: b, palette: Palette(b, dark: scheme == .dark), size: 26).opacity(able || chosen ? 1 : 0.55)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(b.name).font(.headline).lineLimit(1).minimumScaleFactor(0.85)
+                    Group {
+                        if able { Text(b.short) } else { Label(b.notReady, systemImage: "exclamationmark.circle").labelIconToTitleSpacing(4) }
+                    }
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if chosen { Image(systemName: "checkmark.circle.fill").font(.body).foregroundStyle(palette.accent) }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(CardButton(chosen: chosen))
+        .accessibilityLabel("\(b.name), \(able ? b.short : b.notReady)").accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private var grid: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) { ForEach(Self.main(ready), id: \.self) { card($0) } }
             if others {
