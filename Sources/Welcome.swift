@@ -17,6 +17,9 @@ struct WelcomeActions {
     var refit: () -> Void = {}               // after the page asks for a taller window
 }
 
+/// Who draws a new pet: ChatGPT's pet maker, or Claude with code. Each is offered only when its app is on this Mac.
+enum PetArtist: Equatable { case chatGPT, claude }
+
 enum WelcomePage: Equatable { case name, start, have, make, website, ready, see, phone }
 
 @MainActor
@@ -34,6 +37,7 @@ final class WelcomeModel: ObservableObject {
     @Published var madeGender: Gender?            // the one they're making, once they've picked
     @Published var details = ""
     @Published var style = PetMaker.styles[0]
+    @Published var artist = PetArtist.chatGPT
     @Published var pocket: PocketPet?              // for the iPhone page
     @Published var size = 1.5
     @Published var floor = WelcomeView.floor      // grows when a page has more in it than fits
@@ -44,16 +48,18 @@ final class WelcomeModel: ObservableObject {
     @Published private(set) var ready: Set<Brain> = []
     private(set) var brain: Brain                 // the one in use
     let hasApp: Bool
+    let hasClaude: Bool
     private let isReady: (Brain) -> Bool
     var canSee: () -> Bool = { Screenshot.isAllowed }
     private let place: URL
     private var known: Set<String>
 
     init(page: WelcomePage = .name, brain: Brain = .claude, place: URL = PetShelf.chatGPT, hasApp: Bool = DesktopApp.chatGPT.isInstalled,
-         isReady: @escaping (Brain) -> Bool = { $0.isReady(.standard) }) {
-        self.page = page; self.brain = brain; pick = brain; self.isReady = isReady; self.place = place; self.hasApp = hasApp
+         hasClaude: Bool = DesktopApp.claude.isInstalled, isReady: @escaping (Brain) -> Bool = { $0.isReady(.standard) }) {
+        self.page = page; self.brain = brain; pick = brain; self.isReady = isReady; self.place = place; self.hasApp = hasApp; self.hasClaude = hasClaude
         known = Set(PetShelf.fromChatGPT(in: place).map(\.sheet.path))
         look()
+        artist = !hasApp && hasClaude ? .claude : .chatGPT
         // Without the Claude app, starts on one they do have.
         if brain == .claude, !ready.contains(.claude), let here = BrainCards.main(ready).first(where: ready.contains) { pick = here }
     }
@@ -188,9 +194,9 @@ struct WelcomeView: View {
             default:
                 Button("Back") { model.problem = nil; model.page = model.page == .website ? .make : model.back }.buttonStyle(GuideButton())
                 Spacer()
-                if model.page == .make, model.hasApp {
+                if model.page == .make, model.hasApp, model.artist == .chatGPT {
                     ProgressView().controlSize(.small)
-                    Text("Your pet will show up here when it's ready").font(.callout).foregroundStyle(.secondary)
+                    Text("Watching for your new pet").font(.callout).foregroundStyle(.secondary)
                 }
             }
         }
@@ -359,9 +365,29 @@ struct WelcomeView: View {
 
     private var make: some View {
         page {
-            title("Make your pet", "ChatGPT draws it from a photo. It can take a while, and it counts toward your ChatGPT plan's limits.")
+            title("Make your pet", model.artist == .claude
+                  ? "Claude draws a cartoon of your pet from a photo. It can take a while, and it counts toward your Claude plan's limits."
+                  : "ChatGPT draws it from a photo. It can take a while, and it counts toward your ChatGPT plan's limits.")
+            if model.hasApp && model.hasClaude {
+                Picker("Make it with", selection: $model.artist) {
+                    Text("ChatGPT").tag(PetArtist.chatGPT)
+                    Text("Claude").tag(PetArtist.claude)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity)
+            }
             about
-            if model.hasApp {
+            if model.artist == .claude {
+                step(2, "Send your photo and this prompt") {
+                    Text("Claude opens with the prompt filled in. **Drag your photo into the chat**, then press Return.")
+                    let p = PetMaker.claudePrompt(name: model.name, details: model.details, style: model.style, gender: model.madeGender ?? .unset)
+                    HStack {
+                        Button("Open in Claude") { NSWorkspace.shared.open(PetMaker.claudeLink(p)) }.buttonStyle(GuideButton(main: true))
+                        CopyButton(text: p)
+                    }
+                    PromptBox(text: p, height: 110)
+                }
+                bringBack(3, "Claude")
+            } else if model.hasApp {
                 step(2, "Turn on ChatGPT's pet maker", done: model.makerOn) {
                     if model.makerOn { Text("It's on.").foregroundStyle(.secondary) } else {
                         Text("You only do this once. In ChatGPT's settings, choose **Pets**, then **Create pet**. When a new chat opens, come back here.")
@@ -378,14 +404,29 @@ struct WelcomeView: View {
                     }
                     PromptBox(text: p, height: 110)
                 }
+                bringBack(4, "ChatGPT")
             } else {
                 step(2, "Get the ChatGPT app") {
-                    Text("It has a pet maker built in, and Code Cat finds the finished pet by itself.")
+                    Text("It has a pet maker built in.")
                     Button("Download ChatGPT") { NSWorkspace.shared.open(PetMaker.download) }.buttonStyle(GuideButton(main: true))
                 }
             }
             Button("Use the ChatGPT website instead") { model.page = .website }.buttonStyle(.plain).foregroundStyle(palette.accent).fontWeight(.medium)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The download goes through Import, a file picker, so the Mac never asks to let Code Cat into Downloads.
+    private func bringBack(_ n: Int, _ who: String) -> some View {
+        step(n, "Bring it into Code Cat") {
+            Text("When \(who) gives you a download, click **Import** and pick it. The .zip is fine as it is, no need to open it.")
+            Button("Import…") { model.choose() }.buttonStyle(GuideButton(main: true))
+            if let p = model.problem { Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        }
+        .dropDestination(for: URL.self) { files, _ in
+            guard let f = files.first else { return false }
+            model.add(f)
+            return true
         }
     }
 
