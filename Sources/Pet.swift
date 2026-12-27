@@ -130,7 +130,6 @@ final class Pet: NSObject, NSWindowDelegate {
     var nextThought = 0.0, phoneOfferAt = 0.0, thinking = false
     /// Kept between launches so she doesn't repeat herself. The lines as written, so never an app's name.
     lazy var recentThoughts = store.stringArray(forKey: "recentThoughts") ?? [] { didSet { store.set(recentThoughts, forKey: "recentThoughts") } }
-    var pluggedIn: () -> Bool = Thoughts.isPluggedIn
     var attention = Attention(), nextIdleLook = 0.0
     var onThink: (_ isCat: Bool, _ app: AppInFront?, _ facts: [Attention.Fact], _ recent: [String]) async -> String? = {
         Thoughts.think(isCat: $0, app: $1, facts: $2, recent: $3)

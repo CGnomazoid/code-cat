@@ -1,5 +1,4 @@
 import AppKit
-import IOKit.ps
 import SwiftUI
 
 /// Little thoughts she has now and then. They're written by hand, in `ThoughtLines`, plus any her person's AI wrote for her (`OwnThoughts`); this picks one that fits and that you haven't seen lately.
@@ -8,11 +7,6 @@ enum Thoughts {
     static let blank = "Nope. Nothing in here right now."
     /// How many thoughts have to go by before one can come back: about two days with the Mac always on.
     static let rest = 60
-
-    static func isPluggedIn() -> Bool {
-        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return true }
-        return type as String == kIOPSACPowerValue
-    }
 
     /// What her jokes keep coming back to. Two about the same thing in a row is one too many.
     private static let subjects = ["food": ["dinner", "breakfast", "lunch", "treat", "snack", "food", "bowl", "ham", "cheese", "soup", "chicken", "fridge", "kitchen", "sandwich", "crumb", "crumbs", "diet", "opener"],
@@ -167,9 +161,9 @@ struct ThoughtView: View {
 }
 
 extension Pet {
-    /// Not while you're talking to her or on a call, not when you're away, and never on battery.
+    /// Not while you're talking to her or on a call, or when you're away. Battery is fine: nothing runs but picking a line.
     var mayThink: Bool {
-        canShowThought && (phoneFor == nil || phoneFor?.isMusic == true) && secondsAway() < 120 && !ProcessInfo.processInfo.isLowPowerModeEnabled && pluggedIn()
+        canShowThought && (phoneFor == nil || phoneFor?.isMusic == true) && secondsAway() < 120
     }
     private var canShowThought: Bool {
         store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen && !carried && run == nil && !dozing
@@ -226,7 +220,7 @@ extension Pet {
         thought.place(head: headOnScreen, in: screenArea)
     }
 
-    /// `anyway` is when you ask for one: it works on battery and during calls too, and always gets an answer.
+    /// `anyway` is when you ask for one: it works during calls too, and always gets an answer.
     func think(anyway: Bool = false) {
         guard !thinking else { return }
         thinking = true

@@ -111,7 +111,7 @@ struct DevSettings: View {
                     }
                     .fixedSize()
                 }
-                row("Thought", "Needs the switch in General. Works on battery and during calls.") { Button("Think Now") { actions.think() } }
+                row("Thought", "Needs the switch in General. Works during calls too.") { Button("Think Now") { actions.think() } }
                 row("Empty space", "Checks right away, even with the switch off. She says so if she stays.") {
                     Button("Find a Spot") { actions.findSpot() }
                     Button("Nap on a Window") { actions.nap() }

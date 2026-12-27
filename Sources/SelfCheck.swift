@@ -1014,16 +1014,15 @@ extension Pet {
         let had = recentThoughts // what you've really seen, put back at the end
         var asked = 0
         onThink = { _, _, _, _ in asked += 1; return "They stare at the screen. Not at me." }
-        onCall = { nil }; onMusic = { nil }; phoneFor = nil; secondsAway = { 0 }; pluggedIn = { true }; home = nil; dozing = false; bar.apply(.handle)
+        onCall = { nil }; onMusic = { nil }; phoneFor = nil; secondsAway = { 0 }; home = nil; dozing = false; bar.apply(.handle)
         func tryNow() async -> Bool { // whether she'd think at the next chance
             thought.close(); nextThought = 1; asked = 0
             updateThought(now)
             for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
             return asked > 0 && thought.isOpen
         }
-        let yes = await tryNow(); expect("thinks when plugged in", yes)
-        for (what, off, on) in [("on battery", { self.pluggedIn = { false } }, { self.pluggedIn = { true } }),
-                                ("when switched off", { self.store.set(false, forKey: "thoughts") }, { self.store.set(true, forKey: "thoughts") }),
+        let yes = await tryNow(); expect("thinks, on battery or not", yes)
+        for (what, off, on) in [("when switched off", { self.store.set(false, forKey: "thoughts") }, { self.store.set(true, forKey: "thoughts") }),
                                 ("on a call", { self.phoneFor = .call }, { self.phoneFor = nil }),
                                 ("when you're away", { self.secondsAway = { 500 } }, { self.secondsAway = { 0 } }),
                                 ("in the welcome guide", { self.home = .zero }, { self.home = nil }),
@@ -1031,15 +1030,15 @@ extension Pet {
             off(); let t = await tryNow(); on()
             expect("no thoughts \(what)", !t)
         }
-        // Asking from her menu, on battery, on a call and asleep.
-        thought.close(); pluggedIn = { false }; phoneFor = .call; dozing = true; onThink = { _, _, _, _ in nil }
+        // Asking from her menu, on a call and asleep.
+        thought.close(); phoneFor = .call; dozing = true; onThink = { _, _, _, _ in nil }
         let item = menu().items.first
         if let a = item?.action, item?.title == "Any Thoughts?" { NSApp.sendAction(a, to: item?.target, from: item) }
         for _ in 0..<20 where thinking { try? await Task.sleep(for: .milliseconds(10)) }
         expect("\"Any Thoughts?\" always gets an answer", thought.isOpen && thought.model.text == Thoughts.blank)
         store.set(false, forKey: "thoughts")
         expect("no \"Any Thoughts?\" when switched off", !menu().items.contains { $0.title == "Any Thoughts?" })
-        store.set(true, forKey: "thoughts"); pluggedIn = { true }; phoneFor = nil; onThink = { _, _, _, _ in "They stare at the screen. Not at me." }
+        store.set(true, forKey: "thoughts"); phoneFor = nil; onThink = { _, _, _, _ in "They stare at the screen. Not at me." }
         _ = await tryNow(); store.set(false, forKey: "thoughts"); updateThought(now)
         expect("switching it off closes her thought", !thought.isOpen); store.set(true, forKey: "thoughts")
         for look in [NSAppearance.Name.aqua, .darkAqua] {
