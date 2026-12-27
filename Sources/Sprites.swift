@@ -29,6 +29,9 @@ final class Sprites {
     /// Seconds per frame. Version 3 has half the frames, so each stays up longer.
     func pace(_ a: Anim) -> Double { a.frameTime * (isVersion3 ? 1.6 : 1) }
     var hasPettingArt: Bool { !petting.isEmpty }
+    private(set) var hand = Hand.drawn
+    /// Every picture with the hand in it, in the order of hand-mask.png.
+    var handFrames: [CGImage] { petting.flatMap { $0 } + (moments.last ?? []) }
     var hasMorePetting: Bool { !moments.isEmpty }
 
     static func astra() throws -> Sprites {
@@ -44,6 +47,17 @@ final class Sprites {
         }
         if let m = Bundle.main.url(forResource: "moments", withExtension: "png") { s.moments = try Self.cut(m, rows: [4]).cells }
         return s
+    }
+
+    /// Changes the hand's skin tone. Done from the files each time, so it never builds up.
+    func paint(_ h: Hand) {
+        guard h != hand, hasPettingArt,
+              let pets = Bundle.main.url(forResource: "petting", withExtension: "png"), let p = try? Self.cut(pets, rows: [4], paint: { h.paint($0) }).cells else { return }
+        if hasMorePetting { // only its last row has the hand
+            guard let u = Bundle.main.url(forResource: "moments", withExtension: "png"), let m = try? Self.cut(u, rows: [4], paint: { h.paint($0, shift: 208) }).cells else { return }
+            moments[3] = m[3]
+        }
+        petting = p; hand = h
     }
 
     /// The same pet with only its main sheet, like the ones people bring.
@@ -64,7 +78,7 @@ final class Sprites {
     }
 
     /// Cuts a sheet into cells, resizing it first if it was saved at another size.
-    private static func cut(_ url: URL, rows options: [Int]) throws -> (cells: [[CGImage]], filled: [[Bool]]) {
+    private static func cut(_ url: URL, rows options: [Int], paint: (CGContext) -> Void = { _ in }) throws -> (cells: [[CGImage]], filled: [[Bool]]) {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let raw = CGImageSourceCreateImageAtIndex(src, 0, nil) else { throw PetProblem(errorDescription: "That file isn't an image") }
         let shape = Double(raw.height) / Double(raw.width)
@@ -79,6 +93,7 @@ final class Sprites {
         }
         c.interpolationQuality = .high
         c.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
+        paint(c)
         round(c)
         guard let sheet = c.makeImage(), let px = c.data?.assumingMemoryBound(to: UInt8.self) else {
             throw PetProblem(errorDescription: "Couldn't read that image")
@@ -155,6 +170,7 @@ final class Sprites {
     var yawn: Strip? { strip(1, [(1, 0.2), (2, 0.2), (3, 0.5), (4, 0.55), (5, 0.28), (6, 0.4)]) }
     var lieDown: Strip? { strip(2, [(0, 0.6), (1, 0.35), (2, 0.6), (3, 0.6)]) }
     var asleep: Strip? { strip(2, [(4, 0.9), (5, 0.5), (6, 0.8), (7, 0.5)]) }
+    var pat: Strip? { strip(3, [(4, 0.3), (5, 0.3), (6, 0.35), (7, 0.7), (6, 0.25)]) }
     var getUp: Strip? { strip(2, [(3, 0.18), (2, 0.2), (1, 0.16)]) }
 
     /// A pet missing a row falls back to sitting.

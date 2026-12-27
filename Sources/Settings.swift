@@ -11,6 +11,8 @@ struct SettingsActions {
     var usePet: (PetShelf.Entry?) -> Void
     var petName: () -> String
     var rename: (String) -> Void
+    var hasHand: () -> Bool
+    var handChanged: () -> Void
     var addPet: () -> Void
     var makePet: () -> Void
     var restartGuide: () -> Void
@@ -281,6 +283,7 @@ private struct BrainSettings: View {
 private struct PetSettings: View {
     let store: UserDefaults
     @State private var name = ""
+    @State private var hasHand = false
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
     @Environment(\.palette) private var palette
@@ -289,7 +292,10 @@ private struct PetSettings: View {
 
     var body: some View {
         Form {
-            Section { TextField("Name", text: $name, prompt: Text(PetShelf.firstName)) }
+            Section {
+                TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
+                if hasHand { HandPicker(changed: actions.handChanged) }
+            }
             Section("Pets") { row(nil) }
             if !added.isEmpty { Section("Your pets") { ForEach(added, id: \.sheet) { row($0) } } }
             if !chatGPT.isEmpty { Section("From ChatGPT") { ForEach(chatGPT, id: \.sheet) { row($0) } } }
@@ -313,7 +319,7 @@ private struct PetSettings: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { name = actions.petName(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); hasHand = actions.hasHand(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
 private struct CodeSettings: View {

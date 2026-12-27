@@ -594,10 +594,11 @@ extension Pet {
                 settings.close()
             }
             store.set(first, forKey: "brain"); brainChanged()
-            let kept = ["welcomed", "scale", "purr"].map { ($0, store.object(forKey: $0)) }
-            store.set(2.0, forKey: "scale"); store.set(true, forKey: "welcomed"); store.set("x", forKey: "pet"); store.set(false, forKey: "purr")
+            await checkHand(into: dir)
+            let kept = ["welcomed", "scale", "purr", "hand"].map { ($0, store.object(forKey: $0)) }
+            store.set(2.0, forKey: "scale"); store.set(true, forKey: "welcomed"); store.set("x", forKey: "pet"); store.set(false, forKey: "purr"); store.set("dark", forKey: "hand")
             forgetSignUp()
-            expect("resetting sign-up forgets only that", !store.bool(forKey: "welcomed") && store.object(forKey: "scale") == nil && store.string(forKey: "pet") == nil && !store.bool(forKey: "purr"))
+            expect("resetting sign-up forgets only that", !store.bool(forKey: "welcomed") && store.object(forKey: "scale") == nil && store.string(forKey: "pet") == nil && !store.bool(forKey: "purr") && Hand(store) == .dark)
             for (k, v) in kept { store.set(v, forKey: k) }
             expect("the Dev tab is only in builds from a branch", (devActions != nil) == (Dev.build != nil))
             print("build:", Dev.build ?? "release")
@@ -701,6 +702,78 @@ extension Pet {
         expect("the link carries the whole prompt", back?.name == "prompt" && back?.value == odd && odd.contains("Mo chi"))
         expect("menu offers the guide", menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Make or Find Your Pet…" })
         exit(0)
+    }
+
+    /// The petting hand's skin tones. Draws them all in hand.png.
+    private func checkHand(into dir: String) async {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        func pixels(_ i: CGImage) -> [UInt8] {
+            var a = [UInt8](repeating: 0, count: 192 * 208 * 4)
+            a.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: 192, height: 208, bitsPerComponent: 8, bytesPerRow: 192 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(i, in: CGRect(x: 0, y: 0, width: 192, height: 208)) }
+            return a
+        }
+        let saved = store.object(forKey: "hand"), old = sprites, chosen = store.object(forKey: "pet")
+        defer { store.set(saved, forKey: "hand"); store.set(chosen, forKey: "pet"); sprites = old; sit() }
+        guard let cat = try? Sprites.astra(), !Hand.skin.isEmpty else { return expect("the hand's mask loads", false) }
+        let before = cat.handFrames.map(pixels)
+        var same = before.count == 40, changed = true, whole = true, looks: [[CGImage]] = []
+        for h in Hand.allCases {
+            cat.paint(h)
+            whole = whole && cat.hand == h
+            looks.append(cat.handFrames)
+            guard h != .drawn else { continue }
+            for (n, now) in cat.handFrames.map(pixels).enumerated() where n < before.count {
+                var skin = 0, new = 0
+                for y in 0..<208 { for x in 0..<192 {
+                    let i = (y * 192 + x) * 4, moved = now[i..<i + 4] != before[n][i..<i + 4]
+                    if Hand.skin[(n / 8 * 208 + y) * Hand.width + n % 8 * 192 + x] { skin += 1; new += moved ? 1 : 0 } else if moved { same = false }
+                    if now[i + 3] != before[n][i + 3] { same = false }
+                } }
+                changed = changed && skin > 1500 && Double(new) > 0.9 * Double(skin)
+            }
+        }
+        expect("every skin tone colors the hand in all 40 pictures", whole && changed)
+        expect("nothing but the hand's skin changes, in any picture or tone", same)
+        cat.paint(.drawn)
+        store.removeObject(forKey: "hand")
+        usePet(nil)
+        expect("without a choice the hand is as it was drawn, also after trying others", Hand(store) == .drawn && sprites.hand == .drawn && cat.handFrames.map(pixels) == before && sprites.handFrames.map(pixels) == before)
+        store.set(Hand.dark.rawValue, forKey: "hand"); handChanged()
+        let now = sprites.hand == .dark && scene?.name == "a pat"
+        usePet(nil)
+        expect("a skin tone applies right away and is remembered", now && Pet(sprites: (try? Sprites.astra()) ?? cat).sprites.hand == .dark && sprites.hand == .dark)
+
+        func swatch(_ name: String) async -> Bool { // whether the row is on screen
+            showSettings(tab: 2)
+            settings.content?.window?.appearance = NSAppearance(named: .aqua)
+            try? await Task.sleep(for: .milliseconds(700))
+            defer { settings.close() }
+            guard let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return false }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-2-\(name).png"))
+            var n = 0 // skin-colored spots below the tabs; nothing else there is brown
+            for y in stride(from: rep.pixelsHigh * 15 / 100, to: rep.pixelsHigh, by: 2) { for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if c.redComponent - c.greenComponent > 0.05, c.greenComponent - c.blueComponent > 0.05 { n += 1 }
+            } }
+            print("skin-colored spots:", n)
+            return n > 100
+        }
+        let shown = await swatch("hand")
+        sprites = cat.plain()
+        let hidden = await !swatch("no-hand")
+        expect("Settings offers skin tones only for a pet with a hand", shown && hidden && sprites.pat == nil)
+
+        // Every tone on light and dark, at twice the size of the art.
+        let some = [0, 2, 12, 15, 21, 31, 32, 34, 37, 39], w = some.count * 192, h = looks.count * 2 * 208
+        guard let c = CGContext(data: nil, width: w * 2, height: h * 2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        c.scaleBy(x: 2, y: 2); c.interpolationQuality = .high
+        for row in 0..<looks.count * 2 {
+            let y = h - (row + 1) * 208
+            c.setFillColor(NSColor(white: row % 2 == 0 ? 0.94 : 0.16, alpha: 1).cgColor); c.fill(CGRect(x: 0, y: y, width: w, height: 208))
+            for (n, i) in some.enumerated() { c.draw(looks[row / 2][i], in: CGRect(x: n * 192, y: y, width: 192, height: 208)) }
+        }
+        if let i = c.makeImage() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "hand.png")) }
     }
 
     /// `--check-thoughts DIR [COUNT]`: has the Mac's model write that many, and draws the bubble on every side, light and dark.

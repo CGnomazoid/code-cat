@@ -173,6 +173,7 @@ final class Pet: NSObject, NSWindowDelegate {
         sprite.shadowOpacity = 0.35
         cat.layer?.addSublayer(sprite)
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
+        sprites.paint(Hand(store))
         cat.setAccessibilityLabel(sprites.name)
         store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "summon": true, "menuBar": true, "thoughts": true])
         root.addSubview(cat)
@@ -936,6 +937,8 @@ final class Pet: NSObject, NSWindowDelegate {
             usePet: { [weak self] in self?.usePet($0) },
             petName: { [weak self] in self?.sprites.name ?? "" },
             rename: { [weak self] in self?.rename($0) },
+            hasHand: { [weak self] in self?.sprites.hasPettingArt ?? false },
+            handChanged: { [weak self] in self?.handChanged() },
             addPet: { [weak self] in self?.addPet() },
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
@@ -963,6 +966,7 @@ final class Pet: NSObject, NSWindowDelegate {
         do {
             let new = try entry.map(PetShelf.open) ?? Sprites.astra()
             new.name = PetShelf.name(entry, in: store)
+            new.paint(Hand(store))
             sprites = new
             beforePreview = nil
             store.set(entry?.sheet.path, forKey: "pet")

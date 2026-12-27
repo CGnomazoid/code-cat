@@ -4,6 +4,7 @@ Aster, the default cat, is based on a real kitten. Her artwork is not covered by
 
 - `Resources/spritesheet.png`
 - `Resources/petting.png`
+- `Resources/hand-mask.png`
 - `Resources/phone*.png`
 - `Resources/moments.png`
 - `Resources/turns.png`
