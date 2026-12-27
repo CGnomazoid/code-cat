@@ -17,7 +17,7 @@ struct WelcomeActions {
     var refit: () -> Void = {}               // after the page asks for a taller window
 }
 
-enum WelcomePage: Equatable { case name, add, start, have, make, website, ready, see, phone }
+enum WelcomePage: Equatable { case name, start, have, make, website, ready, see, phone }
 
 @MainActor
 final class WelcomeModel: ObservableObject {
@@ -25,7 +25,7 @@ final class WelcomeModel: ObservableObject {
     @Published var found: [PetShelf.Entry] = []
     @Published var shelf: [PetShelf.Entry] = []    // the pets in the first page's row, after Aster
     @Published var petPath = DesktopApp.settings.string(forKey: "pet") // the one picked there; nothing is Aster
-    var back = WelcomePage.start                  // where Back goes from making or adding a pet
+    var back = WelcomePage.name                   // where Back goes from making a pet: the first page, with its +
     @Published var fresh: PetShelf.Entry?          // the one to show off on the last page
     @Published var makerOn = PetMaker.isOn
     @Published var problem: String?
@@ -79,10 +79,10 @@ final class WelcomeModel: ObservableObject {
         if let e = brought { brought = nil; show(e) } else { page = .start }
     }
 
-    /// Back to the second page, with the new pet. Or to the first, if they came from its + and haven't gone on yet.
+    /// Back to the first page, with the new pet picked in its row.
     func use(_ s: Sprites, path: String? = nil) {
         if let path { petPath = path }
-        chosen = s; name = s.name; original = s.name; page = back == .add ? .name : .start; back = .start
+        chosen = s; name = s.name; original = s.name; page = .name
     }
 
     /// A pet picked in the first page's row. Its name starts out as the one it has.
@@ -137,7 +137,6 @@ struct WelcomeView: View {
             Group {
                 switch model.page {
                 case .name: meet
-                case .add: addPage
                 case .start: start
                 case .have: have
                 case .make: make
@@ -187,7 +186,7 @@ struct WelcomeView: View {
                 Spacer()
                 Button("Done") { actions.close() }.buttonStyle(GuideButton())
             default:
-                Button("Back") { model.problem = nil; model.page = model.page == .website ? .make : model.page == .add ? .name : model.back }.buttonStyle(GuideButton())
+                Button("Back") { model.problem = nil; model.page = model.page == .website ? .make : model.back }.buttonStyle(GuideButton())
                 Spacer()
                 if model.page == .make, model.hasApp {
                     ProgressView().controlSize(.small)
@@ -211,13 +210,17 @@ struct WelcomeView: View {
     private var meet: some View {
         page {
             VStack(spacing: 0) {
-                headline("Meet your pet", "Pick one, give it a name, and choose the AI that answers\nwhen you ask it something.")
-                bubbles.padding(.top, 14)
+                // Right under her, as if they were her name tag.
                 HStack(spacing: 10) {
                     NameField(name: $model.name, original: model.original, done: next)
                     GenderToggle(gender: $model.gender, size: 40)
                 }
-                .padding(.top, 10)
+                Text("Pick a pet, give it a name, and choose the AI that answers when you ask it something.")
+                    .foregroundStyle(.primary.opacity(0.7)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                bubbles.padding(.top, 14)
+                if let p = model.problem {
+                    Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                }
                 BrainCards(pick: $model.pick, ready: model.ready, small: true).padding(.top, 20)
                 HStack(spacing: 18) {
                     if model.ready.contains(model.pick) { Demo(.ask(model.pick), sprites: shown).frame(width: 194, height: 110) } // or how to get it, which needs the room
@@ -233,30 +236,49 @@ struct WelcomeView: View {
 
     /// Aster, the pets that come with her and any they've added, each in a bubble, then + for a new one.
     private var bubbles: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 6) {
-                PetBubble(entry: nil, name: PetShelf.name(nil, in: DesktopApp.settings), on: model.petPath == nil) { choose(nil, $0) }
-                ForEach(model.shelf, id: \.sheet) { e in
-                    PetBubble(entry: e, name: PetShelf.name(e, in: DesktopApp.settings), on: model.petPath == e.sheet.path) { choose(e, $0) }
-                }
-                Button { model.page = .add } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: "plus").font(.system(size: 22, weight: .semibold)).foregroundStyle(palette.accent)
-                            .frame(width: PetBubble.size, height: PetBubble.size)
-                            .background {
-                                Circle().fill(palette.accent.opacity(0.06))
-                                    .overlay { Circle().strokeBorder(palette.accent.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }
-                            }
-                        Text("New").font(.caption).foregroundStyle(.secondary).frame(width: PetBubble.size + 8)
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain).accessibilityLabel("Make or add a new pet")
+        // Two rows, so every pet and the + show without scrolling.
+        let count = model.shelf.count + 3, across = min(6, (count + 1) / 2)
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(PetBubble.size + 12), spacing: 8), count: across), spacing: 10) {
+            PetBubble(entry: nil, name: PetShelf.name(nil, in: DesktopApp.settings), on: model.petPath == nil) { choose(nil, $0) }
+            ForEach(model.shelf, id: \.sheet) { e in
+                PetBubble(entry: e, name: PetShelf.name(e, in: DesktopApp.settings), on: model.petPath == e.sheet.path) { choose(e, $0) }
             }
-            .padding(.horizontal, 4).padding(.vertical, 3)
-            .frame(minWidth: 508) // in the middle while they fit
+            extra("square.and.arrow.down", "Import", "Import a pet file", act: importPet)
+            extra("plus", "New", "Make a new pet") { model.back = .name; model.page = .make }
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The round, dashed bubbles after the pets.
+    private func extra(_ icon: String, _ s: String, _ label: String, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 24, weight: .semibold)).foregroundStyle(palette.accent)
+                    .frame(width: PetBubble.size, height: PetBubble.size)
+                    .background {
+                        Circle().fill(palette.accent.opacity(0.06))
+                            .overlay { Circle().strokeBorder(palette.accent.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }
+                    }
+                Text(s).font(.callout).foregroundStyle(.secondary).frame(width: PetBubble.size + 10)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
+    }
+
+    /// A pet file someone sent them, or one they made elsewhere. It joins the row, picked.
+    private func importPet() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.codePet, .png, .webP, .zip]
+        p.canChooseDirectories = true
+        p.message = "Choose a pet file, or a pet's picture sheet, zip or folder"
+        guard p.runModal() == .OK, let f = p.url else { return }
+        do {
+            let e = try PetShelf.add(f)
+            model.problem = nil
+            model.look()
+            if let s = try? PetShelf.open(e) { choose(e, s) }
+        } catch { model.problem = error.localizedDescription }
     }
 
     /// She swaps right away, up above the window.
@@ -265,21 +287,6 @@ struct WelcomeView: View {
         actions.usePet(e)
         model.gender = Gender.of(e?.sheet.path, in: DesktopApp.settings)
         model.choosePet(e, s, called: PetShelf.name(e, in: DesktopApp.settings))
-    }
-
-    /// From the first page's +: make a new pet, or bring one they have.
-    private var addPage: some View {
-        page {
-            VStack(spacing: 0) {
-                headline("Add a pet", "Make one from a photo of your own pet, or bring one you already have.")
-                VStack(spacing: 10) {
-                    choice("wand.and.stars", "Make my pet", "Turn a photo of your cat, dog or other pet into one", main: true) { model.back = .add; model.page = .make }
-                    choice("tray.and.arrow.down.fill", "Add a pet I have", "Made with ChatGPT, or a file someone sent you") { model.back = .add; model.page = .have }
-                }
-                .padding(.top, 22)
-            }
-            .padding(.horizontal, 20).frame(maxWidth: .infinity)
-        }
     }
 
     /// What the chosen one does, and how to get it if it's missing.
@@ -300,11 +307,6 @@ struct WelcomeView: View {
             VStack(spacing: 0) {
                 headline("Make \(model.petName) yours", "You can change all of this later in Settings.")
                 sizes.padding(.top, 16)
-                VStack(spacing: 10) {
-                    choice("wand.and.stars", "Make my pet", "Turn a photo of your cat, dog or other pet into one", main: true) { model.back = .start; model.page = .make }
-                    choice("tray.and.arrow.down.fill", "Add a pet I have", "Made with ChatGPT, or a file someone sent you") { model.back = .start; model.page = .have }
-                }
-                .padding(.top, 16)
                 outOfTheWay.padding(.top, 10)
             }
             .padding(.horizontal, 20).frame(maxWidth: .infinity)
@@ -646,7 +648,7 @@ private struct Overflow: PreferenceKey {
 
 /// One pet in the first page's row: round, moving, with its name under it and a ring when it's the one.
 private struct PetBubble: View {
-    static let size: CGFloat = 62
+    static let size: CGFloat = 76
     let entry: PetShelf.Entry?
     let name: String
     let on: Bool
@@ -663,8 +665,8 @@ private struct PetBubble: View {
                 }
                 .frame(width: Self.size, height: Self.size).clipShape(.circle)
                 .overlay { Circle().strokeBorder(on ? palette.accent : .primary.opacity(0.12), lineWidth: on ? 3 : 1) }
-                Text(name).font(.caption.weight(on ? .semibold : .regular)).foregroundStyle(on ? Color.primary : Color.secondary)
-                    .lineLimit(1).frame(width: Self.size + 8)
+                Text(name).font(.callout.weight(on ? .semibold : .regular)).foregroundStyle(on ? Color.primary : Color.secondary)
+                    .lineLimit(1).frame(width: Self.size + 10)
             }
             .contentShape(.rect)
         }
