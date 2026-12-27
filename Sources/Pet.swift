@@ -114,6 +114,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var onCall: () -> Calls.Kind? = Calls.now
     var phoneFor: Calls.Kind?
     let music = Music()
+    let browsing = Browsing()        // her own phone, browsing along with you
     lazy var onMusic: () -> Calls.Kind? = { [music] in music.now() }
     var musicOn = false, groove = Groove(), bobs: [Int: CGImage] = [:]
     var ear: MusicEar?, earFor: [AudioObjectID]?
@@ -636,6 +637,7 @@ final class Pet: NSObject, NSWindowDelegate {
         case .screen: if !Advanced.allowed(.screen) { askForScreen() }
         case .dictation: if !Advanced.allowed(.dictation) { Task { _ = await Dictation.microphoneAllowed() } } // the Mac's own question
         case .music: break // the Mac asks the first time she listens
+        case .browse: askBrowser() // the Mac asks about the browser in front, or one that's open
         }
     }
 
@@ -754,6 +756,7 @@ final class Pet: NSObject, NSWindowDelegate {
         purr.set(petted && (store.bool(forKey: "purr") || stroke != nil) && testClock == nil)
         updateReactions(t)
         updateCall(t)
+        updateBrowsing(t)
         if petted { lastTick = t; return }
         updateRunning(t)
         updateRoaming(t, mouse: mouse)

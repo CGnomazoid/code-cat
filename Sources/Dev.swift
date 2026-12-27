@@ -12,7 +12,7 @@ enum Dev {
 /// Puts her back the way a new install finds her. Deleting the app alone doesn't: macOS keeps its settings in ~/Library.
 enum Reset {
     static var bundleID: String { Bundle.main.bundleIdentifier ?? "local.codecat" }
-    static let signUpKeys = ["welcomed", "brain", "petNames", "petGenders", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked", "phoneOffered", "stayPut"]
+    static let signUpKeys = ["welcomed", "brain", "petNames", "petGenders", "scale", "pet", "roam", "askedForScreen", "guideWaiting", "picked", "phoneOffered", "stayPut", "browseOffered", "browseAsked"]
 
     /// Everything she keeps on this Mac: every setting, the server key, Open at login, her folder in Application Support
     /// and the system's caches for her. Pets made in ChatGPT belong to ChatGPT, so they stay. So do permissions; that's its own reset.
@@ -180,6 +180,7 @@ extension Pet {
                 do { try p.run(); p.waitUntilExit() } catch {}
                 for f in Advanced.Feature.allCases { UserDefaults.standard.set(false, forKey: f.rawValue) } // back to needing none
                 UserDefaults.standard.set(true, forKey: "advancedSetUp")
+                for k in ["browseOffered", "browseAsked"] { UserDefaults.standard.removeObject(forKey: k) } // so the offer and the Mac's question come again
                 Reset.relaunch()
             },
             guide: { [weak self] page in self?.restartWelcome(); self?.welcome.model?.page = page },
