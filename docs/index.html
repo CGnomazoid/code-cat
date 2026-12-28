@@ -60,6 +60,28 @@
 
 <main>
 
+<section class="launch">
+  <h2>Watch the launch video</h2>
+  <!-- Wide video on desktop, tall one on phones. preload="none" so nothing downloads until play; the script below sets one src so only that file loads. -->
+  <video id="launch" controls playsinline preload="none" poster="site/video/launch-wide.jpg" aria-label="Code Cat launch video">
+    <source src="site/video/code-cat-vertical.mp4" type="video/mp4" media="(max-width: 640px)">
+    <source src="site/video/code-cat-announcement.mp4" type="video/mp4">
+  </video>
+</section>
+<script>
+(() => {
+  const v = document.getElementById("launch"), tall = matchMedia("(max-width: 640px)");
+  const pick = () => {
+    if (!v.paused || v.currentTime > 0) return; // don't swap mid-watch
+    const name = tall.matches ? "vertical" : "announcement";
+    v.poster = "site/video/launch-" + (tall.matches ? "tall" : "wide") + ".jpg";
+    if (!v.src.endsWith(name + ".mp4")) v.src = "site/video/code-cat-" + name + ".mp4";
+  };
+  pick();
+  tall.addEventListener("change", pick);
+})();
+</script>
+
 <section class="naps">
   <h2>She naps on your windows</h2>
   <p>When things are quiet, she hops up on a window and curls up. Drag a window by its title bar and she rides along, or pick her up and drop her on another one.</p>
