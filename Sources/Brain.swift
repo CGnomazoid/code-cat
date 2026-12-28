@@ -171,7 +171,8 @@ final class Chat {
             request = URLRequest(url: Ollama.base.appending(path: "api/chat"))
             body["model"] = model
             // Straight to the answer, unless they ticked Think first for this model in Settings.
-            body["think"] = OllamaThinking.isOn(model, store) && (await Ollama.thinkers()).contains(model)
+            let canThink = await Ollama.thinkers().contains(model)
+            body["think"] = canThink && OllamaThinking.isOn(model, store)
         } else {
             request = URLRequest(url: try Server.url(store.string(forKey: "serverURL") ?? "", "chat/completions"))
             guard let model = store.string(forKey: "serverModel"), !model.isEmpty else { throw PetProblem(errorDescription: "Choose a model in Settings first.") }
