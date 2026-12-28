@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pet player</title>
+<meta name="claude:search" content="A web player that draws a small animated desktop pet from a few hundred bytes of JSON, with vector shapes on a shared skeleton. Pick a preset, change ears, tail, colors, markings, and personality, and watch the pet breathe, blink, and follow the pointer. The pet can be copied as a short link code. Like a character creator or virtual pet maker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbfaf9,#1d1c1f);--ink:light-dark(#2f2a26,#f2eeea);--muted:light-dark(#6f655d,#b3aba4);
+  --card:light-dark(#fff,#26252a);--line:light-dark(#ece3dc,#38353c);
+  --accent:#bf5027;--accent-ink:light-dark(#a94320,#f5a079);
+  --stage1:light-dark(#fde3d2,#3c3236);--stage2:light-dark(#fdf0d7,#2c2a31);--floor:light-dark(#f3d5c0,#332e35)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 ui-rounded,"SF Pro Rounded",Nunito,system-ui,sans-serif;overflow-x:clip}
+header{padding:22px max(4vw,16px) 6px}
+h1{font-size:clamp(32px,5vw,44px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
+header p{margin:6px 0 0;color:var(--muted);max-width:62ch}
+main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;padding:14px max(4vw,16px) 40px;max-width:1240px;margin:0 auto;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.stagewrap{position:sticky;top:12px}
+@media(max-width:860px){.stagewrap{position:static}}
+.stage{position:relative;border-radius:22px;overflow:hidden;aspect-ratio:1/0.92;background:radial-gradient(ellipse at 30% 10%,var(--stage1),transparent 65%),radial-gradient(ellipse at 85% 20%,var(--stage2),transparent 60%),linear-gradient(to bottom,transparent 74%,var(--floor) 74%),var(--stage2);touch-action:manipulation}
+@media(max-width:860px){.stage{aspect-ratio:auto;height:min(62vh,460px)}}
+#pet{position:absolute;inset:6% 8% 4%;width:84%;height:90%;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.bubble{position:absolute;left:50%;top:5%;transform:translate(-50%,6px);max-width:min(80%,340px);background:var(--card);color:var(--ink);padding:10px 16px;border-radius:18px;font-weight:700;box-shadow:0 6px 20px rgb(0 0 0/.12);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;text-align:center}
+.bubble.on{opacity:1;transform:translate(-50%,0)}
+.bubble::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:var(--card)}
+.tag{position:absolute;left:50%;bottom:4%;transform:translateX(-50%);font-weight:800;font-size:20px;background:var(--card);padding:4px 16px;border-radius:999px;box-shadow:0 3px 10px rgb(0 0 0/.08);white-space:nowrap;max-width:80%;overflow:hidden;text-overflow:ellipsis}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.size{flex:1 1 220px;color:var(--muted)}
+.size b{color:var(--ink);font-size:20px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);font-weight:700;cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,label.chip:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.panel{display:grid;gap:18px}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+h2{font-size:17px;margin:0 0 10px;font-weight:800}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.presets button{display:flex;flex-direction:column;align-items:center;padding:6px 4px 8px;height:auto;gap:2px;font-size:14px}
+.presets button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--card))}
+.presets svg{width:60px;height:60px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+label{display:grid;gap:3px;font-size:14px;color:var(--muted);font-weight:700}
+select,input[type=text]{min-height:44px;font-size:16px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:0 10px;color:var(--ink)}
+.colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px}
+input[type=color]{width:100%;height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:3px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+label.chip{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font-weight:700}
+label.chip input{position:absolute;opacity:0;pointer-events:none}
+label.chip:has(input:checked){background:var(--accent);border-color:var(--accent);color:#fff}
+label.chip:has(input:disabled:not(:checked)){opacity:.45;cursor:default}
+.sub{margin:12px 0 6px;font-size:14px;color:var(--muted);font-weight:700}
+textarea{width:100%;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 12px;font-size:16px;resize:vertical}
+#dna{font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;min-height:260px}
+.msg{font-size:14px;margin:6px 0 0;color:var(--muted)}
+.msg.bad{color:light-dark(#b3261e,#ff8a80);font-weight:700}
+.note{font-size:14px;color:var(--muted);margin:8px 0 0}
+@media(prefers-reduced-motion:reduce){.bubble{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pet player</h1>
+  <p>Each pet below is a few hundred bytes of JSON. The player draws it from that, so changing the DNA gives you a different pet.</p>
+</header>
+<main>
+  <div class="stagewrap">
+    <div class="stage" id="stage">
+      <div class="bubble" id="bubble" aria-live="polite"></div>
+      <svg id="pet" viewBox="0 0 240 240" role="img" aria-label="Your pet"></svg>
+      <div class="tag" id="tag"></div>
+    </div>
+    <div class="bar">
+      <div class="size" id="size"></div>
+      <button id="random">Random</button>
+      <button id="copy" class="main">Copy link</button>
+    </div>
+    <p class="note" id="copied"></p>
+  </div>
+  <div class="panel">
+    <section>
+      <h2>Presets</h2>
+      <div class="presets" id="presets"></div>
+    </section>
+    <section>
+      <h2>Look</h2>
+      <div class="grid">
+        <label>Name<input type="text" id="f-name" maxlength="24" autocomplete="off"></label>
+        <label>Species<select id="f-species"></select></label>
+        <label>Build<select id="f-build"></select></label>
+        <label>Ears<select id="f-ears"></select></label>
+        <label>Tail<select id="f-tail"></select></label>
+        <label>Eyes<select id="f-eyes"></select></label>
+      </div>
+      <p class="sub">Colors</p>
+      <div class="colors" id="colors"></div>
+      <p class="sub">Markings</p>
+      <div class="chips" id="markings"></div>
+    </section>
+    <section>
+      <h2>Personality and lines</h2>
+      <div class="chips" id="personality"></div>
+      <p class="sub">Things it says, one per line</p>
+      <textarea id="f-lines" rows="4" maxlength="1500"></textarea>
+    </section>
+    <section>
+      <h2>DNA</h2>
+      <textarea id="dna" spellcheck="false" autocapitalize="off" aria-label="Pet DNA as JSON"></textarea>
+      <p class="msg" id="msg"></p>
+      <p class="note">Edit the JSON directly, or paste a pet link or code here to load it.</p>
+    </section>
+  </div>
+</main>
+<script>
+{
+/* ---------- Format v1: allowed values, defaults, and validation ---------- */
+const MAX_BYTES = 4096;
+const E = {
+  species: ['cat', 'fox'],
+  build: ['small', 'round', 'lanky'],
+  ears: ['pointed', 'folded', 'round', 'big'],
+  tail: ['long', 'short', 'bushy'],
+  eyes: ['round', 'almond', 'sleepy'],
+  markings: ['stripes', 'chest', 'muzzle', 'socks', 'boots', 'tail-rings', 'tail-tip', 'points', 'blaze'],
+  personality: ['nosy', 'sleepy', 'playful', 'shy', 'bold', 'chatty']
+};
+const SPECIES_PARTS = { cat: { ears: 'pointed', tail: 'long' }, fox: { ears: 'big', tail: 'bushy' } };
+const COLOR_KEYS = ['base', 'dark', 'accent', 'eyes', 'nose', 'inner'];
+const COLOR_NAMES = { base: 'Coat', dark: 'Dark', accent: 'Patches', eyes: 'Eyes', nose: 'Nose', inner: 'Inner ears' };
+const DEF_COLORS = { base: '#8c7361', dark: '#352a27', accent: '#f7efeb', eyes: '#9fa64a', nose: '#e99aa2', inner: '#f2b8be' };
+
+const clean = (s, n) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').trim().slice(0, n);
+const pick = (v, list, d) => list.includes(v) ? v : d;
+const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
+
+function sanitize(raw) {
+  const notes = [];
+  if (!isObj(raw)) throw new Error('A pet has to be a JSON object.');
+  if (raw.v !== 1) {
+    if (typeof raw.v === 'number' && raw.v > 1) notes.push('Made by a newer player, so some parts may be missing.');
+    else throw new Error('Missing "v": 1.');
+  }
+  const sp = pick(raw.species, E.species, 'cat');
+  if (raw.species !== undefined && sp !== raw.species) notes.push('Unknown species, drawn as a cat.');
+  const b = isObj(raw.body) ? raw.body : {};
+  const c = isObj(raw.colors) ? raw.colors : {};
+  const colors = {};
+  for (const k of COLOR_KEYS) colors[k] = /^#[0-9a-fA-F]{6}$/.test(c[k]) ? c[k].toLowerCase() : DEF_COLORS[k];
+  const list = (v, allowed, max) => Array.isArray(v) ? [...new Set(v.filter(x => allowed.includes(x)))].slice(0, max) : [];
+  const seed = Number.isInteger(raw.seed) && raw.seed >= 0 && raw.seed <= 2147483647 ? raw.seed : 1;
+  return {
+    pet: {
+      v: 1,
+      name: clean(raw.name ?? 'Pet', 24) || 'Pet',
+      species: sp,
+      seed,
+      body: {
+        build: pick(b.build, E.build, 'small'),
+        ears: pick(b.ears, E.ears, SPECIES_PARTS[sp].ears),
+        tail: pick(b.tail, E.tail, SPECIES_PARTS[sp].tail),
+        eyes: pick(b.eyes, E.eyes, 'round')
+      },
+      colors,
+      markings: list(raw.markings, E.markings, 8),
+      personality: list(raw.personality, E.personality, 3),
+      lines: Array.isArray(raw.lines) ? raw.lines.filter(x => typeof x === 'string').map(x => clean(x, 120)).filter(Boolean).slice(0, 12) : []
+    },
+    notes
+  };
+}
+
+/* ---------- Link code: base64url of the UTF-8 JSON ---------- */
+const enc = s => { let bin = ''; for (const x of new TextEncoder().encode(s)) bin += String.fromCharCode(x); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const dec = code => { const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0))); };
+const compact = p => JSON.stringify(p);
+const bytes = s => new TextEncoder().encode(s).length;
+
+function readInput(text) {
+  let t = text.trim();
+  const m = t.match(/#pet=([A-Za-z0-9_-]+)/) || t.match(/^([A-Za-z0-9_-]{24,})$/);
+  if (m) {
+    if (m[1].length > Math.ceil(MAX_BYTES * 4 / 3)) throw new Error('That code is too big to be a pet.');
+    try { t = dec(m[1]); } catch { throw new Error("That code doesn't decode."); }
+  }
+  if (bytes(t) > MAX_BYTES) throw new Error('Too big: a pet can be at most 4096 bytes.');
+  let raw;
+  try { raw = JSON.parse(t); } catch { throw new Error("That isn't valid JSON yet."); }
+  return sanitize(raw);
+}
+
+/* ---------- Drawing ---------- */
+function rng(seed) { let a = seed >>> 0 || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function mix(a, b, t) { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+
+const BUILDS = { small: [1, 1, 1.14], round: [1.16, .95, 1.18], lanky: [.88, 1.1, 1.09] };
+const BODY = 'M0,-98 C-24,-98 -38,-64 -42,-36 C-46,-10 -32,0 0,0 C32,0 46,-10 42,-36 C38,-64 24,-98 0,-98Z';
+const CHEST = 'M0,-94 C-15,-94 -21,-70 -17,-48 C-14,-34 14,-34 17,-48 C21,-70 15,-94 0,-94Z';
+const TAILS = {
+  long: ['M22,-8 C58,-2 80,-18 76,-50 C74,-64 66,-72 58,-70', 12],
+  short: ['M22,-8 C44,-4 56,-14 56,-30', 12],
+  bushy: ['M20,-10 C60,-4 86,-26 78,-60 C74,-74 62,-80 52,-74', 22]
+};
+const EARS = {
+  pointed: ['M-34,-10 C-36,-28 -34,-44 -27,-56 C-18,-48 -10,-40 -3,-30Z', 'M-29,-18 C-30,-30 -29,-40 -26,-47 C-20,-41 -15,-36 -10,-31 C-17,-26 -24,-22 -29,-18Z'],
+  big: ['M-36,-6 C-42,-32 -40,-56 -31,-72 C-18,-60 -8,-44 -1,-30Z', 'M-31,-16 C-35,-34 -33,-52 -29,-62 C-21,-52 -14,-42 -9,-32 C-17,-26 -25,-21 -31,-16Z'],
+  round: ['M-34,-12 C-40,-30 -32,-46 -18,-44 C-10,-42 -6,-36 -4,-30Z', 'M-29,-20 C-32,-32 -27,-40 -19,-39 C-13,-38 -11,-34 -10,-31 C-17,-27 -24,-24 -29,-20Z'],
+  folded: ['M-32,-18 C-34,-30 -26,-38 -14,-36 C-8,-34 -6,-30 -6,-27 C-14,-28 -24,-24 -32,-18Z', null]
+};
+const HEADS = {
+  cat: 'M-37,0 C-38,-22 -21,-32 0,-32 C21,-32 38,-22 37,0 C36,19 19,28 0,28 C-19,28 -36,19 -37,0Z',
+  fox: 'M-38,2 C-39,-20 -21,-32 0,-32 C21,-32 39,-20 38,2 L45,10 C34,17 20,26 0,28 C-20,26 -34,17 -45,10Z'
+};
+const MUZZLES = {
+  cat: 'M-17,11 C-17,2 -7,0 0,5 C7,0 17,2 17,11 C17,21 9,27 0,27 C-9,27 -17,21 -17,11Z',
+  fox: 'M-45,10 C-34,3 -16,1 0,6 C16,1 34,3 45,10 C34,17 20,26 0,28 C-20,26 -34,17 -45,10Z'
+};
+
+/* Returns the SVG markup and the numbers the animator needs. id keeps clip ids unique per drawing. */
+function draw(p, id) {
+  const [w, h0, hs] = BUILDS[p.body.build];
+  const bold = p.personality.includes('bold');
+  const h = h0 * (bold ? 1.05 : 1);
+  const c = p.colors, M = new Set(p.markings), pts = M.has('points'), r = rng(p.seed);
+  const X = 120, G = 214, hy = G - 98 * h - 6;
+  const O = `stroke="${c.dark}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"`;
+  const S = (d, wd, op = 1) => `<path d="${d}" fill="none" stroke="${c.dark}" stroke-width="${wd}" stroke-linecap="round" opacity="${op}"/>`;
+  const jit = n => ((r() - .5) * n).toFixed(1);
+
+  // tail
+  const [td, tw] = TAILS[p.body.tail];
+  const tailFill = pts ? c.dark : c.base;
+  let tail = `<path d="${td}" fill="none" stroke="${c.dark}" stroke-width="${tw + 4.8}" stroke-linecap="round"/>` +
+    `<path d="${td}" fill="none" stroke="${tailFill}" stroke-width="${tw}" stroke-linecap="round"/>`;
+  if (M.has('tail-rings') && !pts) tail += `<path d="${td}" pathLength="100" fill="none" stroke="${c.dark}" stroke-width="${tw}" stroke-dasharray="7 8" stroke-dashoffset="-6" opacity=".85"/>`;
+  if (M.has('tail-tip')) tail += `<path d="${td}" pathLength="100" fill="none" stroke="${c.accent}" stroke-width="${tw}" stroke-linecap="round" stroke-dasharray="0 80 30"/>`;
+
+  // body
+  const legX = [-10, 10];
+  const legFill = M.has('boots') ? `url(#${id}boot)` : pts ? `url(#${id}pt)` : c.base;
+  const pawFill = M.has('socks') ? c.accent : (M.has('boots') || pts) ? c.dark : c.base;
+  let stripes = '', legStripes = '';
+  if (M.has('stripes') && !pts) {
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 4; i++) { const y = -84 + i * 15 + +jit(5); stripes += S(`M${s * 46},${y} Q${s * 30},${(y - 5 + +jit(3)).toFixed(1)} ${s * (17 + +jit(4))},${(y + 3).toFixed(1)}`, 4.5, .9); }
+      for (let i = 0; i < 3; i++) { const y = -38 + i * 10 + +jit(3); stripes += S(`M${s * 50},${y} Q${s * 38},${y - 7} ${s * 20},${y - 1}`, 4, .9); }
+    }
+    for (const x of legX) for (let i = 0; i < 3; i++) legStripes += S(`M${x - 4},${-50 + i * 10} L${x + 4},${-49 + i * 10}`, 3, .85);
+  }
+  const neckShade = `<ellipse cx="0" cy="-90" rx="24" ry="9" fill="${c.dark}" opacity=".16" clip-path="url(#${id}cb)"/>`;
+  const body =
+    `<path d="${BODY}" fill="${c.base}" ${O}/>` +
+    [-1, 1].map(s => `<ellipse cx="${s * 32}" cy="-24" rx="19" ry="23" fill="${c.base}" ${O}/>`).join('') +
+    `<g clip-path="url(#${id}cb)">${stripes}</g>` +
+    (M.has('chest') ? `<path d="${CHEST}" fill="${c.accent}"/>` : '') + neckShade +
+    legX.map(x => `<rect x="${x - 7.5}" y="-62" width="15" height="62" rx="7.5" fill="${legFill}" ${O}/>`).join('') +
+    `<g clip-path="url(#${id}cl)">${legStripes}</g>` +
+    legX.map(x => `<ellipse cx="${x + (x < 0 ? -1 : 1)}" cy="-4" rx="10" ry="6.5" fill="${pawFill}" ${O}/>`).join('');
+
+  // head
+  const sp = p.species;
+  const [eo, ei] = EARS[p.body.ears];
+  const earFill = pts ? c.dark : c.base;
+  const innerFill = pts ? mix(c.inner, c.dark, .5) : c.inner;
+  const ear = `<path d="${eo}" fill="${earFill}" ${O}/>` + (ei ? `<path d="${ei}" fill="${innerFill}"/>` : S('M-28,-24 C-22,-30 -14,-31 -9,-29', 1.4));
+  let headMarks = '';
+  if (pts) headMarks += `<ellipse cx="0" cy="9" rx="25" ry="21" fill="url(#${id}mask)"/>`;
+  if (M.has('stripes') && !pts) headMarks += S('M-9,-31 L-7,-21 M0,-32 L0,-22 M9,-31 L7,-21', 3.2) + S('M-39,-3 L-27,0 M-39,6 L-28,6 M39,-3 L27,0 M39,6 L28,6', 2.8, .9);
+  if (M.has('blaze')) headMarks += `<path d="M-4,-34 C-4,-24 -8,-12 -11,3 L11,3 C8,-12 4,-24 4,-34Z" fill="${c.accent}"/>`;
+  if (M.has('muzzle')) headMarks += `<path d="${MUZZLES[sp]}" fill="${c.accent}"/>`;
+  const e = p.body.eyes;
+  const iris = e === 'almond' ? `<path d="M-9.5,1 C-7.5,-7.5 5,-9.5 9.5,-3 C7.5,5.5 -5,8.5 -9.5,1Z" fill="${c.eyes}" stroke="${c.dark}" stroke-width="2"/>`
+    : `<ellipse rx="8.5" ry="9" fill="${c.eyes}" stroke="${c.dark}" stroke-width="2"/>`;
+  const irisClip = e === 'almond' ? `<path d="M-9.5,1 C-7.5,-7.5 5,-9.5 9.5,-3 C7.5,5.5 -5,8.5 -9.5,1Z"/>` : `<ellipse rx="8.5" ry="9"/>`;
+  const lid = e === 'sleepy' ? `<path d="M-11,-11 L11,-11 L11,-1.5 C5,-4 -5,-4 -11,-1.5Z" fill="${pts ? c.dark : c.base}"/>` + S('M-9,-1.8 C-4,-4.4 4,-4.4 9,-1.8', 2.2) : '';
+  const pupil = `<g class="pp"><ellipse rx="3.4" ry="${e === 'almond' ? 5.2 : 6.2}" fill="${c.dark}"/><circle cx="-2.6" cy="-3.4" r="2.3" fill="#fff"/><circle cx="2.4" cy="2.8" r="1.1" fill="#fff"/></g>`;
+  const eye = side => `<g transform="translate(${side * 14} -6)${side > 0 ? ' scale(-1 1)' : ''}"><g class="ey">${iris}<g clip-path="url(#${id}ce)">${pupil}</g>${lid}</g></g>`;
+  const wl = sp === 'fox' ? 36 : 44;
+  const whiskers = [-1, 1].map(s => [[7, 1], [13, 1.05], [19, .95]].map(([y, k]) => `M${s * 18},12.5 L${s * wl * k},${y}`).join(' ')).join(' ');
+  const head =
+    `<g class="earL">${ear}</g><g transform="scale(-1 1)"><g class="earR">${ear}</g></g>` +
+    `<path d="${HEADS[sp]}" fill="${c.base}"/>` +
+    `<g clip-path="url(#${id}ch)">${headMarks}</g>` +
+    `<path d="${HEADS[sp]}" fill="none" ${O}/>` +
+    [-1, 1].map(s => `<ellipse cx="${s * 23}" cy="13" rx="5" ry="3" fill="${c.inner}" opacity=".45"/>`).join('') +
+    eye(-1) + eye(1) +
+    `<path d="M-4.5,6 C-4.5,3.8 4.5,3.8 4.5,6 C4.5,8 1.5,10.5 0,11 C-1.5,10.5 -4.5,8 -4.5,6Z" fill="${c.nose}" stroke="${c.dark}" stroke-width="1.2" stroke-linejoin="round"/>` +
+    S('M0,11 L0,14 M-6,14.5 Q-3,18 0,14 Q3,18 6,14.5', 1.6) +
+    `<path d="${whiskers}" fill="none" stroke="${c.dark}" stroke-width=".9" stroke-linecap="round" opacity=".35"/>`;
+
+  const defs = `<defs>
+    <clipPath id="${id}cb"><path d="${BODY}"/><ellipse cx="-32" cy="-24" rx="19" ry="23"/><ellipse cx="32" cy="-24" rx="19" ry="23"/></clipPath>
+    <clipPath id="${id}cl">${legX.map(x => `<rect x="${x - 7.5}" y="-62" width="15" height="62" rx="7.5"/>`).join('')}</clipPath>
+    <clipPath id="${id}ch"><path d="${HEADS[sp]}"/></clipPath>
+    <clipPath id="${id}ce">${irisClip}</clipPath>
+    <radialGradient id="${id}mask"><stop offset="0" stop-color="${c.dark}"/><stop offset=".6" stop-color="${c.dark}" stop-opacity=".9"/><stop offset=".8" stop-color="${c.dark}" stop-opacity=".45"/><stop offset="1" stop-color="${c.dark}" stop-opacity="0"/></radialGradient>
+    <linearGradient id="${id}pt" x1="0" y1="0" x2="0" y2="1"><stop offset=".2" stop-color="${c.base}"/><stop offset="1" stop-color="${c.dark}"/></linearGradient>
+    <linearGradient id="${id}boot" x1="0" y1="0" x2="0" y2="1"><stop offset=".15" stop-color="${c.base}"/><stop offset=".5" stop-color="${c.dark}"/></linearGradient>
+  </defs>`;
+
+  const svg = defs +
+    `<ellipse class="shadow" cx="${X}" cy="${G + 1}" rx="${62 * w}" ry="7" fill="#000" opacity=".12"/>` +
+    `<g transform="translate(${X} ${G}) scale(${w} ${h})"><g class="tail">${tail}</g></g>` +
+    `<g class="breath"><g transform="translate(${X} ${G}) scale(${w} ${h})">${body}</g>` +
+    `<g class="head"><g transform="translate(${X} ${hy.toFixed(1)}) scale(${hs})">${head}</g></g></g>`;
+  return { svg, hy, G, tailPivot: [22, -8] };
+}
+
+/* ---------- Presets ---------- */
+const P = (name, species, seed, body, colors, markings, personality, lines) => ({ v: 1, name, species, seed, body, colors, markings, personality, lines });
+const PRESETS = [
+  P('Aster', 'cat', 48213, { build: 'small', ears: 'pointed', tail: 'long', eyes: 'round' },
+    { base: '#8c7361', dark: '#352a27', accent: '#f7efeb', eyes: '#9fa64a', nose: '#e99aa2', inner: '#f2b8be' },
+    ['stripes', 'chest', 'muzzle', 'socks', 'tail-rings'], ['nosy', 'sleepy'],
+    ['What are we working on?', 'Is that a bug or a feature?', "I'll supervise.", 'Can I sit on the keyboard?']),
+  P('Midnight', 'cat', 707, { build: 'lanky', ears: 'pointed', tail: 'long', eyes: 'almond' },
+    { base: '#2d2c31', dark: '#0f0f12', accent: '#2d2c31', eyes: '#e8b832', nose: '#5a474c', inner: '#6e5a5f' },
+    [], ['shy'], ['...', 'I was never here.']),
+  P('Marmalade', 'cat', 31337, { build: 'round', ears: 'pointed', tail: 'long', eyes: 'round' },
+    { base: '#e08a3c', dark: '#5e3218', accent: '#fbefe2', eyes: '#b9b24a', nose: '#e7958f', inner: '#f4b8a8' },
+    ['stripes', 'chest', 'muzzle', 'tail-rings'], ['playful', 'chatty'],
+    ['Snack time?', 'I knocked something over.', 'Play with me!']),
+  P('Snow', 'cat', 2024, { build: 'round', ears: 'folded', tail: 'short', eyes: 'round' },
+    { base: '#f4f1ee', dark: '#6b6870', accent: '#ffffff', eyes: '#5aa8e0', nose: '#f0a3ad', inner: '#f5c2c8' },
+    [], ['sleepy'], ['Five more minutes.', 'Warm spot found.']),
+  P('Biscuit', 'cat', 909, { build: 'lanky', ears: 'big', tail: 'long', eyes: 'almond' },
+    { base: '#efe2cf', dark: '#4a362c', accent: '#f7efe6', eyes: '#4f8fd6', nose: '#6b4c44', inner: '#d9a5a0' },
+    ['points'], ['chatty', 'bold'], ['I have opinions.', 'Mrrrow.', 'Pay attention to me.']),
+  P('Tux', 'cat', 1234, { build: 'small', ears: 'pointed', tail: 'long', eyes: 'round' },
+    { base: '#26262a', dark: '#111113', accent: '#f5f3f0', eyes: '#9cc35a', nose: '#e2a1a8', inner: '#c98f97' },
+    ['chest', 'muzzle', 'socks', 'blaze', 'tail-tip'], ['bold'], ['Dressed for the occasion.', 'Shall we begin?']),
+  P('Ember', 'fox', 8080, { build: 'lanky', ears: 'big', tail: 'bushy', eyes: 'almond' },
+    { base: '#d9692a', dark: '#33231d', accent: '#fbf3ea', eyes: '#d9a032', nose: '#2a1e1a', inner: '#4a342c' },
+    ['muzzle', 'chest', 'boots', 'tail-tip'], ['nosy', 'playful'], ["What's that?", 'I heard a mouse.', 'Found something!'])
+];
+
+/* ---------- Random pet ---------- */
+const COATS = [
+  ['#8c7361', '#352a27'], ['#8d9096', '#3b3d42'], ['#e9d3b0', '#7a5b3d'], ['#e08a3c', '#5e3218'], ['#2d2c31', '#0f0f12'],
+  ['#f4f1ee', '#6b6870'], ['#6f7a86', '#2f343b'], ['#b98b5e', '#4a3021'], ['#c9b9a6', '#5d4c40']
+];
+const EYE_COLORS = ['#9fa64a', '#e8b832', '#5aa8e0', '#c8783a', '#7fb069', '#d9a032'];
+const NAMES = ['Biscuit', 'Pickle', 'Noodle', 'Mabel', 'Ziggy', 'Pepper', 'Olive', 'Juniper', 'Toast', 'Miso', 'Basil', 'Clover', 'Waffles', 'Pixel'];
+const LINES = ['What are we working on?', 'Snack time?', 'I was napping.', 'Nice code.', 'Pet me.', 'Is it Friday?', 'I saw a bird.', 'Hello!', 'Can I help?', 'Hmm.'];
+function randomPet() {
+  const R = Math.random, any = a => a[Math.floor(R() * a.length)], ch = n => R() < n;
+  const fox = ch(.15);
+  const [base, dark] = fox ? any([['#d9692a', '#33231d'], ['#b9b2a8', '#3a3530'], ['#c9883f', '#3d2a1c']]) : any(COATS);
+  const m = [];
+  const points = !fox && ch(.12);
+  if (points) m.push('points');
+  if (!points && ch(.5)) { m.push('stripes'); if (ch(.6)) m.push('tail-rings'); }
+  if (ch(.6) || fox) m.push('chest');
+  if (ch(.5) || fox) m.push('muzzle');
+  if (ch(.4)) m.push('socks'); else if (ch(.2) || fox) m.push('boots');
+  if (ch(.2) || fox) m.push('tail-tip');
+  if (ch(.15)) m.push('blaze');
+  const pers = [...E.personality].sort(() => R() - .5).slice(0, 1 + Math.floor(R() * 2));
+  const accent = any(['#f7efeb', '#fbf3ea', '#ffffff', '#f2e6d8']);
+  return sanitize(P(any(NAMES), fox ? 'fox' : 'cat', Math.floor(R() * 2147483647),
+    { build: any(E.build), ears: fox ? 'big' : any(['pointed', 'pointed', 'folded', 'round', 'big']), tail: fox ? 'bushy' : any(['long', 'long', 'short', 'bushy']), eyes: any(E.eyes) },
+    { base, dark, accent, eyes: any(EYE_COLORS), nose: fox ? '#2a1e1a' : any(['#e99aa2', '#d98a8f', '#5a474c']), inner: fox ? '#4a342c' : '#f2b8be' },
+    m, pers, [...LINES].sort(() => R() - .5).slice(0, 3))).pet;
+}
+
+/* ---------- Page wiring ---------- */
+const $ = i => document.getElementById(i);
+const svgEl = $('pet'), bubble = $('bubble'), dnaEl = $('dna'), msgEl = $('msg');
+let pet = sanitize(PRESETS[0]).pet, info, A = {};
+
+const opt = (sel, list) => { sel.innerHTML = list.map(v => `<option value="${v}">${v[0].toUpperCase() + v.slice(1)}</option>`).join(''); };
+opt($('f-species'), E.species); opt($('f-build'), E.build); opt($('f-ears'), E.ears); opt($('f-tail'), E.tail); opt($('f-eyes'), E.eyes);
+$('colors').innerHTML = COLOR_KEYS.map(k => `<label>${COLOR_NAMES[k]}<input type="color" id="c-${k}"></label>`).join('');
+const chips = (el, list, pre) => { el.innerHTML = list.map(v => `<label class="chip"><input type="checkbox" id="${pre}-${v}" value="${v}">${v.replace('-', ' ')}</label>`).join(''); };
+chips($('markings'), E.markings, 'm'); chips($('personality'), E.personality, 'p');
+
+$('presets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-i="${i}" aria-pressed="false"><svg viewBox="40 40 160 160" aria-hidden="true">${draw(sanitize(p).pet, 'th' + i).svg}</svg><span></span></button>`).join('');
+$('presets').querySelectorAll('button').forEach((b, i) => { b.querySelector('span').textContent = PRESETS[i].name; });
+
+function render(fromDna) {
+  info = draw(pet, 'pet');
+  svgEl.innerHTML = info.svg;
+  const q = s => svgEl.querySelector(s), qa = s => [...svgEl.querySelectorAll(s)];
+  A = { breath: q('.breath'), head: q('.head'), tail: q('.tail'), earL: q('.earL'), earR: q('.earR'), eyes: qa('.ey'), pupils: qa('.pp'), shadow: q('.shadow') };
+  $('tag').textContent = pet.name;
+  svgEl.setAttribute('aria-label', pet.name);
+  const json = compact(pet), code = enc(json);
+  $('size').innerHTML = `<b></b> bytes of DNA<br><span></span>`;
+  $('size').querySelector('b').textContent = bytes(json);
+  $('size').querySelector('span').textContent = `Link code: ${code.length} characters`;
+  if (!fromDna) dnaEl.value = JSON.stringify(pet, null, 2);
+  syncControls();
+  const key = compact(pet);
+  $('presets').querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(compact(sanitize(PRESETS[i]).pet) === key)));
+  window.claude?.hot?.snapshot?.(() => ({ pet }));
+  scheduleTalk(1.2);
+}
+
+function syncControls() {
+  $('f-name').value = pet.name;
+  for (const k of ['species']) $('f-' + k).value = pet[k];
+  for (const k of ['build', 'ears', 'tail', 'eyes']) $('f-' + k).value = pet.body[k];
+  for (const k of COLOR_KEYS) $('c-' + k).value = pet.colors[k];
+  for (const v of E.markings) $('m-' + v).checked = pet.markings.includes(v);
+  for (const v of E.personality) { const el = $('p-' + v); el.checked = pet.personality.includes(v); el.disabled = !el.checked && pet.personality.length >= 3; }
+  if (document.activeElement !== $('f-lines')) $('f-lines').value = pet.lines.join('\n');
+}
+
+function fromControls() {
+  const raw = {
+    v: 1, name: $('f-name').value, species: $('f-species').value, seed: pet.seed,
+    body: { build: $('f-build').value, ears: $('f-ears').value, tail: $('f-tail').value, eyes: $('f-eyes').value },
+    colors: Object.fromEntries(COLOR_KEYS.map(k => [k, $('c-' + k).value])),
+    markings: E.markings.filter(v => $('m-' + v).checked),
+    personality: E.personality.filter(v => $('p-' + v).checked),
+    lines: $('f-lines').value.split('\n')
+  };
+  pet = sanitize(raw).pet;
+  msgEl.textContent = ''; msgEl.className = 'msg';
+  render(false);
+}
+
+function setPet(p) { pet = sanitize(p).pet; msgEl.textContent = ''; msgEl.className = 'msg'; render(false); }
+
+document.querySelector('.panel').addEventListener('input', e => {
+  const t = e.target;
+  if (t === dnaEl) {
+    try {
+      const { pet: p, notes } = readInput(dnaEl.value);
+      pet = p;
+      const pasted = /#pet=|^[A-Za-z0-9_-]{24,}$/.test(dnaEl.value.trim());
+      render(!pasted);
+      msgEl.className = 'msg';
+      msgEl.textContent = notes.join(' ') || (pasted ? `Loaded ${pet.name} from the link.` : 'Looks good.');
+    } catch (err) { msgEl.className = 'msg bad'; msgEl.textContent = err.message; }
+    return;
+  }
+  if (t.id === 'f-species') {
+    const sp = SPECIES_PARTS[t.value]; $('f-ears').value = sp.ears; $('f-tail').value = sp.tail;
+  }
+  fromControls();
+});
+$('presets').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setPet(PRESETS[+b.dataset.i]); });
+$('random').addEventListener('click', () => setPet(randomPet()));
+$('copy').addEventListener('click', async () => {
+  const link = location.href.split('#')[0] + '#pet=' + enc(compact(pet));
+  try { await navigator.clipboard.writeText(link); $('copied').textContent = `Copied a ${link.length}-character link for ${pet.name}.`; }
+  catch { dnaEl.value = link; dnaEl.focus(); dnaEl.select(); $('copied').textContent = "Your browser blocked copying, so the link is selected in the DNA box."; }
+});
+
+/* ---------- Life: breathing, blinking, tail, ears, eyes that follow you ---------- */
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t0 = performance.now(), nextBlink = 1.5, blinkAt = -9, dbl = false, nextTwitch = 4, twitchAt = -9, twitchSide = 0;
+let look = { x: 0, y: 0 }, target = { x: 0, y: 0 }, lastMove = -99, squintAt = -9, talkAt = 99, talkOff = 99, wander = 0;
+const has = k => pet.personality.includes(k);
+
+addEventListener('pointermove', e => {
+  const r = svgEl.getBoundingClientRect(); if (!r.width) return;
+  const hx = r.left + r.width / 2, hy = r.top + r.height * ((info?.hy ?? 110) / 240);
+  const dx = (e.clientX - hx) / (r.width * .6), dy = (e.clientY - hy) / (r.height * .6);
+  const k = has('shy') ? -.6 : 1;
+  target = { x: Math.max(-1, Math.min(1, dx)) * k, y: Math.max(-1, Math.min(1, dy)) * k };
+  lastMove = (performance.now() - t0) / 1000;
+});
+svgEl.addEventListener('click', () => {
+  const now = (performance.now() - t0) / 1000; squintAt = now;
+  say(has('shy') ? '...!' : 'Prrrr', 1.8);
+});
+
+function say(text, secs) {
+  bubble.textContent = text; bubble.classList.add('on');
+  const now = (performance.now() - t0) / 1000; talkOff = now + secs; talkAt = now + secs + gap();
+}
+const gap = () => (has('chatty') ? 4 : 9) + Math.random() * (has('chatty') ? 4 : 7);
+function scheduleTalk(d) { talkAt = (performance.now() - t0) / 1000 + d; }
+
+function frame(ms) {
+  const t = (ms - t0) / 1000;
+  if (!A.breath) return requestAnimationFrame(frame);
+  const m = reduce ? .35 : 1;
+  const sleepy = has('sleepy'), playful = has('playful'), nosy = has('nosy');
+
+  // breathing, scaled about the ground line so the paws stay put
+  const per = sleepy ? 4.4 : playful ? 2.6 : 3.4;
+  const s = 1 + .02 * m * Math.sin(t * 2 * Math.PI / per);
+  A.breath.setAttribute('transform', `translate(0 ${(info.G * (1 - s)).toFixed(2)}) scale(1 ${s.toFixed(4)})`);
+  A.shadow.setAttribute('opacity', (.12 - (s - 1) * 1.2).toFixed(3));
+
+  // eyes follow the pointer, then drift when it goes quiet
+  if (t - lastMove > 3) {
+    if (t > wander) { wander = t + 1.5 + Math.random() * 3; target = Math.random() < .4 ? { x: 0, y: 0 } : { x: Math.random() * 2 - 1, y: Math.random() * .8 - .3 }; }
+  }
+  const ease = nosy ? .12 : .07;
+  look.x += (target.x - look.x) * ease; look.y += (target.y - look.y) * ease;
+  for (const [i, p] of A.pupils.entries()) p.setAttribute('transform', `translate(${(look.x * 2.6 * (i ? -1 : 1)).toFixed(2)} ${(look.y * 1.8).toFixed(2)})`);
+
+  // head tilt and turn
+  const tiltAmp = (nosy ? 6 : 2.5) * m;
+  const a = tiltAmp * Math.sin(t * 2 * Math.PI / 7 + pet.seed % 7) + look.x * (nosy ? 5 : 2.5) * m;
+  A.head.setAttribute('transform', `rotate(${a.toFixed(2)} 120 ${(info.hy + 26).toFixed(1)}) translate(0 ${(look.y * 1.5 * m).toFixed(2)})`);
+
+  // tail swish
+  const tAmp = (playful ? 11 : sleepy ? 3 : 6) * m, tPer = playful ? 1.5 : sleepy ? 4.6 : 3;
+  const ta = tAmp * Math.sin(t * 2 * Math.PI / tPer) + (playful ? 2 * Math.sin(t * 9) * m : 0);
+  A.tail.setAttribute('transform', `rotate(${ta.toFixed(2)} ${info.tailPivot[0]} ${info.tailPivot[1]})`);
+
+  // ear twitch
+  if (t > nextTwitch) { twitchAt = t; twitchSide = Math.random() < .5 ? 0 : 1; nextTwitch = t + 3 + Math.random() * (nosy ? 4 : 7); }
+  const tw = t - twitchAt < .28 ? Math.sin((t - twitchAt) / .28 * Math.PI) * -12 * m : 0;
+  A.earL.setAttribute('transform', `rotate(${twitchSide ? 0 : tw.toFixed(2)} -20 -22)`);
+  A.earR.setAttribute('transform', `rotate(${twitchSide ? tw.toFixed(2) : 0} -20 -22)`);
+
+  // blink, sometimes twice; sleepy pets keep their eyes half shut
+  if (t > nextBlink) { blinkAt = t; dbl = Math.random() < .25; nextBlink = t + (sleepy ? 3 : 2) + Math.random() * 4; }
+  const bd = .16, since = t - blinkAt;
+  let open = sleepy ? .72 : 1;
+  if (since < bd) open *= 1 - .92 * Math.sin(since / bd * Math.PI);
+  else if (dbl && since > bd + .08 && since < 2 * bd + .08) open *= 1 - .92 * Math.sin((since - bd - .08) / bd * Math.PI);
+  const sq = t - squintAt;
+  if (sq < .9) open = Math.min(open, .2 + .8 * Math.max(0, (sq - .6) / .3));
+  for (const e of A.eyes) e.setAttribute('transform', `scale(1 ${Math.max(.06, open).toFixed(3)})`);
+
+  // talking
+  if (t > talkOff) { bubble.classList.remove('on'); talkOff = 99999; }
+  if (t > talkAt) { if (pet.lines.length) say(pet.lines[Math.floor(Math.random() * pet.lines.length)], 3.8); else talkAt = t + 5; }
+
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Start: a pet in the link wins, then a reload's state, then Aster ---------- */
+function start(data) {
+  const h = location.hash.match(/^#pet=([A-Za-z0-9_-]+)$/);
+  if (h) { try { pet = readInput(h[1]).pet; } catch (err) { msgEl.className = 'msg bad'; msgEl.textContent = "The pet in this link couldn't be read: " + err.message; } }
+  else if (data && data.pet) { try { pet = sanitize(data.pet).pet; } catch {} }
+  render(false);
+  requestAnimationFrame(frame);
+}
+addEventListener('hashchange', () => { const h = location.hash.match(/^#pet=([A-Za-z0-9_-]+)$/); if (h) try { pet = readInput(h[1]).pet; render(false); } catch {} });
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
