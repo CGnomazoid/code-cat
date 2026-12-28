@@ -357,6 +357,9 @@ extension Pet {
             let waits = after(.openedOnly(.leftForYou), .claude), stale = after(.openedOnly(.notNew), .claude)
             expect("with Send right away off, it waits in the app quietly", waits.mood != .sad && !waits.draft && waits.said == nil)
             expect("a chat that didn't load gets nothing pasted, so she keeps it", stale.draft && stale.said?.contains("didn't load") == true)
+            let blind = after(.openedOnly(.pastedUnseen), .chatGPT)
+            expect("pasted where she couldn't check: says so and keeps a copy", blind.draft && blind.said?.contains("Return") == true && blind.mood != .jump)
+            expect("finds the words in a box even with formatting", DesktopApp.Page.has("**Hi** there\n", "Hi there") && !DesktopApp.Page.has("", "Hi there"))
             let clipOnly = after(.openedOnly(.notAllowed), .claude), siriPasted = after(.openedOnly(.notAllowed), .siri)
             expect("without Advanced, the link fills it in and she says Return; Siri's waits on the clipboard for ⌘V", !clipOnly.draft && clipOnly.said?.contains("Return") == true && clipOnly.mood != .sad
                    && !siriPasted.draft && siriPasted.said?.contains("⌘V") == true && siriPasted.mood != .sad)

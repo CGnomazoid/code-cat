@@ -410,7 +410,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func sent(_ outcome: DesktopApp.Outcome, to app: DesktopApp, picture: Bool) {
         // Stopped before the message got there: the only copy is hers, so she keeps it.
         var unseen = false
-        if case .openedOnly(let why) = outcome { unseen = [.noMessage, .noWindow, .notNew].contains(why) }
+        if case .openedOnly(let why) = outcome { unseen = [.noMessage, .noWindow, .notNew, .pastedUnseen].contains(why) }
         let theyHaveIt = outcome == .done || (outcome != .failed && !unseen)
         if theyHaveIt { bar.setText(""); bar.picture = nil }
         switch outcome {
@@ -421,7 +421,8 @@ final class Pet: NSObject, NSWindowDelegate {
         case .openedOnly(.leftForYou): play(.wave)
         case .openedOnly(let why):
             play(theyHaveIt ? .wave : .sad)
-            if why == .notNew { say("I opened \(app.name), but its new chat didn't load, so I didn't paste anything. Your message is still in my text box.") }
+            if why == .pastedUnseen { say("I pasted your message into \(app.name), but couldn't check that it's there. If it is, press Return to send it. I kept a copy in my text box.") }
+            else if why == .notNew { say("I opened \(app.name), but its new chat didn't load, so I didn't paste anything. Your message is still in my text box.") }
             else if unseen, app.link != nil { say("I opened \(app.name), but couldn't tell if your message got there. I kept a copy in my text box.") }
             else if !theyHaveIt { say("I couldn't type that into \(app.name). Your message is still in my text box, so you can copy it or try again.") }
             else if why == .notAllowed { app.link == nil ? pasteHint(in: app, picture: pictureLeft) : linkHint(in: app, picture: picture) }
