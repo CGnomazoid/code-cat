@@ -11,8 +11,8 @@ Aster as a v1 pet is about 400 bytes of JSON:
   "species": "cat",
   "seed": 48213,
   "body": { "build": "small", "ears": "pointed", "tail": "long", "eyes": "round" },
-  "colors": { "base": "#8c7361", "dark": "#352a27", "accent": "#f7efeb", "eyes": "#9fa64a", "nose": "#e99aa2", "inner": "#f2b8be" },
-  "markings": ["stripes", "chest", "muzzle", "socks", "tail-rings"],
+  "colors": { "base": "#937767", "dark": "#37261f", "accent": "#f6efeb", "eyes": "#a59b61", "nose": "#d4a49a", "inner": "#d4a49a" },
+  "markings": ["stripes", "chest", "muzzle", "socks"],
   "personality": ["nosy", "sleepy"],
   "lines": ["What are we working on?", "Is that a bug or a feature?"]
 }
@@ -44,7 +44,8 @@ Only `v` is required. Anything missing gets a default (Aster's look). Unknown ke
 
 ### What the parts mean
 
-- **Species** picks a skeleton family and default parts. In v1, `cat` and `fox` share the sitting skeleton; a fox defaults to big ears and a bushy tail. A player that doesn't know a species draws it as a cat.
+- **Species** picks a pre-made base. `cat` uses the detailed kitten base traced from Aster's art in the Mac app (`player/bases/kitten.json`, made by `tools/bases/trace_kitten.py`). The pet's colors recolor every shade of that art. On the kitten base, the markings that apply are `stripes`, `chest`, `muzzle`, and `socks`, and `body.ears`, `body.tail`, and `body.eyes` don't change anything yet. `fox` uses the simpler drawn rig, where every part and marking applies. A player that doesn't know a species draws it as a cat.
+- **Bases** are drawn once and shipped with the player, so they can be as detailed as we like without making pets bigger. New ear, tail, and eye shapes for a base come later as extra traced parts.
 - **Markings** are patterns laid over the base coat: `stripes` (tabby), `chest` (bib), `muzzle` (chin and mouth), `socks` (pale paws), `boots` (dark legs), `tail-rings`, `tail-tip` (pale tip), `points` (dark face, ears, paws, and tail, like a Siamese), `blaze` (pale stripe up the forehead).
 - **Personality** changes how it moves, not how it looks: `nosy` tilts its head and watches the pointer more, `sleepy` breathes slower and keeps its eyes half shut, `playful` swishes its tail, `shy` looks away more, `bold` sits taller, `chatty` talks more often.
 - **Seed** drives small variations so two pets with the same settings still differ a little: stripe placement and blink timing.
