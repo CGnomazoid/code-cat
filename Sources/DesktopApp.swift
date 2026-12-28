@@ -36,7 +36,7 @@ struct DesktopApp: Sendable {
     /// `openedOnly` says how far she got.
     enum Outcome: Equatable { case done, openedOnly(Stop), failed }
     enum Stop: String { case notAllowed = "left on the clipboard for you to paste", noWindow = "couldn't see the app's window", noMessage = "didn't find the message in its box"
-        case notFront = "the app went to the back", leftForYou = "left it for you to send"
+        case notFront = "the app went to the back", leftForYou = "left it for you to send", pastedUnseen = "pasted at the cursor but couldn't check it"
         case noPicture = "the picture didn't show up", noButton = "didn't find the button", notNew = "the new chat didn't load" }
 
     /// Whether she presses keys and buttons in this app: turned on in Settings > Advanced, and allowed by the Mac.
@@ -90,7 +90,7 @@ struct DesktopApp: Sendable {
             // A picture that never showed up stays on the clipboard, so ⌘V there adds it.
             if outcome != .openedOnly(.noPicture) { loan.giveBack() }
             then(outcome)
-        }) { page, waited, pid in
+        }) { snap, waited, pid in
             // Keys only ever go to the app in front, so wait for it, and stop if they switch away.
             guard Self.isFront(pid) else {
                 if waited < 4 { Self.bringForward(pid); return .wait(.noWindow) }
@@ -99,33 +99,68 @@ struct DesktopApp: Sendable {
             // The words: pasted into the new chat's box, never into the chat that was open before.
             if feed.step == 0 {
                 if !feed.pasted {
+                    let page = snap.page
                     if let new = newChatPath, page.path != new, page.path != nil || waited < 3 {
                         return waited > 8 ? .give(.notNew) : .wait(page.isEmpty ? .noWindow : .notNew)
                     }
-                    guard waited > 0.6, let box = page.messageBox else { return .wait(page.isEmpty ? .noWindow : .noMessage) }
-                    box.focus()
-                    if link == nil { box.type(prompt) } // Siri's box takes typing
-                    else {
-                        DispatchQueue.main.sync { loan.put(prompt) }
-                        guard Self.paste() else { return .wait(.noMessage) }
+                    if let box = page.messageBox {
+                        // Seen on two looks a moment apart, so a chat that's still loading doesn't wipe what she pastes.
+                        // Claude's page says when its new chat is up, so it needs less of a wait.
+                        guard let seen = feed.seenAt else { feed.seenAt = waited; return .wait(.noMessage) }
+                        guard waited - seen >= (newChatPath == nil ? 0.6 : 0.15) else { return .wait(.noMessage) }
+                        box.focus()
+                        if link == nil { box.type(prompt) } // Siri's box takes typing
+                        else {
+                            DispatchQueue.main.sync { loan.put(prompt) }
+                            guard Self.paste() else { return .wait(.noMessage) }
+                        }
+                        feed.box = box; feed.pasted = true; feed.at = waited
+                        return .wait(.noMessage)
                     }
-                    feed.box = box; feed.pasted = true; feed.at = waited
+                    // Some apps never name their message box. After a few seconds she pastes where the app's own cursor is,
+                    // as a person would, and checks afterwards.
+                    guard link != nil, waited > (page.isEmpty ? 6 : 3) else { return .wait(page.isEmpty ? .noWindow : .noMessage) }
+                    DispatchQueue.main.sync { loan.put(prompt) }
+                    guard Self.paste() else { return .wait(.noMessage) }
+                    record.notice("\(name, privacy: .public): no message box found (\(page.fields.count) fields, \(page.buttons.count) buttons), pasted at the cursor")
+                    feed.blind = true; feed.pasted = true; feed.at = waited
                     return .wait(.noMessage)
                 }
-                guard page.holds(prompt, in: feed.box) else { return waited - feed.at > 5 ? .give(.noMessage) : .wait(.noMessage) }
-                feed.step = 1; feed.pasted = false
+                // Did it land? The box itself first, which is quick; the whole window only if that doesn't say.
+                if let box = feed.box, Page.has(box.text, prompt) { feed.step = 1 }
+                else if let f = snap.focused, Page.has(f.text, prompt) { feed.box = f; feed.step = 1 }
+                else if let n = snap.page.holder(prompt) { feed.box = n; feed.step = 1 }
+                else {
+                    let since = waited - feed.at
+                    if since > 1.5, let t = feed.box?.text, !t.allSatisfy(\.isWhitespace) {
+                        feed.step = 1 // something's in the box, just not readable as her words
+                    } else if since > 2.5, !feed.retried, !feed.blind {
+                        // Pasted while the chat was still loading, and wiped: once more, into the box as it is now.
+                        feed.retried = true
+                        let box = snap.page.messageBox ?? feed.box
+                        box?.focus(); feed.box = box; feed.at = waited
+                        if link == nil { box?.type(prompt) }
+                        else { DispatchQueue.main.sync { loan.put(prompt) }; Self.paste() }
+                        return .wait(.noMessage)
+                    } else if since > 5 {
+                        let page = snap.page
+                        record.notice("\(name, privacy: .public): pasted but couldn't read it back (box \(feed.box?.role ?? "none", privacy: .public), \(page.fields.count) fields, path known \(page.path != nil))")
+                        return .give(feed.blind ? .pastedUnseen : .noMessage)
+                    } else { return .wait(.noMessage) }
+                }
+                feed.pasted = false
             }
             // Each picture, one at a time, waiting for its thumbnail before the next.
             if feed.step <= pngs.count {
                 if !feed.pasted {
                     feed.box?.focus()
                     DispatchQueue.main.sync { loan.put(png: pngs[feed.step - 1]) }
-                    feed.before = page.extras
+                    feed.before = snap.page.extras
                     guard Self.paste() else { return .wait(.noPicture) }
                     feed.pasted = true; feed.at = waited
                     return .wait(.noPicture)
                 }
-                guard page.extras > feed.before, waited - feed.at > 1 else { return waited - feed.at > 8 ? .give(.noPicture) : .wait(.noPicture) }
+                guard snap.page.extras > feed.before, waited - feed.at > 1 else { return waited - feed.at > 8 ? .give(.noPicture) : .wait(.noPicture) }
                 feed.step += 1; feed.pasted = false
                 return .wait(.noPicture)
             }
@@ -134,27 +169,30 @@ struct DesktopApp: Sendable {
             if feed.returns == 0 {
                 if feed.ready == nil { feed.ready = waited }
                 let since = waited - (feed.ready ?? waited)
-                // Claude dims Send while pictures upload, and Return does nothing until then.
-                if let b = page.button(sendButtons), !b.enabled { return since > 25 ? .give(.noButton) : .wait(.noButton) }
-                guard since > 0.4 else { return .wait(.noButton) }
+                if !pngs.isEmpty {
+                    // Claude dims Send while pictures upload, and Return does nothing until then.
+                    if let b = snap.page.button(sendButtons), !b.enabled { return since > 25 ? .give(.noButton) : .wait(.noButton) }
+                    guard since > 0.4 else { return .wait(.noButton) }
+                }
                 guard Self.key(36, [], pid) else { return .wait(.noButton) }
                 feed.returns = 1; feed.at = waited
                 return link == nil ? .done : .wait(.noButton) // Siri has no box to watch empty, so one Return it is
-
             }
-            if page.wasSent(prompt, from: feed.box, newChat: newChatPath) { return .done }
-            guard waited - feed.at > 2 else { return .wait(.noButton) }
+            if let box = feed.box, !Page.squash(prompt).isEmpty, !Page.has(box.text, prompt) { return .done }
+            if snap.page.wasSent(prompt, from: feed.box, newChat: newChatPath) { return .done }
+            guard waited - feed.at > 1.5 else { return .wait(.noButton) }
             guard feed.returns < tries else { return .give(.noButton) }
             feed.returns += 1; feed.at = waited
             // Return didn't take: press Send itself, or Return again.
-            if let b = page.button(sendButtons), b.enabled, b.press() { return .wait(.noButton) }
+            if let b = snap.page.button(sendButtons), b.enabled, b.press() { return .wait(.noButton) }
             Self.key(36, [], pid)
             return .wait(.noButton)
         }
     }
 
     func voice(then: @escaping (Outcome) -> Void) {
-        open(nil, then: then) { page, waited, _ in
+        open(nil, then: then) { snap, waited, _ in
+            let page = snap.page
             // Don't start voice in whatever chat was open before the new one loads.
             guard (newChatPath != nil && page.path == newChatPath) || waited > 3 else { return .wait(page.isEmpty ? .noWindow : .notNew) }
             guard let b = page.button(voiceButtons), b.enabled else { return .wait(page.isEmpty ? .noWindow : .noButton) }
@@ -189,12 +227,29 @@ struct DesktopApp: Sendable {
         var box: Node?
         var ready: Double?
         var returns = 0
+        var seenAt: Double? // when the message box first showed up
+        var retried = false
+        var blind = false   // pasted at the app's own cursor, with no box to check first
+    }
+
+    /// One look at the app. Reading the whole window is slow in big chat apps, so it's only read when asked for.
+    final class Snap {
+        let root: AXUIElement
+        init(_ root: AXUIElement) { self.root = root }
+        lazy var page = Page(app: root)
+        /// The text box with the cursor in it, without reading the whole window.
+        lazy var focused: Node? = {
+            guard let f = Node(el: root).attr(kAXFocusedUIElementAttribute) else { return nil }
+            let n = Node(el: f as! AXUIElement)
+            return n.isTextBox ? n : nil
+        }()
     }
 
     private static func isFront(_ pid: pid_t) -> Bool { NSRunningApplication(processIdentifier: pid)?.isActive == true }
     private static func bringForward(_ pid: pid_t) { NSRunningApplication(processIdentifier: pid)?.activate() }
 
     /// Command-V.
+    @discardableResult
     private static func paste() -> Bool { key(9, CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x8), nil) }
 
     /// Presses a key as if on the keyboard, but only while the app is still in front, so it never lands anywhere else.
@@ -211,7 +266,7 @@ struct DesktopApp: Sendable {
         return true
     }
 
-    private func open(_ prompt: String?, limit: Double = 15, then: @escaping (Outcome) -> Void, attempt: @escaping (Page, Double, pid_t) -> Look) {
+    private func open(_ prompt: String?, limit: Double = 15, then: @escaping (Outcome) -> Void, attempt: @escaping (Snap, Double, pid_t) -> Look) {
         let then: (Outcome) -> Void = { [name] o in
             switch o {
             case .done: record.info("\(name, privacy: .public): done")
@@ -237,8 +292,8 @@ struct DesktopApp: Sendable {
                 let start = Date()
                 var last = Look.wait(.noWindow)
                 while case .wait = last, Date().timeIntervalSince(start) < limit {
-                    Thread.sleep(forTimeInterval: 0.3)
-                    last = attempt(Page(app: root), Date().timeIntervalSince(start), pid)
+                    Thread.sleep(forTimeInterval: 0.15)
+                    last = attempt(Snap(root), Date().timeIntervalSince(start), pid)
                 }
                 let outcome: Outcome
                 switch last {
@@ -345,9 +400,18 @@ struct DesktopApp: Sendable {
         /// Whether the message is in that box, or any box. Only letters and digits are compared,
         /// since a chat box can turn pasted Markdown into formatting, and long text may be read back cut short.
         func holds(_ prompt: String, in box: Node?) -> Bool {
-            let want = String(Self.squash(prompt).prefix(80))
-            guard !want.isEmpty else { return true }
-            return ([box?.text].compactMap { $0 } + fields.map(\.text)).contains { Self.squash($0).contains(want) }
+            if let box, Self.has(box.text, prompt) { return true }
+            return holder(prompt) != nil
+        }
+
+        /// The box that has the message in it: the one with the cursor, or any other.
+        func holder(_ prompt: String) -> Node? {
+            ([focused].compactMap { $0 } + fields.map(\.node)).first { Self.has($0.text, prompt) }
+        }
+
+        static func has(_ text: String, _ prompt: String) -> Bool {
+            let want = String(squash(prompt).prefix(80))
+            return want.isEmpty || squash(text).contains(want)
         }
 
         /// Sent once the box lets go of the message, or the new chat has turned into a conversation.

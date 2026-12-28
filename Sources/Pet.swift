@@ -125,6 +125,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var phoneLook = ""
     var pretendCall: Calls.Kind?   // from the Dev tab, and the Demo buttons in Settings
     var demoPurr = 0.0             // until when the purr demo strokes her
+    var begging = false            // down from her perch on Settings > Support the Developer
     let thought = ThoughtBubble()
     var playing: Playing?, treats: [Double] = []
     var goingHome: (to: CGPoint, when: Double)?
@@ -145,6 +146,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var followHides = false, fullScreenHides = false  // why she's hidden: her assistant's app is closed, or something's full screen
     var nextFullScreenCheck = 0.0
     var dropTarget: DropTarget?       // the window she'd sit on if you let go now
+    var settingsPerch: (window: Int, back: CGPoint)?  // sitting on Settings, and where she was before
+    var tucking = false               // on her way into the menu bar
     var nextDropCheck = 0.0
     let dropGlow = DropGlow()
     var restingTick = 0
@@ -409,7 +412,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func sent(_ outcome: DesktopApp.Outcome, to app: DesktopApp, picture: Bool) {
         // Stopped before the message got there: the only copy is hers, so she keeps it.
         var unseen = false
-        if case .openedOnly(let why) = outcome { unseen = [.noMessage, .noWindow, .notNew].contains(why) }
+        if case .openedOnly(let why) = outcome { unseen = [.noMessage, .noWindow, .notNew, .pastedUnseen].contains(why) }
         let theyHaveIt = outcome == .done || (outcome != .failed && !unseen)
         if theyHaveIt { bar.setText(""); bar.picture = nil }
         switch outcome {
@@ -420,7 +423,8 @@ final class Pet: NSObject, NSWindowDelegate {
         case .openedOnly(.leftForYou): play(.wave)
         case .openedOnly(let why):
             play(theyHaveIt ? .wave : .sad)
-            if why == .notNew { say("I opened \(app.name), but its new chat didn't load, so I didn't paste anything. Your message is still in my text box.") }
+            if why == .pastedUnseen { say("I pasted your message into \(app.name), but couldn't check that it's there. If it is, press Return to send it. I kept a copy in my text box.") }
+            else if why == .notNew { say("I opened \(app.name), but its new chat didn't load, so I didn't paste anything. Your message is still in my text box.") }
             else if unseen, app.link != nil { say("I opened \(app.name), but couldn't tell if your message got there. I kept a copy in my text box.") }
             else if !theyHaveIt { say("I couldn't type that into \(app.name). Your message is still in my text box, so you can copy it or try again.") }
             else if why == .notAllowed { app.link == nil ? pasteHint(in: app, picture: pictureLeft) : linkHint(in: app, picture: picture) }
@@ -743,10 +747,11 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func tick(mouse: CGPoint = NSEvent.mouseLocation) {
         let t = now
+        if tucking { return } // mid-hop into the menu bar
         checkClaude(t)
         checkFullScreen(t)
         updateDropTarget(t, mouse: mouse)
-        bubble.place(feet: feet, cat: catSize, in: screenArea)
+        bubble.place(feet: feet, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY))
         updateThought(t)
         updateToy(t)
         updateGoingHome(t)
@@ -924,6 +929,15 @@ final class Pet: NSObject, NSWindowDelegate {
             let i = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             i.target = self; i.state = on ? .on : .off; i.tag = tag
         }
+        if fromMenuBar, tucked {
+            add("Show \(sprites.name)", #selector(showFromMenuBar), to: m)
+            m.addItem(.separator())
+            add("Settings…", #selector(openSettings), to: m)
+            m.addItem(.separator())
+            add("Support the Developer…", #selector(supportDeveloper), to: m)
+            add("Quit Code Cat", #selector(quit), to: m)
+            return
+        }
         if fromMenuBar {
             add("Come Sit Up Here", #selector(sitUpTop), to: m)
             m.addItem(.separator())
@@ -973,13 +987,25 @@ final class Pet: NSObject, NSWindowDelegate {
         if !waiting.isEmpty { add("Show Waiting Session", #selector(showWaiting), to: m) }
         // Only when there's something to get. Checking by hand is in Settings > Updates.
         if let r = updates.newer { add("Update to \(r.version)…", #selector(checkForUpdates), to: m) }
+        if brain == .ollama { add("Unload Local Model", #selector(unloadLocalModel), to: m) }
         add("Do More…", #selector(openAdvanced), to: m)
         add("Settings…", #selector(openSettings), to: m)
         m.addItem(.separator())
         add("Support the Developer…", #selector(supportDeveloper), to: m)
+        add("Hide in Menu Bar", #selector(tuckAway), to: m)
         add("Quit Code Cat", #selector(quit), to: m)
     }
     /// Support for whoever makes Code Cat. Only from the menu and Settings, never a pop-up.
+    /// Frees the memory Ollama's model is using. It loads again the next time she's asked.
+    @objc func unloadLocalModel() {
+        Task {
+            let inMemory = await Ollama.loaded()
+            guard let model = await Ollama.current(store), inMemory.contains(model) else { return say("Nothing to unload. The model isn't in memory right now.") }
+            do { try await Ollama.unload(model); play(.wave); say("Done. \(model) is out of memory until you ask me something.") }
+            catch { say(error.localizedDescription) }
+        }
+    }
+
     /// The extras that each need a permission: Settings > Advanced.
     @objc func openAdvanced() {
         settings.close() // opens fresh, on the right tab
@@ -1002,7 +1028,8 @@ final class Pet: NSObject, NSWindowDelegate {
         store.set(i.representedObject as? String, forKey: "brain")
         brainChanged()
     }
-    func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
+    /// The menu bar cat stays while she's tucked away in it, even with Show in the menu bar off, so there's a way back.
+    func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar") || tucked) }
     @objc func openWelcome() { welcome.isOpen ? showWelcome(nil) : restartWelcome() }
     func restartWelcome() {
         store.set(true, forKey: "welcomed")
@@ -1029,6 +1056,7 @@ final class Pet: NSObject, NSWindowDelegate {
                      setGender: { [weak self] in self?.setGender($0) },
                      preview: { [weak self] in self?.preview($0) }, roam: { [weak self] in self?.setRoaming($0, seeing: $1) }) { [weak self] in self?.usePet($0) }
         if opening {
+            untuck()
             setHidden(false)
             if home == nil { home = feet }
             sitOnGuide()
@@ -1132,6 +1160,7 @@ final class Pet: NSObject, NSWindowDelegate {
             gender: { [weak self] in self.map { Gender.of($0.store.string(forKey: "pet"), in: $0.store) } ?? .unset },
             setGender: { [weak self] in self?.setGender($0) },
             demo: { [weak self] in self?.demo($0) },
+            pageShown: { [weak self] in self?.settingsPage($0) },
             hasHand: { [weak self] in self?.sprites.hasPettingArt ?? false },
             handChanged: { [weak self] in self?.handChanged() },
             addPet: { [weak self] in self?.addPet() }, sharePet: { [weak self] in self?.sharePet() },
@@ -1142,10 +1171,12 @@ final class Pet: NSObject, NSWindowDelegate {
             updates: updates, update: { [weak self] in self?.updateNow() },
             dev: devActions), tab: tab)
         settings.onClose = { [weak self] in
+            self?.leftSettings()
             guard let self, let g = welcome.frame else { return }
             welcome.slide(to: screenArea.midX - g.width / 2, animate: !isCalm)
         }
         makeRoom()
+        DispatchQueue.main.async { [weak self] in self?.perchOnSettings() } // once the window is where it opens
     }
 
     @objc func choosePet(_ i: NSMenuItem) { usePet(i.representedObject as? PetShelf.Entry) }
@@ -1176,7 +1207,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// From the menu bar: over to the top right corner, just under it.
     @objc func sitUpTop() {
         guard !dragging else { return }
-        setHidden(false); leaveGuide()
+        untuck(); setHidden(false); leaveGuide()
         if bar.mode == .compose { setBar(.handle) }
         roaming.placed = now // you chose this spot, so she stays a while
         goToCorner()

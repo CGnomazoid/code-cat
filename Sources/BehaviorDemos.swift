@@ -8,6 +8,7 @@ enum BehaviorDemo { case purr, notice, call, music, thought, browse, video }
 
 extension Pet {
     func demo(_ d: BehaviorDemo) {
+        untuck()
         setHidden(false)
         stopRunning()
         if dozing { sit() }

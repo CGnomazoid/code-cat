@@ -55,7 +55,7 @@ Floating, walking, napping, moving out of the way, thinking, screenshots and han
 | **Peek at the screen** | Drag out any part of the screen for a screenshot, and find empty spots inside windows. | Screen Recording | Pick a window or screen in your Mac's own picker. She only knows where windows are. |
 | **Dictate in her text box** | Her own dictation, done on your Mac. | Microphone | The mic uses your Mac's Dictation. |
 | **React to the music** | Bobs to the real beat of your music app. | System audio | She still bobs, just not to the real song. |
-| **Browse along with you** | Now and then she browses the site you're on on her phone, and watches a string toy on streaming sites. Safari, Chrome, Arc, Edge and Brave. | Automation, once per browser | She still watches along in the Apple TV app and other streaming apps. |
+| **Browse along with you** | When you stay on a page for about 20 seconds, she browses that site on her phone, and watches a string toy on streaming sites. Safari, Chrome, Arc, Edge and Brave. | Automation, once per browser | She still watches along in the Apple TV app and other streaming apps. |
 
 If you take a permission away, its switch turns off and she goes back to the way without it. For Accessibility, a little card shows you what to click; if you see a red page about your whole Mac, click **Cancel**.
 
@@ -98,6 +98,8 @@ It only adds Code Cat's own files and lines, and running it twice won't add them
 ## Updates
 
 About once a day she checks GitHub for a new version and tells you in a speech bubble; click **Update Now** and she's back in a few seconds, right where she was. You can turn on automatic updates or turn the check off in **Settings › Updates**. Your Mac may ask for any extras' permissions again after an update.
+
+To put her away for a while without quitting, right-click her and choose **Hide in Menu Bar**. She hops into the cat in your menu bar; click it and choose **Show** to bring her back.
 
 To remove her, turn off **Open at login**, quit Code Cat, and drag it to the Trash.
 

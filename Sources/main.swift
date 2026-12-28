@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else {
             pet?.updateMenuBar()
+            pet?.updateHidden() // still tucked in the menu bar from last time?
             pet?.welcomeOnce()
             pet?.noticeUpdate()
             Updates.sayHello()

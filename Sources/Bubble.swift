@@ -12,6 +12,8 @@ final class BubbleText {
     /// The side of the bubble she's on, and how far along it her head is.
     var side = Edge.bottom
     var at = 171.0
+    /// The tallest the words may get before they scroll, so the bubble stays clear of her text box near the screen's edge.
+    var room: CGFloat = 300
     @ObservationIgnored var close: () -> Void = {}
     @ObservationIgnored var resized: (CGSize) -> Void = { _ in }
 }
@@ -25,7 +27,7 @@ struct BubbleView: View {
 
     private var words: AttributedString {
         if let p = model.problem { return AttributedString(p) }
-        return (try? AttributedString(markdown: model.answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(model.answer)
+        return BubbleMarkdown.render(model.answer)
     }
 
     var body: some View {
@@ -42,7 +44,7 @@ struct BubbleView: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(max((height / 2).rounded(.up) * 2, 18), 300)) // even, to fit the art's squares
+                .frame(height: min(max((height / 2).rounded(.up) * 2, 18), (min(300, model.room) / 2).rounded(.down) * 2)) // even, to fit the art's squares
             }
             HStack(spacing: 14) {
                 ForEach(Array(model.offers.enumerated()), id: \.offset) { _, o in
@@ -108,19 +110,28 @@ final class Bubble {
     func close() { isOpen = false; panel.orderOut(nil) }
 
     /// Above her head, or beside her when there's no room. The tail points at her.
-    func place(feet: CGPoint, cat: CGSize, in area: NSRect) {
+    /// `avoid` is her text box, in screen points, which the bubble never covers.
+    func place(feet: CGPoint, cat: CGSize, in area: NSRect, avoid: CGRect? = nil) {
         guard isOpen else { return }
         // `box` is the bubble without its tail and shadow.
         var box = panel.frame.insetBy(dx: BubbleView.margin, dy: BubbleView.margin)
         let s = box.size
         var side = Edge.bottom
+        var room: CGFloat = 300
         box.origin = CGPoint(x: feet.x - s.width / 2, y: feet.y + cat.height * 0.94 + 2)
         if box.maxY > area.maxY {
             let away = cat.width * 0.45 + 10, right = feet.x + away
             side = right + s.width < area.maxX ? .leading : .trailing
             box.origin.x = side == .leading ? right : feet.x - away - s.width
             box.origin.y = min(area.maxY - s.height - 8, feet.y + cat.height * 0.4)
+            // Beside her near the top of the screen: stay above the text box, and scroll sooner if there isn't room.
+            if let bar = avoid, box.maxX > bar.minX, box.minX < bar.maxX {
+                let floor = bar.maxY + 6, chrome: CGFloat = 48 // padding, buttons and the gap between them
+                room = max(60, area.maxY - 8 - floor - chrome)
+                box.origin.y = max(box.minY, floor)
+            }
         }
+        if abs(model.room - room) > 1 { model.room = room }
         box.origin.x = min(max(box.minX, area.minX + 8), area.maxX - s.width - 8).rounded() // whole points keep the art's squares sharp
         box.origin.y = max(box.minY, area.minY + 8).rounded()
 
@@ -132,5 +143,47 @@ final class Bubble {
         if model.at != snapped { model.at = snapped }
         let p = CGPoint(x: box.minX - BubbleView.margin, y: box.minY - BubbleView.margin)
         if p != panel.frame.origin { panel.setFrameOrigin(p) }
+    }
+}
+
+/// What answers look like in the bubble: headings as bold lines, lists with real bullets, code in monospace,
+/// and bold, italics and links inside lines. Models write Markdown, and the raw marks looked like noise.
+enum BubbleMarkdown {
+    static func render(_ s: String) -> AttributedString {
+        var parts: [AttributedString] = []
+        var code = false
+        for line in s.components(separatedBy: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("```") { code.toggle(); continue }
+            if code {
+                var a = AttributedString(line)
+                a.inlinePresentationIntent = .code
+                parts.append(a)
+            } else if t.count >= 3, t.allSatisfy({ "-*_".contains($0) }) {
+                continue // a dividing line
+            } else if let h = t.firstMatch(of: #/^#{1,6}\s+(.+)$/#) {
+                var a = inline(String(h.1))
+                a.inlinePresentationIntent = .stronglyEmphasized
+                parts.append(a)
+            } else if let b = line.firstMatch(of: #/^(\s*)[-*+]\s+(.+)$/#) {
+                parts.append(AttributedString(String(repeating: "  ", count: b.1.count / 2) + "• ") + inline(String(b.2)))
+            } else {
+                parts.append(inline(line))
+            }
+        }
+        // No more than one empty line in a row.
+        var out = AttributedString(), blank = false
+        for (i, p) in parts.enumerated() {
+            let empty = p.characters.allSatisfy(\.isWhitespace)
+            if empty, blank { continue }
+            blank = empty
+            if i > 0 { out += AttributedString("\n") }
+            out += p
+        }
+        return out
+    }
+
+    private static func inline(_ s: String) -> AttributedString {
+        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
     }
 }

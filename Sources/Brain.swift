@@ -114,7 +114,8 @@ final class Chat {
         cancel()
         let key = "actLikeCat-\(brain.rawValue)"
         let inCharacter = store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault
-        let system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed." : nil
+        let system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed."
+            : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
         asking = message(text, picture)
         task = Task {
             do {
@@ -169,7 +170,9 @@ final class Chat {
             if picture != nil, try await !Ollama.canSee(model) { throw PetProblem(errorDescription: "\(model) can't look at pictures. Pick a model that can in Settings.") }
             request = URLRequest(url: Ollama.base.appending(path: "api/chat"))
             body["model"] = model
-            body["think"] = false // straight to the answer
+            // Straight to the answer, unless they ticked Think first for this model in Settings.
+            let canThink = await Ollama.thinkers().contains(model)
+            body["think"] = canThink && OllamaThinking.isOn(model, store)
         } else {
             request = URLRequest(url: try Server.url(store.string(forKey: "serverURL") ?? "", "chat/completions"))
             guard let model = store.string(forKey: "serverModel"), !model.isEmpty else { throw PetProblem(errorDescription: "Choose a model in Settings first.") }
@@ -187,7 +190,9 @@ final class Chat {
             for try await l in lines.lines { said += l; if said.count > 2000 { break } }
             throw PetProblem(errorDescription: Server.complaint(said) ?? "The server said no (\((response as? HTTPURLResponse)?.statusCode ?? 0)).")
         }
-        var raw = ""
+        var raw = "", pondering = false
+        // While a model reasons before it answers, she says so instead of showing the reasoning.
+        func ponder() { if !pondering { pondering = true; onText(Self.thinkingLine) } }
         for try await line in lines.lines {
             try Task.checkCancellation()
             let json = line.hasPrefix("data:") ? line.dropFirst(5).trimmingCharacters(in: .whitespaces) : line
@@ -195,14 +200,20 @@ final class Chat {
             guard let d = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { continue }
             if let problem = Server.complaint(json) { throw PetProblem(errorDescription: problem) }
             let choice = (d["choices"] as? [[String: Any]])?.first
-            let piece = (choice?["delta"] as? [String: Any])?["content"] as? String ?? (d["message"] as? [String: Any])?["content"] as? String ?? ""
+            let delta = choice?["delta"] as? [String: Any], said = d["message"] as? [String: Any]
+            let piece = delta?["content"] as? String ?? said?["content"] as? String ?? ""
+            // Ollama sends reasoning as "thinking"; OpenAI-style servers as "reasoning_content" or "reasoning".
+            let reasoning = said?["thinking"] as? String ?? delta?["reasoning_content"] as? String ?? delta?["reasoning"] as? String ?? ""
+            if piece.isEmpty, !reasoning.isEmpty, Self.withoutThinking(raw).isEmpty { ponder(); continue }
             guard !piece.isEmpty else { continue }
             raw += piece
             let shown = Self.withoutThinking(raw)
-            if !shown.isEmpty { onText(shown) }
+            if !shown.isEmpty { onText(shown) } else if raw.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<think>") { ponder() }
         }
         return Self.withoutThinking(raw)
     }
+
+    static let thinkingLine = "Let me think about that…"
 
     /// Some models write their reasoning first, between think tags.
     nonisolated static func withoutThinking(_ s: String) -> String {
@@ -229,6 +240,38 @@ enum Ollama {
         struct Tags: Decodable { struct M: Decodable { let name: String; let capabilities: [String]? }; let models: [M] }
         let (d, _) = try await Server.session.data(from: base.appending(path: "api/tags"))
         return try JSONDecoder().decode(Tags.self, from: d).models.first { $0.name == model }?.capabilities?.contains("vision") ?? true
+    }
+
+    /// Models that can reason before answering, for the Think first checkbox.
+    static func thinkers() async -> Set<String> {
+        struct Tags: Decodable { struct M: Decodable { let name: String; let capabilities: [String]? }; let models: [M] }
+        guard let (d, _) = try? await Server.session.data(from: base.appending(path: "api/tags")),
+              let t = try? JSONDecoder().decode(Tags.self, from: d) else { return [] }
+        return Set(t.models.filter { $0.capabilities?.contains("thinking") == true }.map(\.name))
+    }
+
+    /// Models sitting in memory right now.
+    static func loaded() async -> [String] {
+        struct PS: Decodable { struct M: Decodable { let name: String }; let models: [M] }
+        var r = URLRequest(url: base.appending(path: "api/ps")); r.timeoutInterval = 3
+        guard let (d, _) = try? await Server.session.data(for: r), let ps = try? JSONDecoder().decode(PS.self, from: d) else { return [] }
+        return ps.models.map(\.name)
+    }
+
+    /// Frees a model's memory right away, like `ollama stop`.
+    static func unload(_ model: String) async throws {
+        var r = URLRequest(url: base.appending(path: "api/generate"))
+        r.httpMethod = "POST"; r.timeoutInterval = 10
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["model": model, "keep_alive": 0])
+        let (_, response) = try await Server.session.data(for: r)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw PetProblem(errorDescription: "Ollama didn't unload \(model).") }
+    }
+
+    /// The model the pet answers with: the one chosen in Settings, or Ollama's first.
+    static func current(_ store: UserDefaults) async -> String? {
+        guard let all = try? await models() else { return nil }
+        return store.string(forKey: "ollamaModel").flatMap { all.contains($0) ? $0 : nil } ?? all.first
     }
 
     static func isAwake() async -> Bool {

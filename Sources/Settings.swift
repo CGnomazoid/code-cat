@@ -16,6 +16,8 @@ struct SettingsActions {
     var setGender: (Gender) -> Void
     /// Shows a behavior once, right now, even with its switch off.
     var demo: (BehaviorDemo) -> Void
+    /// Which page is showing, so she can come down for Support the Developer.
+    var pageShown: (SettingsView.Page) -> Void
     var hasHand: () -> Bool
     var handChanged: () -> Void
     var addPet: () -> Void
@@ -39,7 +41,7 @@ struct SettingsView: View {
     /// The sidebar's pages, in sidebar order. The numbers are the tabs that showSettings(tab:) opens, so they never change:
     /// Updates came later and got the next free one.
     enum Page: Int, CaseIterable, Hashable {
-        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, feedback = 7, developer = 5
+        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, feedback = 7, support = 8, developer = 5
 
         var name: String {
             switch self {
@@ -50,6 +52,7 @@ struct SettingsView: View {
             case .updates: "Updates"
             case .advanced: "Advanced"
             case .feedback: "Feedback"
+            case .support: "Support the Developer"
             case .developer: "Developer"
             }
         }
@@ -63,6 +66,7 @@ struct SettingsView: View {
             case .updates: "arrow.triangle.2.circlepath"
             case .advanced: "switch.2"
             case .feedback: "exclamationmark.bubble"
+            case .support: "heart"
             case .developer: "hammer"
             }
         }
@@ -81,8 +85,7 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            // Fixed, wide enough for Coding Agents with its icon. A range let the first layout come out too narrow.
-            .navigationSplitViewColumnWidth(220)
+            .navigationSplitViewColumnWidth(SettingsView.sidebar)
             .toolbar(removing: .sidebarToggle)
         } detail: {
             Group {
@@ -93,17 +96,21 @@ struct SettingsView: View {
                 case .updates: Form { UpdateSettings(updates: actions.updates, update: actions.update) }.formStyle(.grouped)
                 case .advanced: AdvancedSettings(actions: actions)
                 case .feedback: FeedbackSettings(store: store)
+                case .support: SupportSettings(actions: actions)
                 case .developer: if let dev = actions.dev { DevSettings(actions: dev) }
                 case .general: GeneralSettings(actions: actions)
                 }
             }
             .navigationTitle(page.name)
+            .onChange(of: page, initial: true) { actions.pageShown(page) }
         }
         .modifier(Themed())
         .defaultAppStorage(store)
     }
 
-    static let size = CGSize(width: 700, height: 600)
+    static let size = CGSize(width: 740, height: 600)
+    /// Fixed, wide enough for Support the Developer with its icon. A range let the first layout come out too narrow.
+    static let sidebar: CGFloat = 250
     static let shortest: CGFloat = 440
 }
 
@@ -205,13 +212,6 @@ private struct GeneralSettings: View {
                 Text(hideFullScreen ? "That includes a video you make full screen in your browser. \(g.She) stays out over the apps listed here."
                      : "When it's off, \(g.she) stays on screen over full-screen apps and videos.")
             }
-            Section {
-                ButtonRow("Code Cat is free") {
-                    Button("Support the Developer…") { NSWorkspace.shared.open(Support.page) }
-                }
-            } header: { Text("Support the Developer") } footer: {
-                Text("I make Code Cat on my own. Tips help pay for an Apple Developer account, which would make updates smoother, without permission prompts after each one, and could bring Code Cat to the App Store. Someday I might make an iPhone app too, so you can take \(name) with you, with more than a widget can do.")
-            }
         }
         .formStyle(.grouped)
         .onChange(of: [notice, calls, music, follow, purr, menuBar, roam, perch, hideFullScreen]) { actions.toggled() }
@@ -235,6 +235,28 @@ private struct GeneralSettings: View {
         let moving = roam ? "When \(name) covers a window, \(g.she) walks to an empty spot nearby. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
             : "When \(name) covers a window, \(g.she) can walk to an empty spot nearby."
         return perch ? moving + " \(g.She) sits on top of any app you stay in for a minute or two. To pick an app for \(g.her), or keep \(g.her) in one place, right-click \(g.her) and open Where Should I Sit?" : moving
+    }
+}
+
+/// Its own page, so it never mixes with the features. She comes down from her perch to ask (see Begging.swift).
+private struct SupportSettings: View {
+    let actions: SettingsActions
+
+    var body: some View {
+        let name = actions.petName()
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Code Cat is free, and I make it on my own.").font(.headline)
+                    Text("Tips help pay for an Apple Developer account, which would make updates smoother, without permission prompts after each one, and could bring Code Cat to the App Store. Someday I might make an iPhone app too, so you can take \(name) with you, with more than a widget can do.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button { NSWorkspace.shared.open(Support.page) } label: { Label("Buy \(name) Treats…", systemImage: "heart.fill") }
+                        .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)
+                }
+                .padding(.vertical, 6)
+            } footer: { Text("Opens Buy Me a Coffee in your browser.") }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -368,13 +390,7 @@ private struct BrainSettings: View {
                 ButtonRow(brain.missing) { if let u = brain.download { Button("Get \(brain.name)") { NSWorkspace.shared.open(u) } } }
             }
             if brain == .ollama {
-                Section {
-                    if models.isEmpty {
-                        ButtonRow("Model") { Button("Start Ollama") { Task { await load(waking: true) } } }
-                    } else {
-                        Picker("Model", selection: $ollamaModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }.tint(palette.accent)
-                    }
-                } footer: { status.map { Text($0) } }
+                Section { LocalModelMenu(list: true) } footer: { Text("Your pet answers with this model, right on your Mac.") }
             }
             if brain == .server {
                 Section {
@@ -552,7 +568,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var content: NSView? { window?.contentView }
     var isOpen: Bool { window?.isVisible == true }
     var frame: NSRect? { window?.isVisible == true ? window?.frame : nil }
+    var windowNumber: Int? { window?.isVisible == true ? window?.windowNumber : nil }
     func move(to p: NSPoint) { window?.setFrameOrigin(p) }
+    func setFrame(_ r: NSRect) { window?.setFrame(r, display: true) }
     func windowWillClose(_ n: Notification) { onClose() }
     /// Opens at the height they left it.
     func windowDidEndLiveResize(_ n: Notification) {

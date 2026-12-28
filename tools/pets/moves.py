@@ -71,7 +71,8 @@ def gaze():
     for d in range(16):
         a = d / 16 * TAU
         vx, vy = math.sin(a), -math.cos(a)
-        out.append(BASE.but(tx=vx * 0.9, ty=vy * 0.9, px=vx, py=vy, hx=vx * 3, hy=vy * 2.5, tilt=vx * 4))
+        # Big enough to read at the app's size, like Aster turning her whole head: the face slides, the head leans and the eyes follow.
+        out.append(BASE.but(tx=vx * 1.5, ty=vy * 1.4, px=vx * 1.4, py=vy * 1.4, hx=vx * 7, hy=vy * 6, tilt=vx * 9))
     return out
 
 

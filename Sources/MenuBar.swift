@@ -9,6 +9,11 @@ final class MenuBar: NSObject, NSMenuDelegate {
     init(fill: @escaping (NSMenu) -> Void) { self.fill = fill }
 
     var isShown: Bool { item != nil }
+    /// Where the cat icon is on screen, for her to hop into.
+    var iconCenter: CGPoint? {
+        guard let w = item?.button?.window, w.frame.width > 0 else { return nil }
+        return CGPoint(x: w.frame.midX, y: w.frame.midY)
+    }
 
     func show(_ want: Bool) {
         guard want != isShown else { return }
