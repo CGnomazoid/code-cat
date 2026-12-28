@@ -199,9 +199,12 @@ extension Pet {
 
     /// Settings closed: back to where she was, unless you've moved her since. Then her usual spots take over again.
     func leftSettings() {
+        let wasBegging = begging
+        begging = false
         guard let s = settingsPerch else { return }
         settingsPerch = nil
-        guard roaming.perch?.window == s.window || (run != nil && roaming.perch == nil) else { return }
+        guard wasBegging || roaming.perch?.window == s.window || (run != nil && roaming.perch == nil) else { return }
+        if wasBegging { closeBubble() }
         getDown()
         stepAside(to: s.back, in: screenArea(at: CGPoint(x: s.back.x, y: s.back.y + catSize.height / 2)))
     }

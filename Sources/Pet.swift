@@ -125,6 +125,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var phoneLook = ""
     var pretendCall: Calls.Kind?   // from the Dev tab, and the Demo buttons in Settings
     var demoPurr = 0.0             // until when the purr demo strokes her
+    var begging = false            // down from her perch on Settings > Support the Developer
     let thought = ThoughtBubble()
     var playing: Playing?, treats: [Double] = []
     var goingHome: (to: CGPoint, when: Double)?
@@ -1145,6 +1146,7 @@ final class Pet: NSObject, NSWindowDelegate {
             gender: { [weak self] in self.map { Gender.of($0.store.string(forKey: "pet"), in: $0.store) } ?? .unset },
             setGender: { [weak self] in self?.setGender($0) },
             demo: { [weak self] in self?.demo($0) },
+            pageShown: { [weak self] in self?.settingsPage($0) },
             hasHand: { [weak self] in self?.sprites.hasPettingArt ?? false },
             handChanged: { [weak self] in self?.handChanged() },
             addPet: { [weak self] in self?.addPet() }, sharePet: { [weak self] in self?.sharePet() },
