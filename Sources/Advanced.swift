@@ -31,7 +31,7 @@ enum Advanced {
             case .screen: "Drag out any part of the screen for a screenshot, and find empty spots inside windows when \(g.she) moves out of the way."
             case .dictation: "Speak into \(g.hers) own text box, turned into text on this Mac. Without it, the mic button uses your Mac's Dictation."
             case .music: "\(g.She) bobs to the real beat of your music app: gently when it's quiet, bigger when it's loud. Nothing is saved."
-            case .browse: "Now and then \(g.she) pulls out \(g.hers) phone and browses the site you're on. On YouTube, Netflix and other streaming sites, \(g.she) turns it sideways and watches a string toy."
+            case .browse: "When you stay on a page for a bit, \(g.she) pulls out \(g.hers) phone and browses that site too. On YouTube, Netflix and other streaming sites, \(g.she) turns it sideways and watches a string toy."
             }
         }
 

@@ -133,14 +133,17 @@ final class PagePicture {
     private var web: WKWebView?
     private var window: NSWindow?
     private var job = UUID()
+    private var waiting: ((CGImage?) -> Void)?
     static let size = CGSize(width: 390, height: 1100)
     static let mobile = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
-    /// `then` gets the picture, or nil. A newer request replaces one that hasn't finished, and that one never answers.
+    /// `then` gets the picture, or nil. A newer request replaces one that hasn't finished, and that one gets nil.
     func take(_ url: URL, then: @escaping (CGImage?) -> Void) {
         let web = self.web ?? make()
         let id = UUID()
         job = id
+        waiting?(nil)
+        waiting = then
         web.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 10))
         Task {
             try? await Task.sleep(for: .seconds(0.6))
@@ -153,8 +156,11 @@ final class PagePicture {
             web.takeSnapshot(with: c) { image, _ in
                 MainActor.assumeIsolated {
                     guard self.job == id else { return }
+                    self.waiting = nil
                     web.loadHTMLString("", baseURL: nil) // stops the page, and anything it was doing
-                    then(image?.cgImage(forProposedRect: nil, context: nil, hints: nil))
+                    let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                    if picture == nil { record.notice("browse along: no picture of \(url.host ?? "", privacy: .public)") }
+                    then(picture.flatMap { PhoneScreen.isBlank($0) ? nil : $0 })
                 }
             }
         }
@@ -230,6 +236,48 @@ enum PhoneScreen {
         return c.makeImage()
     }
 
+    /// True when a picture is all one color, as a page that didn't draw comes back.
+    static func isBlank(_ i: CGImage) -> Bool {
+        let n = 12
+        var px = [UInt8](repeating: 0, count: n * n * 4)
+        px.withUnsafeMutableBytes { p in
+            CGContext(data: p.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))
+        }
+        var lo = 255, hi = 0
+        for k in stride(from: 0, to: px.count, by: 4) { let v = (Int(px[k]) + Int(px[k + 1]) + Int(px[k + 2])) / 3; lo = min(lo, v); hi = max(hi, v) }
+        return hi - lo < 10
+    }
+
+    /// A made-up phone page: the site's name on a colored bar, a picture, and lines of text. For the demo, and for
+    /// a site whose own page didn't draw, so she always has something on her phone.
+    @MainActor static func sketch(title: String) -> CGImage? {
+        let W = 320, H = 900, w = CGFloat(W), h = CGFloat(H)
+        guard let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let hue = CGFloat(abs(title.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) % 360 })) / 360
+        let tint = NSColor(hue: hue, saturation: 0.55, brightness: 0.85, alpha: 1).cgColor
+        let soft = NSColor(hue: hue, saturation: 0.25, brightness: 0.95, alpha: 1).cgColor
+        c.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        c.setFillColor(tint); c.fill(CGRect(x: 0, y: h - 110, width: w, height: 110))
+        let g = NSGraphicsContext(cgContext: c, flipped: false)
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = g
+        NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 30, weight: .bold), .foregroundColor: NSColor.white])
+            .draw(in: CGRect(x: 22, y: h - 92, width: w - 44, height: 40))
+        NSGraphicsContext.restoreGraphicsState()
+        c.setFillColor(soft); c.fill(CGRect(x: 18, y: h - 330, width: w - 36, height: 200))
+        c.setFillColor(tint); c.fillEllipse(in: CGRect(x: w / 2 - 45, y: h - 275, width: 90, height: 90))
+        c.setFillColor(CGColor(srgbRed: 0.78, green: 0.78, blue: 0.8, alpha: 1))
+        var y = h - 380.0
+        for i in 0..<28 {
+            let long = i % 5 == 4 ? 0.55 : 0.9
+            if i % 7 == 6 { y -= 22; continue }
+            c.fill(CGRect(x: 18, y: y, width: (w - 36) * long, height: 12))
+            y -= 26
+        }
+        return c.makeImage()
+    }
+
     /// A screen's worth of a tall page picture, `scrolled` of the way down (0 to 1).
     static func screenful(of page: CGImage, scrolled: CGFloat) -> CGImage? {
         let w = CGFloat(page.width), see = min(CGFloat(page.height), (w * tallness).rounded())
@@ -297,7 +345,10 @@ final class Browsing {
     var until = 0.0              // when she puts it down
     var demoUntil = 0.0
     var wasDemo = false
-    var busy = false             // a question to a browser, or a picture, is on its way
+    var busy = false { didSet { if busy { busySince = ProcessInfo.processInfo.systemUptime } } } // a question to a browser, or a picture, is on its way
+    var busySince = 0.0
+    var address = "", addressSince = 0.0  // the page in front, and since when
+    var shownAddresses: [String] = []     // pages she's already browsed along with
     var frontID = "", frontSince = 0.0
     var lastHost: String?, lastShown = -1000.0
     var pictures: [String: CGImage] = [:] // by site, so going back to one doesn't load it again
@@ -327,19 +378,19 @@ extension Pet {
             return
         }
         offerBrowsing(front, t)
+        if b.busy, ProcessInfo.processInfo.systemUptime - b.busySince > 40 { b.busy = false } // an answer that never came
         guard t >= b.nextLook, t >= b.restUntil, !b.busy, mayBrowse else { return }
         b.nextLook = t + 5 // asks the browser at most every few seconds, and only while it's in front
         if Browsers.videoApps.contains(front) { if t - b.frontSince > 5 { showBrowsePhone(.video) }; return }
-        guard Advanced.isOn(.browse, store), let browser = Browsers.browser(front), t - b.frontSince > 4 else { return }
+        guard Advanced.isOn(.browse, store), let browser = Browsers.browser(front) else { return }
         b.busy = true
-        let ask = !(store.stringArray(forKey: "browseAsked") ?? []).contains(browser.id)
-        if ask { noteBrowserAsked(browser.id) }
+        noteBrowserAsked(browser.id)
         Task { [weak self] in
             let (answer, address) = await withCheckedContinuation { (done: CheckedContinuation<(Browsers.Answer, String?), Never>) in
                 Browsing.queue.async {
-                    var answer = Browsers.permission(browser.id, ask: false)
-                    if answer == .notAsked, ask { answer = Browsers.permission(browser.id, ask: true) }
-                    done.resume(returning: (answer, answer == .allowed ? Browsers.address(in: browser) : nil))
+                    // Not asked yet: asking for the address is what makes the Mac show its question, once.
+                    let answer = Browsers.permission(browser.id, ask: false)
+                    done.resume(returning: (answer, answer == .allowed || answer == .notAsked ? Browsers.address(in: browser) : nil))
                 }
             }
             self?.browsed(browser, answer, address)
@@ -353,24 +404,35 @@ extension Pet {
     private func browsed(_ browser: Browsers.Browser, _ answer: Browsers.Answer, _ address: String?) {
         let b = browsing
         b.busy = false
-        if answer == .denied || answer == .notAsked { b.nextLook = now + 60 } // they said no, or haven't been asked: nothing to see
-        guard let address, let page = Browsers.page(address), frontApp() == browser.id, mayBrowse else { return }
+        if answer == .denied {
+            record.notice("browse along: \(browser.name, privacy: .public) said no in Privacy & Security > Automation")
+            b.nextLook = now + 60
+            return
+        }
+        guard let address, !address.isEmpty else { return } // no window, a private one, or a page that isn't a web page
+        // She waits until you've stayed on a page for a little while, then browses along once for that page.
+        if address != b.address { b.address = address; b.addressSince = now }
+        guard now - b.addressSince >= 20, !b.shownAddresses.contains(address) else { return }
+        guard let page = Browsers.page(address), frontApp() == browser.id, mayBrowse else { return }
+        b.shownAddresses = Array((b.shownAddresses + [address]).suffix(50))
         switch page {
         case .video: showBrowsePhone(.video)
         case .site(let url):
             let host = url.host ?? ""
-            if host == b.lastHost, now - b.lastShown < 600 { b.nextLook = now + 60; return } // same site as last time: once is enough
             if let p = b.pictures[host] { return showBrowsePhone(.site(p), host: host) }
             b.busy = true
             b.picture.take(url) { [weak self] p in
                 guard let self else { return }
                 let b = self.browsing
                 b.busy = false
-                guard let p else { b.nextLook = self.now + 60; return }
-                if b.pictures.count >= 20 { b.pictures.removeAll() }
-                b.pictures[host] = p
+                // A site that didn't draw still gets a page on her phone, with its name.
+                guard let shown = p ?? PhoneScreen.sketch(title: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host) else { return }
+                if let p { // only real pictures are kept, so a site that didn't draw gets another try next time
+                    if b.pictures.count >= 20 { b.pictures.removeAll() }
+                    b.pictures[host] = p
+                }
                 guard self.mayBrowse, self.frontApp() == browser.id else { return }
-                self.showBrowsePhone(.site(p), host: host)
+                self.showBrowsePhone(.site(shown), host: host)
             }
         }
     }
@@ -431,7 +493,7 @@ extension Pet {
         b.layer.isHidden = true
         b.layer.contents = nil
         b.demoUntil = 0
-        b.restUntil = now + (b.wasDemo ? 20 : Double.random(in: 180...420)) // every few minutes at most
+        b.restUntil = now + (b.wasDemo ? 10 : 180) // a few minutes between times
         b.wasDemo = false
     }
 
@@ -478,18 +540,20 @@ extension Pet {
         Browsing.queue.async { _ = Browsers.permission(b.id, ask: true) }
     }
 
-    /// The Demo buttons in Settings > Advanced: a page she browses, or the string toy. No permission needed.
+    /// The Demo buttons in Settings > Advanced: google.com on her phone, or the string toy. No permission needed, and no open browser.
     func demoBrowse(video: Bool) {
         let b = browsing
         b.demoUntil = now + 12
         if video { return showBrowsePhone(.video, for: 12) }
-        let page = URL(string: "https://en.m.wikipedia.org/wiki/Cat")!, key = "demo"
+        let page = URL(string: "https://www.google.com/")!, key = "demo"
         if let p = b.pictures[key] { return showBrowsePhone(.site(p), for: 12) }
+        // A made-up page right away, then the real one if it comes while she's still looking.
+        if let s = PhoneScreen.sketch(title: "google.com") { showBrowsePhone(.site(s), for: 12) }
         b.picture.take(page) { [weak self] p in
             guard let self, let p else { return }
             self.browsing.pictures[key] = p
-            self.browsing.demoUntil = self.now + 12
-            self.showBrowsePhone(.site(p), for: 12)
+            guard self.browsing.isUp, self.now < self.browsing.demoUntil else { return }
+            self.showBrowsePhone(.site(p), for: max(4, self.browsing.demoUntil - self.now))
         }
     }
 }
