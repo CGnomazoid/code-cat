@@ -145,6 +145,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var followHides = false, fullScreenHides = false  // why she's hidden: her assistant's app is closed, or something's full screen
     var nextFullScreenCheck = 0.0
     var dropTarget: DropTarget?       // the window she'd sit on if you let go now
+    var settingsPerch: (window: Int, back: CGPoint)?  // sitting on Settings, and where she was before
     var nextDropCheck = 0.0
     let dropGlow = DropGlow()
     var restingTick = 0
@@ -1142,10 +1143,12 @@ final class Pet: NSObject, NSWindowDelegate {
             updates: updates, update: { [weak self] in self?.updateNow() },
             dev: devActions), tab: tab)
         settings.onClose = { [weak self] in
+            self?.leftSettings()
             guard let self, let g = welcome.frame else { return }
             welcome.slide(to: screenArea.midX - g.width / 2, animate: !isCalm)
         }
         makeRoom()
+        DispatchQueue.main.async { [weak self] in self?.perchOnSettings() } // once the window is where it opens
     }
 
     @objc func choosePet(_ i: NSMenuItem) { usePet(i.representedObject as? PetShelf.Entry) }

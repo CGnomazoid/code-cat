@@ -178,6 +178,34 @@ extension Pet {
         return true
     }
 
+    /// When Settings opens she hops up on top of it, and goes back where she was when it closes. It's her own window, so no permission.
+    /// Not with Stay Put on, or while she's on the welcome guide.
+    func perchOnSettings() {
+        guard !stayPut, !hidden, home == nil, !carried, !dragging, let id = settings.windowNumber, var f = settings.frame, roaming.perch?.window != id else { return }
+        let area = screenArea(at: CGPoint(x: f.midX, y: f.maxY)), room = catSize.height * 0.95 + 8
+        if f.maxY + room > area.maxY { // no space above it: nudge it down, a little shorter if it has to be
+            let top = area.maxY - room
+            guard top - area.minY >= SettingsView.shortest else { return }
+            f = CGRect(x: f.minX, y: max(area.minY, top - f.height), width: f.width, height: min(f.height, top - area.minY))
+            settings.setFrame(f)
+        }
+        let w = Space.Window(frame: f, front: true, id: id, app: Bundle.main.bundleIdentifier ?? "")
+        guard let seat = perchSeat(on: w, x: f.maxX - catSize.width) else { return }
+        if settingsPerch == nil { settingsPerch = (id, feet) }
+        closeBubble(); thought.close(); stopRunning()
+        if roaming.perch != nil { getDown() }
+        climb((w, seat), pinned: true)
+    }
+
+    /// Settings closed: back to where she was, unless you've moved her since. Then her usual spots take over again.
+    func leftSettings() {
+        guard let s = settingsPerch else { return }
+        settingsPerch = nil
+        guard roaming.perch?.window == s.window || (run != nil && roaming.perch == nil) else { return }
+        getDown()
+        stepAside(to: s.back, in: screenArea(at: CGPoint(x: s.back.x, y: s.back.y + catSize.height / 2)))
+    }
+
     @objc func toggleStayPut() {
         let on = !stayPut
         store.set(on, forKey: "stayPut")

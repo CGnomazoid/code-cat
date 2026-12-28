@@ -552,7 +552,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     var content: NSView? { window?.contentView }
     var isOpen: Bool { window?.isVisible == true }
     var frame: NSRect? { window?.isVisible == true ? window?.frame : nil }
+    var windowNumber: Int? { window?.isVisible == true ? window?.windowNumber : nil }
     func move(to p: NSPoint) { window?.setFrameOrigin(p) }
+    func setFrame(_ r: NSRect) { window?.setFrame(r, display: true) }
     func windowWillClose(_ n: Notification) { onClose() }
     /// Opens at the height they left it.
     func windowDidEndLiveResize(_ n: Notification) {
