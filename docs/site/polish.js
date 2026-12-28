@@ -4,7 +4,7 @@
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // Fade-ins. Cards in a row arrive one after another.
-  const targets = [...document.querySelectorAll("main > section > h2, main > section > p, .features li, .pets li, .desk, .split > *, .steps, .note, .treats-wrap")];
+  const targets = [...document.querySelectorAll("main > section > h2, .launch video, main > section > p, .features li, .pets li, .desk, .split > *, .steps, .note, .treats-wrap")];
   targets.forEach(el => {
     el.classList.add("reveal");
     const sibs = el.parentElement ? [...el.parentElement.children].filter(c => c.matches("li")) : [];
