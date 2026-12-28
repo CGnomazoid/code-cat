@@ -41,6 +41,8 @@ final class WelcomeModel: ObservableObject {
     @Published var pocket: PocketPet?              // for the iPhone page
     @Published var size = 1.5
     @Published var floor = WelcomeView.floor      // grows when a page has more in it than fits
+    var tallest = CGFloat.greatestFiniteMagnitude  // the most the screen allows, set by the window
+    var sized = false                             // they've dragged the window to a height of their own, so it stays there
     @Published private(set) var chosen: Sprites?  // the pet they picked in the guide
     @Published var roams = false                  // moves out of the way
     var original = PetShelf.firstName             // what it's called before the guide changes it
@@ -144,12 +146,12 @@ struct WelcomeView: View {
                 switch model.page {
                 case .name: meet
                 case .start: start
-                case .have: have
+                case .have: page(padded: false) { have.frame(maxWidth: .infinity) }
                 case .make: make
                 case .website: website
-                case .ready: ready
-                case .see: see
-                case .phone: phone
+                case .ready: page(padded: false) { ready.frame(maxWidth: .infinity) }
+                case .see: page(padded: false) { see.frame(maxWidth: .infinity) }
+                case .phone: page(padded: false) { phone.frame(maxWidth: .infinity) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -170,7 +172,9 @@ struct WelcomeView: View {
 
     /// Taller for a page that doesn't fit, and back down for one that does, never under the usual height.
     private func fit(_ more: CGFloat) {
-        let want = max(Self.floor, (model.floor + more).rounded())
+        guard !model.sized else { return }
+        // Never past what the screen allows, or growing and being cut back would chase each other.
+        let want = min(model.tallest, max(min(Self.floor, model.tallest), (model.floor + more).rounded()))
         guard abs(more) > 2, abs(want - model.floor) > 2 else { return }
         model.floor = want
         actions.refit()
@@ -384,7 +388,7 @@ struct WelcomeView: View {
                         Button("Open in Claude") { NSWorkspace.shared.open(PetMaker.claudeLink(p)) }.buttonStyle(GuideButton(main: true))
                         CopyButton(text: p)
                     }
-                    PromptBox(text: p, height: 110)
+                    PromptBox(text: p, height: 64)
                 }
                 bringBack(3, "Claude")
             } else if model.hasApp {
@@ -402,7 +406,7 @@ struct WelcomeView: View {
                         Button("Open in ChatGPT") { NSWorkspace.shared.open(PetMaker.link(p)) }.buttonStyle(GuideButton(main: true))
                         CopyButton(text: p)
                     }
-                    PromptBox(text: p, height: 110)
+                    PromptBox(text: p, height: 64)
                 }
                 bringBack(4, "ChatGPT")
             } else {
@@ -550,11 +554,11 @@ struct WelcomeView: View {
         .padding(14).background { Panel() }
     }
 
-    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+    private func page(padded: Bool = true, @ViewBuilder _ content: () -> some View) -> some View {
         let inside = content()
         return GeometryReader { room in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) { inside }.padding(.horizontal, 32).padding(.vertical, 12)
+                VStack(alignment: .leading, spacing: 14) { inside }.padding(.horizontal, padded ? 32 : 0).padding(.vertical, 12)
                     .background { GeometryReader { g in Color.clear.preference(key: Overflow.self, value: g.size.height - room.size.height) } }
                     .frame(maxWidth: .infinity, minHeight: room.size.height) // short pages sit in the middle
             }
@@ -798,7 +802,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
               resize: @escaping (Double) -> Void = { _ in }, rename: @escaping (String) -> Void = { _ in }, setGender: @escaping (Gender) -> Void = { _ in }, preview: @escaping (PetShelf.Entry?) -> Void = { _ in }, roam: @escaping (Bool, Bool) -> Void = { _, _ in },
               usePet: @escaping (PetShelf.Entry?) -> Void) {
         if window?.isVisible != true || model != nil {
-            let w = window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            let w = window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Your Code Cat"
             w.isReleasedWhenClosed = false
             w.titlebarAppearsTransparent = true
@@ -811,7 +815,9 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
                                   close: { [weak self] in self?.close() }, refit: { [weak self] in self?.refit() }), current: current))
             host.sizingOptions = [] // or it adds the title bar's height
             w.contentViewController = host
+            if let a = area ?? NSScreen.main?.visibleFrame { m.tallest = Self.tallest(a, m.size); m.floor = min(m.floor, m.tallest) }
             w.setContentSize(WelcomeView.size(for: m.size, floor: m.floor))
+            limit(w, m)
             w.center()
             if let a = area {
                 w.setFrameOrigin(NSPoint(x: a.midX - w.frame.width / 2, y: max(a.minY, a.midY - w.frame.height / 2)))
@@ -827,7 +833,7 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     func fit(_ scale: Double, in a: NSRect) {
         guard isOpen, let w = window else { return }
         model?.size = scale
-        if let m = model { m.floor = min(m.floor, max(WelcomeView.floor, a.height - 104 * scale - 40)) }
+        if let m = model { m.tallest = Self.tallest(a, scale); m.floor = min(m.floor, m.tallest); limit(w, m) }
         var f = w.frame
         f.size = WelcomeView.size(for: scale, floor: model?.floor ?? WelcomeView.floor)
         f.origin.y = max(a.minY, min(f.minY, a.maxY - f.height))
@@ -837,7 +843,8 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
     func refit() {
         guard isOpen, let w = window, let m = model else { return }
         let a = w.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? w.frame
-        m.floor = min(m.floor, max(WelcomeView.floor, a.height - 104 * m.size - 40))
+        m.tallest = Self.tallest(a, m.size)
+        m.floor = min(m.floor, m.tallest)
         var f = w.frame
         f.size = WelcomeView.size(for: m.size, floor: m.floor)
         guard abs(f.height - w.frame.height) > 1 else { return }
@@ -852,6 +859,22 @@ final class WelcomeWindow: NSObject, NSWindowDelegate {
         onMove()
     }
     func windowDidMove(_ n: Notification) { onMove() }
+
+    /// The window stays well short of the screen's height, on every page and with her at any size. Past that the page scrolls.
+    static func tallest(_ a: NSRect, _ scale: Double) -> CGFloat { max(380, (a.height * 0.82 - 104 * scale - 40).rounded()) }
+    /// Only the height can be dragged: down to where the buttons still fit, up to the screen.
+    private func limit(_ w: NSWindow, _ m: WelcomeModel) {
+        let room = WelcomeView.size(for: m.size, floor: 0).height
+        w.contentMinSize = NSSize(width: 580, height: room + 380)
+        w.contentMaxSize = NSSize(width: 580, height: CGFloat.greatestFiniteMagnitude)
+    }
+    /// Dragged to another height: the page fits itself in, scrolling if it has to, and she stays on top.
+    func windowDidResize(_ n: Notification) {
+        guard let w = window, let m = model, w.inLiveResize else { return }
+        m.sized = true
+        m.floor = max(380, (w.contentView?.bounds.height ?? w.frame.height) - WelcomeView.size(for: m.size, floor: 0).height)
+        onMove()
+    }
     func windowWillClose(_ n: Notification) { onClose() }
     var frame: NSRect? { isOpen ? window?.frame : nil }
     var isOpen: Bool { window?.isVisible == true }
