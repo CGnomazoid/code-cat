@@ -368,13 +368,7 @@ private struct BrainSettings: View {
                 ButtonRow(brain.missing) { if let u = brain.download { Button("Get \(brain.name)") { NSWorkspace.shared.open(u) } } }
             }
             if brain == .ollama {
-                Section {
-                    if models.isEmpty {
-                        ButtonRow("Model") { Button("Start Ollama") { Task { await load(waking: true) } } }
-                    } else {
-                        Picker("Model", selection: $ollamaModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }.tint(palette.accent)
-                    }
-                } footer: { status.map { Text($0) } }
+                Section { LocalModelMenu() } footer: { Text("Your pet answers with this model, right on your Mac.") }
             }
             if brain == .server {
                 Section {

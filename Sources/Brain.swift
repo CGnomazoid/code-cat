@@ -187,7 +187,9 @@ final class Chat {
             for try await l in lines.lines { said += l; if said.count > 2000 { break } }
             throw PetProblem(errorDescription: Server.complaint(said) ?? "The server said no (\((response as? HTTPURLResponse)?.statusCode ?? 0)).")
         }
-        var raw = ""
+        var raw = "", pondering = false
+        // While a model reasons before it answers, she says so instead of showing the reasoning.
+        func ponder() { if !pondering { pondering = true; onText(Self.thinkingLine) } }
         for try await line in lines.lines {
             try Task.checkCancellation()
             let json = line.hasPrefix("data:") ? line.dropFirst(5).trimmingCharacters(in: .whitespaces) : line
@@ -195,14 +197,20 @@ final class Chat {
             guard let d = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { continue }
             if let problem = Server.complaint(json) { throw PetProblem(errorDescription: problem) }
             let choice = (d["choices"] as? [[String: Any]])?.first
-            let piece = (choice?["delta"] as? [String: Any])?["content"] as? String ?? (d["message"] as? [String: Any])?["content"] as? String ?? ""
+            let delta = choice?["delta"] as? [String: Any], said = d["message"] as? [String: Any]
+            let piece = delta?["content"] as? String ?? said?["content"] as? String ?? ""
+            // Ollama sends reasoning as "thinking"; OpenAI-style servers as "reasoning_content" or "reasoning".
+            let reasoning = said?["thinking"] as? String ?? delta?["reasoning_content"] as? String ?? delta?["reasoning"] as? String ?? ""
+            if piece.isEmpty, !reasoning.isEmpty, Self.withoutThinking(raw).isEmpty { ponder(); continue }
             guard !piece.isEmpty else { continue }
             raw += piece
             let shown = Self.withoutThinking(raw)
-            if !shown.isEmpty { onText(shown) }
+            if !shown.isEmpty { onText(shown) } else if raw.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<think>") { ponder() }
         }
         return Self.withoutThinking(raw)
     }
+
+    static let thinkingLine = "Let me think about that…"
 
     /// Some models write their reasoning first, between think tags.
     nonisolated static func withoutThinking(_ s: String) -> String {

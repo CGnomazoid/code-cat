@@ -312,6 +312,7 @@ struct WelcomeView: View {
                 if let u = b.download { Button("Get \(b.name)") { NSWorkspace.shared.open(u) }.buttonStyle(GuideButton()) }
                 if b == .server { Button("Set It Up…") { actions.talkTo(b); actions.setUpServer() }.buttonStyle(GuideButton()) }
             }
+            if b == .ollama, model.ready.contains(b) { LocalModelMenu().padding(.top, 2) }
         }
         .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
     }
