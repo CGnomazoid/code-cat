@@ -170,7 +170,8 @@ final class Chat {
             if picture != nil, try await !Ollama.canSee(model) { throw PetProblem(errorDescription: "\(model) can't look at pictures. Pick a model that can in Settings.") }
             request = URLRequest(url: Ollama.base.appending(path: "api/chat"))
             body["model"] = model
-            body["think"] = false // straight to the answer
+            // Straight to the answer, unless they ticked Think first for this model in Settings.
+            body["think"] = OllamaThinking.isOn(model, store) && (await Ollama.thinkers()).contains(model)
         } else {
             request = URLRequest(url: try Server.url(store.string(forKey: "serverURL") ?? "", "chat/completions"))
             guard let model = store.string(forKey: "serverModel"), !model.isEmpty else { throw PetProblem(errorDescription: "Choose a model in Settings first.") }
@@ -238,6 +239,14 @@ enum Ollama {
         struct Tags: Decodable { struct M: Decodable { let name: String; let capabilities: [String]? }; let models: [M] }
         let (d, _) = try await Server.session.data(from: base.appending(path: "api/tags"))
         return try JSONDecoder().decode(Tags.self, from: d).models.first { $0.name == model }?.capabilities?.contains("vision") ?? true
+    }
+
+    /// Models that can reason before answering, for the Think first checkbox.
+    static func thinkers() async -> Set<String> {
+        struct Tags: Decodable { struct M: Decodable { let name: String; let capabilities: [String]? }; let models: [M] }
+        guard let (d, _) = try? await Server.session.data(from: base.appending(path: "api/tags")),
+              let t = try? JSONDecoder().decode(Tags.self, from: d) else { return [] }
+        return Set(t.models.filter { $0.capabilities?.contains("thinking") == true }.map(\.name))
     }
 
     /// Models sitting in memory right now.

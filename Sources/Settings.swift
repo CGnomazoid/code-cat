@@ -368,7 +368,7 @@ private struct BrainSettings: View {
                 ButtonRow(brain.missing) { if let u = brain.download { Button("Get \(brain.name)") { NSWorkspace.shared.open(u) } } }
             }
             if brain == .ollama {
-                Section { LocalModelMenu() } footer: { Text("Your pet answers with this model, right on your Mac.") }
+                Section { LocalModelMenu(list: true) } footer: { Text("Your pet answers with this model, right on your Mac.") }
             }
             if brain == .server {
                 Section {
