@@ -18,7 +18,14 @@ Needs a Mac with an Apple chip (M1 or later) on macOS 26 or later.
 2. Open **Code Cat.dmg** and drag **Code Cat** onto **Applications**.
 3. Open Code Cat from your Applications folder.
 
-**Your Mac will block it the first time,** because I don't pay Apple 100 dollars a year to register it. The warning doesn't mean anything was found. Click **Done** (not Move to Trash), then open **System Settings › Privacy & Security**, scroll to **Security** and click **Open Anyway** next to Code Cat. You only do this once per download. If the button isn't there, open Code Cat again first.
+Code Cat is signed and notarized by Apple, so it opens like any other app you download. The first time, your Mac asks whether you want to open an app from the internet; click **Open**.
+
+<details>
+<summary>If your Mac blocks it</summary>
+
+That only happens with a copy that wasn't notarized, like a release from before December 2026. Click **Done** (not Move to Trash), then open **System Settings › Privacy & Security**, scroll to **Security** and click **Open Anyway** next to Code Cat. If the button isn't there, open Code Cat again first.
+
+</details>
 
 To talk to Claude you need the free [Claude app](https://claude.ai/download).
 
@@ -111,7 +118,7 @@ There's no account and no server, and I don't collect anything. Messages go only
 
 Found a bug or have an idea? Email code.cat.feedback@icloud.com, [open an issue](https://github.com/CGnomazoid/code-cat/issues/new), or use **Settings › Feedback** in the app.
 
-Code Cat is free and always will be. If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee.com/code_cat). Tips go toward an Apple Developer account first, which gets rid of that first-time warning, makes updates smoother and could put her on the App Store. Someday maybe an iPhone app, too.
+Code Cat is free and always will be. If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee.com/code_cat). Tips help pay for the yearly Apple Developer account that keeps her signed and checked by Apple, and could put her on the App Store. Someday maybe an iPhone app, too.
 
 ---
 
@@ -126,19 +133,21 @@ git checkout nightly        # where new work lands; main is the release
 ./make-dmg.sh               # builds, signs and packages Code Cat.dmg (./build.sh just builds the app)
 ```
 
-Work goes to `nightly`; merging into `main` builds, signs and publishes a release. Changes that only touch the website (`docs/`), docs or `tools/` don't make a release. Builds from anything but `main` get a Developer page in Settings with a reset button. To publish a release from your Mac instead, run `./release.sh`: it asks for the version, title and notes, builds a signed DMG from `main`, checks it and publishes it (needs `gh` signed in and the certificate in your keychain).
+Work goes to `nightly`; merging into `main` builds, signs and publishes a release. Changes that only touch the website (`docs/`), docs or `tools/` don't make a release. Builds from anything but `main` get a Developer page in Settings with a reset button. To publish a release from your Mac instead, run `./release.sh`: it asks for the version, title and notes, builds a signed, notarized DMG from `main`, checks it and publishes it (needs `gh` signed in, the Developer ID certificate in your keychain and a notary profile; see [SIGNING.md](SIGNING.md)).
 
 <details>
 <summary>Signing</summary>
 
-Your Mac remembers permissions by the certificate an app is signed with, so ad-hoc builds lose them every time. `build.sh` and `make-dmg.sh` sign with a certificate named **Code Cat Signing** when your keychain has one. To make one: Keychain Access › Certificate Assistant › Create a Certificate, Identity Type **Self Signed Root**, Certificate Type **Code Signing**. Set `CODECAT_SIGN_ID` to use another (or `-` for ad hoc). Releases are signed on GitHub from the `MACOS_CERTIFICATE` and `MACOS_CERTIFICATE_PWD` secrets; without them, as in a fork, they're ad hoc.
+Releases are signed with a Developer ID certificate, use the hardened runtime, and are notarized by Apple, with the ticket stapled to both the app and the disk image. Your Mac remembers permissions by the certificate an app is signed with, so updates keep them.
+
+Building it yourself needs no certificate: `build.sh` and `make-dmg.sh` sign ad hoc when your keychain has none, and the app works the same, though macOS asks for permissions again after each build. To keep them between your own builds, make a self-signed certificate named **Code Cat Signing** (Keychain Access › Certificate Assistant › Create a Certificate, Identity Type **Self Signed Root**, Certificate Type **Code Signing**). Set `CODECAT_SIGN_ID` to pick a certificate (or `-` for ad hoc). [SIGNING.md](SIGNING.md) covers the release setup: the certificate, notarization and the GitHub secrets.
 
 </details>
 
 <details>
 <summary>How updates are checked</summary>
 
-Before anything is replaced, she checks that the release and file came from this project on GitHub over HTTPS, that the file matches GitHub's SHA-256 fingerprint, and that what's inside is Code Cat, undamaged and newer. The new copy is built beside the old one and they swap in one step; if it doesn't start and report back within 30 seconds, they swap back. This doesn't protect you if someone takes over this GitHub account, so leave automatic updates off if you'd rather look first.
+Before anything is replaced, she checks that the release and file came from this project on GitHub over HTTPS, that the file matches GitHub's SHA-256 fingerprint, and that what's inside is Code Cat, undamaged and newer. The new copy is built beside the old one and they swap in one step; if it doesn't start and report back within 30 seconds, they swap back. Releases are also signed with a Developer ID and notarized by Apple, and a signed copy only takes an update signed by the same developer, so taking over this GitHub account alone isn't enough to slip in a different app. Leave automatic updates off if you'd rather look first.
 
 </details>
 

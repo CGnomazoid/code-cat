@@ -68,25 +68,51 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
 if [[ -z "$VERSION" && -n "$BRANCH" && "$BRANCH" != main && "$BRANCH" != HEAD ]]; then
   run plutil -insert CodeCatBranch -string "$BRANCH $(git rev-parse --short HEAD)" "$A/Info.plist"
 fi
-# macOS ties permissions (Accessibility, Screen Recording, microphone) to the signing certificate.
-# Signing every build with the same certificate keeps them; ad-hoc signing is new each build and loses them.
-# The certificate is "Code Cat Signing" (self-signed, made in Keychain Access). Set CODECAT_SIGN_ID to use
-# another, or to "-" for ad-hoc. Without it (another Mac, GitHub's build) she falls back to ad-hoc.
+# Signing. Releases are signed with a Developer ID Application certificate, which is what Apple's notary
+# service (make-dmg.sh) needs, and which macOS also ties Code Cat's permissions to, so they survive updates.
+# Picks, in order: CODECAT_SIGN_ID if set (a name, part of one, or a fingerprint; "-" for ad hoc), then a
+# Developer ID Application certificate, then a self-signed "Code Cat Signing" (handy for contributors who
+# want to keep permissions between their own builds), then ad hoc. Ad-hoc builds work fine; macOS just
+# asks for permissions again after each one. See SIGNING.md.
 step "Signing"
-WANT=${CODECAT_SIGN_ID:-${SIGN:-Code Cat Signing}}
-# Signed by fingerprint, so two certificates with the same name can't make codesign refuse.
-ID=""; [[ "$WANT" == - ]] && ID=-
-[[ -z "$ID" ]] && ID=$(security find-identity -p codesigning 2>/dev/null | awk -v n="\"$WANT\"" -v h=" $WANT " 'index($0, n) || index($0, h) {print $2; exit}')
-if [[ -z "$ID" ]]; then
-  # An Apple Development certificate carries its owner's name, so the DMG never uses one.
-  [[ -z "$CODECAT_NO_DEV_CERT" ]] && ID=$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')
-  HOW="ad hoc"; [[ -n "$ID" ]] && HOW="with your Apple Development certificate"
-  say "WARNING: no \"$WANT\" certificate in your keychain, so this build is signed $HOW"
-  say "         and macOS may ask for Code Cat's permissions again. To sign it, double-click your"
-  say "         Code Cat Signing .p12 (from your password manager) to add it to Keychain, then build again."
-  ID=${ID:--}
+WANT=${CODECAT_SIGN_ID:-$SIGN}
+ID=""; KIND=""
+if [[ "$WANT" == - ]]; then
+  ID=-; KIND="ad hoc"
+elif [[ -n "$WANT" ]]; then
+  # Signed by fingerprint, so two certificates with the same name can't make codesign refuse.
+  ID=$(security find-identity -p codesigning 2>/dev/null | awk -v w="$WANT" 'index($0, w) {print $2; exit}')
+  [[ -z "$ID" ]] && { say "No signing certificate in your keychain matches CODECAT_SIGN_ID=\"$WANT\"."; exit 1; }
+  KIND="with $WANT"
+else
+  # -v: only ones that are valid right now, so an expired certificate from an old membership is skipped.
+  DEVIDS=$(security find-identity -v -p codesigning 2>/dev/null | grep -F '"Developer ID Application: ' || true)
+  if [[ -n "$DEVIDS" ]]; then
+    ID=$(print -r -- "$DEVIDS" | awk '{print $2; exit}')
+    KIND="with Developer ID"
+    (( $(print -r -- "$DEVIDS" | wc -l) > 1 )) && say "Note: more than one Developer ID certificate; using the first. Set CODECAT_SIGN_ID to pick."
+  else
+    ID=$(security find-identity -p codesigning 2>/dev/null | awk '/"Code Cat Signing"/ {print $2; exit}')
+    [[ -n "$ID" ]] && KIND="with Code Cat Signing"
+  fi
+  if [[ -z "$ID" && -z "$CODECAT_NO_DEV_CERT" ]]; then
+    # An Apple Development certificate is fine on your own Mac; make-dmg.sh never uses one.
+    ID=$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: /{print $2; exit}')
+    [[ -n "$ID" ]] && KIND="with your Apple Development certificate"
+  fi
+  if [[ -z "$ID" ]]; then
+    ID=-; KIND="ad hoc"
+    say "Note: no signing certificate in your keychain, so this build is signed ad hoc. It works the same,"
+    say "      but macOS asks for Code Cat's permissions again after each build. See SIGNING.md."
+  fi
 fi
-run codesign --force --sign "$ID" "$APP"
+# The hardened runtime (required for notarization) is on for every build, so what you test is what ships.
+# Copies going out (make-dmg.sh sets CODECAT_DISTRIBUTE) get Apple's secure timestamp, which notarization
+# also requires; everyday builds skip it so they work offline.
+TS=--timestamp=none
+[[ -n "$CODECAT_DISTRIBUTE" && "$ID" != - ]] && TS=--timestamp
+run codesign --force --sign "$ID" --options runtime --entitlements CodeCat.entitlements $TS "$APP"
+say "Signed $KIND."
 [[ -n "$CC_NESTED" ]] && exit 0
 finish "Built $APP"
 [[ "$1" == check ]] && { mkdir -p "$2"; "$A/MacOS/CodeCat" --check "${2:a}" ${3:+"${3:a}"}; }

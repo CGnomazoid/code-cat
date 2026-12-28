@@ -26,7 +26,7 @@ concurrency:
 jobs:
   release:
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 60  # notarizing waits on Apple, twice
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       GH_TOKEN: ${{ github.token }}
@@ -59,9 +59,11 @@ jobs:
           echo "VERSION=${major:-1}.${minor:-0}.$(( ${patch:-0} + 1 ))" >> "$GITHUB_ENV"
           echo "LAST=$last" >> "$GITHUB_ENV"
 
-      # The "Code Cat Signing" certificate, so updates keep the permissions people gave the last version.
-      # It lives in two repository secrets: MACOS_CERTIFICATE (the .p12, base64) and MACOS_CERTIFICATE_PWD.
-      # It goes into a throwaway keychain that the last step deletes. Without the secrets, builds are ad hoc.
+      # The Developer ID Application certificate, so Apple can notarize the release and updates keep the
+      # permissions people gave the last version. Two repository secrets: MACOS_CERTIFICATE (the .p12, base64)
+      # and MACOS_CERTIFICATE_PWD. It goes into a throwaway keychain that the last step deletes.
+      # Without the secrets (a fork), builds are ad hoc and not notarized. An old self-signed "Code Cat Signing"
+      # certificate still works there too, but that release isn't notarized. See SIGNING.md.
       - name: Load the signing certificate
         if: env.VERSION
         env:
@@ -69,8 +71,9 @@ jobs:
           MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
         run: |
           if [[ -z "$MACOS_CERTIFICATE" || -z "$MACOS_CERTIFICATE_PWD" ]]; then
-            echo "::warning::No signing certificate in this repository's secrets, so this release is signed ad hoc and updates will ask for permissions again."
+            echo "::warning::No signing certificate in this repository's secrets, so this release is signed ad hoc, isn't notarized, and updates will ask for permissions again."
             echo "CODECAT_SIGN_ID=-" >> "$GITHUB_ENV"
+            echo "SIGNED_AS=adhoc" >> "$GITHUB_ENV"
             exit 0
           fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
@@ -83,12 +86,55 @@ jobs:
           security unlock-keychain -p "$kcpass" "$keychain"
           security import "$p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PWD" -f pkcs12 -T /usr/bin/codesign >/dev/null
           rm -f "$p12"
+          # Apple's Developer ID intermediates, so codesign can build the whole chain whichever one issued the certificate.
+          for ca in DeveloperIDG2CA DeveloperIDCA; do
+            curl -fsSL "https://www.apple.com/certificateauthority/$ca.cer" -o "$RUNNER_TEMP/$ca.cer" \
+              && security import "$RUNNER_TEMP/$ca.cer" -k "$keychain" >/dev/null 2>&1 || true
+          done
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          security find-identity -p codesigning "$keychain" | grep -qF '"Code Cat Signing"' \
-            || { echo "::error::The certificate in MACOS_CERTIFICATE isn't named Code Cat Signing."; exit 1; }
-          echo "CODECAT_SIGN_ID=Code Cat Signing" >> "$GITHUB_ENV"
           echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          # Signed by fingerprint; the certificate's name (the account holder's) never goes in the logs.
+          id=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: /{print $2; exit}')
+          if [[ -n "$id" ]]; then
+            echo "CODECAT_SIGN_ID=$id" >> "$GITHUB_ENV"
+            echo "SIGNED_AS=devid" >> "$GITHUB_ENV"
+            echo "CODECAT_REQUIRE_NOTARIZE=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if security find-identity -p codesigning "$keychain" | grep -qF '"Code Cat Signing"'; then
+            echo "::warning::MACOS_CERTIFICATE still holds the old self-signed Code Cat Signing certificate, so this release isn't notarized. Replace it with your Developer ID Application .p12 (SIGNING.md)."
+            echo "CODECAT_SIGN_ID=Code Cat Signing" >> "$GITHUB_ENV"
+            echo "SIGNED_AS=selfsigned" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "::error::The certificate in MACOS_CERTIFICATE isn't a valid Developer ID Application certificate (it may have expired)."
+          exit 1
+
+      # Notarization signs in with an App Store Connect API key: APPLE_API_KEY (the .p8 file, base64),
+      # APPLE_API_KEY_ID and APPLE_API_ISSUER_ID. Or, instead, an Apple ID: APPLE_ID, APPLE_TEAM_ID and
+      # APPLE_APP_PASSWORD (an app-specific password from account.apple.com).
+      - name: Load the notary credentials
+        if: env.VERSION && env.SIGNED_AS == 'devid'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [[ -n "$APPLE_API_KEY" && -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER_ID" ]]; then
+            key="$RUNNER_TEMP/notary-key.p8"
+            printf '%s' "$APPLE_API_KEY" | base64 --decode > "$key"
+            { echo "APPLE_API_KEY_PATH=$key"; echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"; echo "APPLE_API_ISSUER_ID=$APPLE_API_ISSUER_ID"; } >> "$GITHUB_ENV"
+          elif [[ -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_PASSWORD" ]]; then
+            echo "::add-mask::$APPLE_APP_PASSWORD"
+            { echo "APPLE_ID=$APPLE_ID"; echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"; echo "APPLE_APP_PASSWORD=$APPLE_APP_PASSWORD"; } >> "$GITHUB_ENV"
+          else
+            echo "::error::The release is signed with Developer ID but there are no notary secrets. Add APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER_ID (SIGNING.md)."
+            exit 1
+          fi
 
       - name: Build Code Cat.dmg
         if: env.VERSION
@@ -101,12 +147,22 @@ jobs:
           hdiutil attach -quiet -readonly -nobrowse -mountpoint "$disk" "Code Cat.dmg"
           app="$disk/Code Cat.app"
           codesign --verify --deep --strict "$app"
-          if [[ "$CODECAT_SIGN_ID" == - ]]; then
-            codesign -dv "$app" 2>&1 | grep -q '^Signature=adhoc'
-          else
-            codesign -dv --verbose=2 "$app" 2>&1 | grep -qx 'Authority=Code Cat Signing' \
-              || { echo "::error::Code Cat.app isn't signed with Code Cat Signing."; codesign -dv --verbose=2 "$app"; exit 1; }
-          fi
+          sig=$(codesign -dv --verbose=2 "$app" 2>&1)
+          case "$SIGNED_AS" in
+            adhoc) grep -q '^Signature=adhoc' <<< "$sig" ;;
+            selfsigned) grep -qx 'Authority=Code Cat Signing' <<< "$sig" \
+              || { echo "::error::Code Cat.app isn't signed with Code Cat Signing."; exit 1; } ;;
+            devid)
+              grep -q '^Authority=Developer ID Application: ' <<< "$sig" \
+                || { echo "::error::Code Cat.app isn't signed with Developer ID."; exit 1; }
+              grep -q 'flags=.*(runtime)' <<< "$sig" \
+                || { echo "::error::Code Cat.app doesn't have the hardened runtime."; exit 1; }
+              # What Gatekeeper checks when someone opens the download and then the app.
+              xcrun stapler validate "Code Cat.dmg"
+              xcrun stapler validate "$app"
+              spctl --assess --type open --context context:primary-signature "Code Cat.dmg"
+              spctl --assess --type exec "$app" ;;  # no -v, which would print the certificate holder's name
+          esac
           [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" == "$VERSION" ]]
           [[ -L "$disk/Applications" && -s "$disk/.DS_Store" && -s "$disk/.VolumeIcon.icns" ]]
           hdiutil detach -quiet "$disk"
@@ -123,7 +179,11 @@ jobs:
             echo
             echo "**To install,** download **Code Cat.dmg** below, open it, and drag Code Cat onto Applications. You need a Mac with an Apple chip (M1 or later) and macOS 26 or later."
             echo
-            echo "**The first time you open it, your Mac will block it.** Apple hasn't checked this app. The README shows [how to get past the warning](https://github.com/$GITHUB_REPOSITORY#getting-past-the-security-warning)."
+            if [[ "$SIGNED_AS" == devid ]]; then
+              echo "Code Cat is signed and notarized by Apple, so it opens like any other app you download."
+            else
+              echo "**The first time you open it, your Mac will block it.** Apple hasn't checked this build. The README shows [how to get past the warning](https://github.com/$GITHUB_REPOSITORY#install)."
+            fi
           } > notes.md
           gh release create "v$VERSION" "Code Cat.dmg#Code Cat.dmg" --target "$GITHUB_SHA" --title "Code Cat $VERSION" --notes-file notes.md
 
@@ -141,8 +201,8 @@ jobs:
             gh release delete "$tag" --yes
           done
 
-      - name: Delete the signing keychain
+      - name: Delete the signing keychain and notary key
         if: always()
         run: |
           [[ -n "$SIGNING_KEYCHAIN" ]] && security delete-keychain "$SIGNING_KEYCHAIN" || true
-          rm -f "$RUNNER_TEMP/signing.p12"
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/notary-key.p8"

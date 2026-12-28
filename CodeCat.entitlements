@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What Code Cat may ask for under the hardened runtime, which notarization requires.
+     Each one still needs the person's yes in a macOS prompt; these only let the app ask.
+     audio-input: dictation, and following the beat of the music app (Core Audio taps).
+     apple-events: Browse along (asks the browser for the page's address) and the music Demo button. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.device.audio-input</key><true/>
+	<key>com.apple.security.automation.apple-events</key><true/>
+</dict>
+</plist>

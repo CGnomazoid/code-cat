@@ -248,7 +248,7 @@ private struct SupportSettings: View {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Code Cat is free, and I make it on my own.").font(.headline)
-                    Text("Tips help pay for an Apple Developer account, which would make updates smoother, without permission prompts after each one, and could bring Code Cat to the App Store. Someday I might make an iPhone app too, so you can take \(name) with you, with more than a widget can do.")
+                    Text("Tips help pay for the yearly Apple Developer account that keeps Code Cat signed and checked by Apple, so updates go in without new permission prompts, and could bring it to the App Store. Someday I might make an iPhone app too, so you can take \(name) with you, with more than a widget can do.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button { NSWorkspace.shared.open(Support.page) } label: { Label("Buy \(name) Treats…", systemImage: "heart.fill") }
                         .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)

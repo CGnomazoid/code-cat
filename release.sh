@@ -5,7 +5,8 @@
 # publishes once you say yes. Always builds main as it is on GitHub, in a separate fresh copy, so
 # whatever you have open in this folder (nightly, unsaved work) never ends up in a release, and
 # you're still on your branch afterwards.
-# Needs: gh (signed in: gh auth login) and the "Code Cat Signing" certificate in your keychain.
+# Needs: gh (signed in: gh auth login), your Developer ID Application certificate in your keychain,
+# and the code-cat-notary profile for Apple's notary service. SIGNING.md sets both up.
 set -e
 cd "$(dirname "$0")"
 REPO=CGnomazoid/code-cat
@@ -54,13 +55,18 @@ if git rev-parse -q --verify main >/dev/null && [[ -n "$(git rev-list origin/mai
   ask_yes "Go on without them?" n || exit 1
 fi
 SIGNED=1
-if security find-identity -p codesigning 2>/dev/null | grep -qF '"Code Cat Signing"'; then
-  ok "Code Cat Signing certificate is in your keychain"
+if security find-identity -v -p codesigning 2>/dev/null | grep -qF '"Developer ID Application: '; then
+  ok "Developer ID Application certificate is in your keychain"
+  source tools/notarize.sh
+  notary_ready || die "There's no way to sign in to Apple's notary service. Save it once with:
+      xcrun notarytool store-credentials $NOTARY_PROFILE --key /path/to/AuthKey_XXXX.p8 --key-id XXXX --issuer XXXX
+    (SIGNING.md has the details.)"
+  ok "Can sign in to Apple's notary service"
 else
   SIGNED=""
-  warn "The Code Cat Signing certificate isn't in your keychain."
-  say  "    Double-click your Code Cat Signing .p12 (from your password manager) to add it, then run this again."
-  say  "    Without it, people who update have to allow Code Cat's permissions again."
+  warn "There's no valid Developer ID Application certificate in your keychain."
+  say  "    Double-click your Developer ID .p12 (from your password manager) to add it, then run this again."
+  say  "    Without it the release isn't notarized: Macs block it the first time, and updates lose permissions."
   ask_yes "Release it unsigned anyway?" n || exit 1
 fi
 
@@ -91,15 +97,18 @@ if [[ -n $USE_DMG ]]; then
   DMG_BRANCH=$(plutil -extract CodeCatBranch raw "$P" 2>/dev/null || true)
   DMG_COMMIT=$(plutil -extract CodeCatCommit raw "$P" 2>/dev/null || true)
   DMG_SIGNER=$(codesign -dv --verbose=2 "$T/peek/Code Cat.app" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)
+  DMG_STAPLED=""; xcrun stapler validate -q "$T/out/Code.Cat.dmg" >/dev/null 2>&1 && DMG_STAPLED=1
   hdiutil detach -quiet "$T/peek"
   say "  Version   ${DMG_VERSION:-unknown}"
   if [[ -n $DMG_BRANCH ]]; then say "  Built from ${DMG_BRANCH}"
   elif [[ -n $DMG_COMMIT ]]; then say "  Built from commit ${DMG_COMMIT:0:7}"
   else say "  Built from ${D}not recorded${R}"; fi
   say "  Signed by ${DMG_SIGNER:-nobody (ad hoc)}"
+  [[ -n $DMG_STAPLED ]] && say "  Notarized yes, ticket stapled" || say "  Notarized ${YE}no${R}"
   [[ -n $DMG_BRANCH ]] && die "That's a development build of ${DMG_BRANCH%% *}, not a release. Run without --skip-build and I'll build main."
   [[ $DMG_VERSION =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || die "Can't read the DMG's version."
-  [[ -n $SIGNED && $DMG_SIGNER != "Code Cat Signing" ]] && die "It isn't signed with Code Cat Signing. Run without --skip-build and I'll build a signed one."
+  [[ -n $SIGNED && $DMG_SIGNER != "Developer ID Application: "* ]] && die "It isn't signed with Developer ID. Run without --skip-build and I'll build a signed one."
+  [[ -n $SIGNED && -z $DMG_STAPLED ]] && die "It isn't notarized. Run without --skip-build and I'll build and notarize it."
   if [[ -n $DMG_COMMIT ]]; then
     [[ $DMG_COMMIT == *-dirty ]] && die "It was built with changes that weren't committed. Run without --skip-build and I'll build main."
     [[ $DMG_COMMIT == "$SHA" ]] || die "It was built from ${DMG_COMMIT:0:7}, but main on GitHub is ${SHA:0:7}. Run without --skip-build and I'll build main."
@@ -164,7 +173,11 @@ SAYS_NEW=""; [[ "$SAYS" != "$CUR" ]] && SAYS_NEW=1
   print
   print "**To install,** download **Code Cat.dmg** below, open it, and drag Code Cat onto Applications. You need a Mac with an Apple chip (M1 or later) and macOS 26 or later."
   print
-  print "**The first time you open it, your Mac will block it.** Apple hasn't checked this app. The README shows [how to get past the warning](https://github.com/$REPO#getting-past-the-security-warning)."
+  if [[ -n $SIGNED ]]; then
+    print "Code Cat is signed and notarized by Apple, so it opens like any other app you download."
+  else
+    print "**The first time you open it, your Mac will block it.** Apple hasn't checked this build. The README shows [how to get past the warning](https://github.com/$REPO#install)."
+  fi
 } > "$T/notes.md"
 
 EXISTS=""; gh release view "v$VERSION" -R $REPO >/dev/null 2>&1 && EXISTS=1
@@ -177,7 +190,7 @@ if [[ -n $USE_DMG ]]; then
 else
   say "  From      ${B}main${R} @ $(git rev-parse --short "$SHA") ${D}(not your current branch)${R}"
 fi
-[[ -n $SIGNED ]] && say "  Signed    ${GR}yes, Code Cat Signing${R}" || say "  Signed    ${YE}no${R}"
+[[ -n $SIGNED ]] && say "  Signed    ${GR}yes, Developer ID, notarized by Apple${R}" || say "  Signed    ${YE}no (ad hoc, not notarized)${R}"
 [[ -n $SAYS ]] && say "  Aster     \"All done! I'm version $VERSION now. $SAYS\"" || say "  Aster     \"All done! I'm version $VERSION now.\""
 [[ -n $SAYS_NEW ]] && say "  ${YE}Commits that line to main first (Resources/whats-new.txt).${R}"
 [[ -n $EXISTS ]] && say "  ${YE}v$VERSION is already released: its Code Cat.dmg will be replaced.${R}"
@@ -199,7 +212,7 @@ if [[ -n $SAYS_NEW ]]; then
   git -C "$T/src" commit -q -m "What Aster says after updating to $VERSION [skip ci]"
   SHA=$(git -C "$T/src" rev-parse HEAD)
 fi
-( cd "$T/src" && VERSION=$VERSION BUILD=$(git rev-list --count HEAD) ./make-dmg.sh ) || die "The build failed (see above). Nothing was published."
+( cd "$T/src" && CODECAT_REQUIRE_NOTARIZE=$SIGNED VERSION=$VERSION BUILD=$(git rev-list --count HEAD) ./make-dmg.sh ) || die "The build failed (see above). Nothing was published."
 mkdir "$T/out" && mv "$T/src/Code Cat.dmg" "$T/out/Code.Cat.dmg"
 fi
 
@@ -217,9 +230,17 @@ check() {
     && { warn "This is marked as a development build, not a release."; return 1 }
   ok "Release build, not a nightly"
   if [[ -n $SIGNED ]]; then
-    codesign -dv --verbose=2 "$APP" 2>&1 | grep -qx 'Authority=Code Cat Signing' \
-      || { warn "The app isn't signed with Code Cat Signing."; return 1 }
-    ok "Signed with Code Cat Signing"
+    codesign -dv --verbose=2 "$APP" 2>&1 | grep -q '^Authority=Developer ID Application: ' \
+      || { warn "The app isn't signed with Developer ID."; return 1 }
+    ok "Signed with Developer ID"
+    codesign -dv "$APP" 2>&1 | grep -q 'flags=.*(runtime)' || { warn "The app doesn't have the hardened runtime."; return 1 }
+    xcrun stapler validate -q "$APP" >/dev/null 2>&1 || { warn "The app has no notarization ticket stapled."; return 1 }
+    xcrun stapler validate -q "$T/out/Code.Cat.dmg" >/dev/null 2>&1 || { warn "The disk image has no notarization ticket stapled."; return 1 }
+    ok "Notarized, tickets stapled to the app and the disk image"
+    spctl --assess --type exec "$APP" 2>/dev/null || { warn "Gatekeeper wouldn't open the app."; return 1 }
+    spctl --assess --type open --context context:primary-signature "$T/out/Code.Cat.dmg" 2>/dev/null \
+      || { warn "Gatekeeper wouldn't open the disk image."; return 1 }
+    ok "Gatekeeper accepts both"
   fi
 }
 GOOD=1; check || GOOD=""
