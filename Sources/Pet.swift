@@ -147,6 +147,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var nextFullScreenCheck = 0.0
     var dropTarget: DropTarget?       // the window she'd sit on if you let go now
     var settingsPerch: (window: Int, back: CGPoint)?  // sitting on Settings, and where she was before
+    var tucking = false               // on her way into the menu bar
     var nextDropCheck = 0.0
     let dropGlow = DropGlow()
     var restingTick = 0
@@ -746,6 +747,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func tick(mouse: CGPoint = NSEvent.mouseLocation) {
         let t = now
+        if tucking { return } // mid-hop into the menu bar
         checkClaude(t)
         checkFullScreen(t)
         updateDropTarget(t, mouse: mouse)
@@ -927,6 +929,15 @@ final class Pet: NSObject, NSWindowDelegate {
             let i = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             i.target = self; i.state = on ? .on : .off; i.tag = tag
         }
+        if fromMenuBar, tucked {
+            add("Show \(sprites.name)", #selector(showFromMenuBar), to: m)
+            m.addItem(.separator())
+            add("Settings…", #selector(openSettings), to: m)
+            m.addItem(.separator())
+            add("Support the Developer…", #selector(supportDeveloper), to: m)
+            add("Quit Code Cat", #selector(quit), to: m)
+            return
+        }
         if fromMenuBar {
             add("Come Sit Up Here", #selector(sitUpTop), to: m)
             m.addItem(.separator())
@@ -981,6 +992,7 @@ final class Pet: NSObject, NSWindowDelegate {
         add("Settings…", #selector(openSettings), to: m)
         m.addItem(.separator())
         add("Support the Developer…", #selector(supportDeveloper), to: m)
+        add("Hide in Menu Bar", #selector(tuckAway), to: m)
         add("Quit Code Cat", #selector(quit), to: m)
     }
     /// Support for whoever makes Code Cat. Only from the menu and Settings, never a pop-up.
@@ -1016,7 +1028,8 @@ final class Pet: NSObject, NSWindowDelegate {
         store.set(i.representedObject as? String, forKey: "brain")
         brainChanged()
     }
-    func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar")) }
+    /// The menu bar cat stays while she's tucked away in it, even with Show in the menu bar off, so there's a way back.
+    func updateMenuBar() { menuBar.show(store.bool(forKey: "menuBar") || tucked) }
     @objc func openWelcome() { welcome.isOpen ? showWelcome(nil) : restartWelcome() }
     func restartWelcome() {
         store.set(true, forKey: "welcomed")
@@ -1043,6 +1056,7 @@ final class Pet: NSObject, NSWindowDelegate {
                      setGender: { [weak self] in self?.setGender($0) },
                      preview: { [weak self] in self?.preview($0) }, roam: { [weak self] in self?.setRoaming($0, seeing: $1) }) { [weak self] in self?.usePet($0) }
         if opening {
+            untuck()
             setHidden(false)
             if home == nil { home = feet }
             sitOnGuide()
@@ -1193,7 +1207,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// From the menu bar: over to the top right corner, just under it.
     @objc func sitUpTop() {
         guard !dragging else { return }
-        setHidden(false); leaveGuide()
+        untuck(); setHidden(false); leaveGuide()
         if bar.mode == .compose { setBar(.handle) }
         roaming.placed = now // you chose this spot, so she stays a while
         goToCorner()

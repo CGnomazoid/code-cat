@@ -108,6 +108,45 @@ extension Pet {
         updateHidden()
     }
 
+    /// Hide in Menu Bar: she hops up into the menu bar cat and waits there, even after a restart, until you pick Show from it.
+    var tucked: Bool { store.bool(forKey: "tucked") }
+
+    @objc func tuckAway() {
+        guard !tucked else { return }
+        closeBubble(); thought.close(); setBar(.handle); stopRunning(); leaveGuide()
+        if roaming.perch != nil { getDown() }
+        savePosition()
+        store.set(true, forKey: "tucked")
+        updateMenuBar()
+        let start = panel.frame.origin
+        guard testClock == nil, !isCalm, let icon = menuBar.iconCenter ?? NSScreen.main.map({ CGPoint(x: $0.frame.midX, y: $0.frame.maxY) }) else { return updateHidden() }
+        tucking = true
+        play(.jump)
+        NSAnimationContext.runAnimationGroup({ c in
+            c.duration = 0.45
+            c.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().setFrameOrigin(CGPoint(x: icon.x - windowWidth / 2, y: icon.y - barSpace - catSize.height * 0.3))
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            guard let self else { return }
+            self.tucking = false
+            self.updateHidden()
+            self.panel.setFrameOrigin(start) // so she comes back where she was
+            self.panel.alphaValue = 1
+        })
+    }
+
+    func untuck() {
+        guard tucked else { return }
+        store.set(false, forKey: "tucked")
+        updateMenuBar()
+    }
+
+    @objc func showFromMenuBar() {
+        untuck()
+        updateHidden()
+    }
+
     func setHidden(_ h: Bool) {
         guard h != hidden else { return }
         hidden = h

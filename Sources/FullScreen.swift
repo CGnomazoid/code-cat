@@ -70,5 +70,5 @@ extension Pet {
         updateHidden()
     }
 
-    func updateHidden() { setHidden(followHides || fullScreenHides) }
+    func updateHidden() { setHidden(followHides || fullScreenHides || tucked) }
 }

@@ -402,6 +402,15 @@ extension Pet {
             expect("hides when an app goes full screen, stays over Claude, and comes back when it ends or is switched off", gone && overClaude && switchedOff && !hidden)
             fullScreenApp = { _ in nil }; panel.alphaValue = 1
         }
+        do { // Hide in Menu Bar, and back.
+            let was = store.bool(forKey: "menuBar"); store.set(false, forKey: "menuBar")
+            tuckAway(); _ = wait(3, mouse: .zero)
+            let away = hidden && menuBar.isShown && tucked
+            let short = menu().items.map(\.title).contains("Hide in Menu Bar")
+            showFromMenuBar(); _ = wait(1, mouse: .zero)
+            expect("Hide in Menu Bar tucks her away, keeps the menu bar cat, and Show brings her back", away && short && !hidden && !tucked && !menuBar.isShown)
+            store.set(was, forKey: "menuBar"); updateMenuBar(); panel.alphaValue = 1
+        }
         checkSpace(into: dir, expect) { [self] seconds, mouse, done in
             let start = testClock!
             while testClock! - start < seconds, !done() { testClock! += 1.0 / 30; tick(mouse: mouse) }
