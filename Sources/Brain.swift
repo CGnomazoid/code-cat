@@ -114,7 +114,8 @@ final class Chat {
         cancel()
         let key = "actLikeCat-\(brain.rawValue)"
         let inCharacter = store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault
-        let system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed." : nil
+        let system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed."
+            : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
         asking = message(text, picture)
         task = Task {
             do {
@@ -237,6 +238,30 @@ enum Ollama {
         struct Tags: Decodable { struct M: Decodable { let name: String; let capabilities: [String]? }; let models: [M] }
         let (d, _) = try await Server.session.data(from: base.appending(path: "api/tags"))
         return try JSONDecoder().decode(Tags.self, from: d).models.first { $0.name == model }?.capabilities?.contains("vision") ?? true
+    }
+
+    /// Models sitting in memory right now.
+    static func loaded() async -> [String] {
+        struct PS: Decodable { struct M: Decodable { let name: String }; let models: [M] }
+        var r = URLRequest(url: base.appending(path: "api/ps")); r.timeoutInterval = 3
+        guard let (d, _) = try? await Server.session.data(for: r), let ps = try? JSONDecoder().decode(PS.self, from: d) else { return [] }
+        return ps.models.map(\.name)
+    }
+
+    /// Frees a model's memory right away, like `ollama stop`.
+    static func unload(_ model: String) async throws {
+        var r = URLRequest(url: base.appending(path: "api/generate"))
+        r.httpMethod = "POST"; r.timeoutInterval = 10
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["model": model, "keep_alive": 0])
+        let (_, response) = try await Server.session.data(for: r)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw PetProblem(errorDescription: "Ollama didn't unload \(model).") }
+    }
+
+    /// The model the pet answers with: the one chosen in Settings, or Ollama's first.
+    static func current(_ store: UserDefaults) async -> String? {
+        guard let all = try? await models() else { return nil }
+        return store.string(forKey: "ollamaModel").flatMap { all.contains($0) ? $0 : nil } ?? all.first
     }
 
     static func isAwake() async -> Bool {

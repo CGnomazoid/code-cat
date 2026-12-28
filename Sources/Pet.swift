@@ -748,7 +748,7 @@ final class Pet: NSObject, NSWindowDelegate {
         checkClaude(t)
         checkFullScreen(t)
         updateDropTarget(t, mouse: mouse)
-        bubble.place(feet: feet, cat: catSize, in: screenArea)
+        bubble.place(feet: feet, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY))
         updateThought(t)
         updateToy(t)
         updateGoingHome(t)
@@ -975,6 +975,7 @@ final class Pet: NSObject, NSWindowDelegate {
         if !waiting.isEmpty { add("Show Waiting Session", #selector(showWaiting), to: m) }
         // Only when there's something to get. Checking by hand is in Settings > Updates.
         if let r = updates.newer { add("Update to \(r.version)…", #selector(checkForUpdates), to: m) }
+        if brain == .ollama { add("Unload Local Model", #selector(unloadLocalModel), to: m) }
         add("Do More…", #selector(openAdvanced), to: m)
         add("Settings…", #selector(openSettings), to: m)
         m.addItem(.separator())
@@ -982,6 +983,16 @@ final class Pet: NSObject, NSWindowDelegate {
         add("Quit Code Cat", #selector(quit), to: m)
     }
     /// Support for whoever makes Code Cat. Only from the menu and Settings, never a pop-up.
+    /// Frees the memory Ollama's model is using. It loads again the next time she's asked.
+    @objc func unloadLocalModel() {
+        Task {
+            let inMemory = await Ollama.loaded()
+            guard let model = await Ollama.current(store), inMemory.contains(model) else { return say("Nothing to unload. The model isn't in memory right now.") }
+            do { try await Ollama.unload(model); play(.wave); say("Done. \(model) is out of memory until you ask me something.") }
+            catch { say(error.localizedDescription) }
+        }
+    }
+
     /// The extras that each need a permission: Settings > Advanced.
     @objc func openAdvanced() {
         settings.close() // opens fresh, on the right tab

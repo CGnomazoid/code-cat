@@ -7,6 +7,8 @@ struct LocalModelMenu: View {
     @State private var models: [String] = []
     @State private var status: String?
     @State private var busy = false
+    @State private var inMemory: [String] = []
+    @State private var unloaded = false
 
     /// What answers: the one picked, or Ollama's first if that one is gone.
     private var current: String { models.contains(chosen) ? chosen : models.first ?? "" }
@@ -21,6 +23,10 @@ struct LocalModelMenu: View {
             if models.isEmpty {
                 Button(busy ? "Starting…" : "Start Ollama") { Task { await load(waking: true) } }.disabled(busy)
             } else {
+                if inMemory.contains(current) {
+                    Button("Unload Model") { Task { try? await Ollama.unload(current); inMemory = await Ollama.loaded(); unloaded = true } }
+                        .help("Frees the memory \(current) is using. It loads again the next time you ask.")
+                } else if unloaded { Text("Unloaded").font(.caption).foregroundStyle(.secondary) }
                 Menu("Change local model…") {
                     ForEach(models, id: \.self) { m in
                         Button { chosen = m } label: {
@@ -33,6 +39,12 @@ struct LocalModelMenu: View {
         }
         .task {
             if await Ollama.isAwake() { await load(waking: false) } else { status = "Ollama isn't running." }
+            // Whether it's in memory changes as she answers, so look now and then.
+            while !Task.isCancelled {
+                let now = await Ollama.loaded()
+                if now != inMemory { inMemory = now; if now.contains(current) { unloaded = false } }
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
     }
 
