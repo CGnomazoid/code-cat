@@ -85,7 +85,6 @@ struct SettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            // Fixed, wide enough for Coding Agents with its icon. A range let the first layout come out too narrow.
             .navigationSplitViewColumnWidth(SettingsView.sidebar)
             .toolbar(removing: .sidebarToggle)
         } detail: {
@@ -236,6 +235,28 @@ private struct GeneralSettings: View {
         let moving = roam ? "When \(name) covers a window, \(g.she) walks to an empty spot nearby. To find empty spots inside windows too, turn on Peek at the screen in Advanced."
             : "When \(name) covers a window, \(g.she) can walk to an empty spot nearby."
         return perch ? moving + " \(g.She) sits on top of any app you stay in for a minute or two. To pick an app for \(g.her), or keep \(g.her) in one place, right-click \(g.her) and open Where Should I Sit?" : moving
+    }
+}
+
+/// Its own page, so it never mixes with the features. She comes down from her perch to ask (see Begging.swift).
+private struct SupportSettings: View {
+    let actions: SettingsActions
+
+    var body: some View {
+        let name = actions.petName()
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Code Cat is free, and I make it on my own.").font(.headline)
+                    Text("Tips help pay for an Apple Developer account, which would make updates smoother, without permission prompts after each one, and could bring Code Cat to the App Store. Someday I might make an iPhone app too, so you can take \(name) with you, with more than a widget can do.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button { NSWorkspace.shared.open(Support.page) } label: { Label("Buy \(name) Treats…", systemImage: "heart.fill") }
+                        .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)
+                }
+                .padding(.vertical, 6)
+            } footer: { Text("Opens Buy Me a Coffee in your browser.") }
+        }
+        .formStyle(.grouped)
     }
 }
 
