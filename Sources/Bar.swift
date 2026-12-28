@@ -196,6 +196,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         layer?.cornerRadius = s.height / 2
         // At rest there's nothing under her. Hovering over her still brings up the buttons.
         layer?.backgroundColor = m == .handle ? NSColor.clear.cgColor : NSColor(white: 0.19, alpha: 0.96).cgColor
+        layer?.borderWidth = m == .handle ? 0 : 1 // or its outline still shows, an empty pill under her
         write.isHidden = m != .buttons
         voice.isHidden = m != .buttons || !hasVoice
         dictate.isHidden = m != .buttons
