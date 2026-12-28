@@ -60,6 +60,9 @@ TAGGED=${TAGGED#v}
 [[ -z "$TAGGED" ]] && TAGGED=1.0
 run plutil -replace CFBundleShortVersionString -string "${VERSION:-$TAGGED}" "$A/Info.plist"
 run plutil -replace CFBundleVersion -string "${BUILD:-1}" "$A/Info.plist"
+# Which commit this is, so release.sh can tell a build of main from anything else ("-dirty": uncommitted changes).
+COMMIT=$(git rev-parse HEAD 2>/dev/null || true)
+[[ -n "$COMMIT" ]] && { git diff --quiet HEAD -- 2>/dev/null || COMMIT+="-dirty"; run plutil -insert CodeCatCommit -string "$COMMIT" "$A/Info.plist"; }
 # Turns on the Dev tab. Never in releases or on main.
 BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
 if [[ -z "$VERSION" && -n "$BRANCH" && "$BRANCH" != main && "$BRANCH" != HEAD ]]; then

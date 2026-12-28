@@ -64,23 +64,67 @@ else
   ask_yes "Release it unsigned anyway?" n || exit 1
 fi
 
+autoload -Uz is-at-least
 LATEST=$(gh release view -R $REPO --json tagName -q .tagName 2>/dev/null || true)
 TOP=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
 IFS=. read -r MA MI PA <<< "${TOP#v}"
 NEXT="${MA:-1}.${MI:-0}.$(( ${PA:-0} + 1 ))"
 say "  ${D}Latest release: ${LATEST:-none}   Highest tag: ${TOP:-none}${R}"
 
+# --- a DMG you already built ------------------------------------------------------------------
+# ./release.sh --skip-build (or yes to the question) publishes ./Code Cat.dmg instead of building.
+# It has to be a release build of main as it is on GitHub, signed, with the version being released.
+USE_DMG=""
+if [[ $1 == --skip-build ]]; then
+  [[ -f "Code Cat.dmg" ]] || die "There's no Code Cat.dmg in this folder to use."
+  USE_DMG=1
+elif [[ -f "Code Cat.dmg" ]]; then
+  say "  ${D}Found Code Cat.dmg from $(stat -f '%Sm' -t '%b %e %l:%M %p' "Code Cat.dmg" 2>/dev/null)${R}"
+  ask_yes "Use the DMG you already built?" n && USE_DMG=1
+fi
+if [[ -n $USE_DMG ]]; then
+  section "Checking your DMG"
+  mkdir -p "$T/out" "$T/peek"; cp "Code Cat.dmg" "$T/out/Code.Cat.dmg"
+  hdiutil attach -quiet -readonly -nobrowse -mountpoint "$T/peek" "$T/out/Code.Cat.dmg" || die "Couldn't open Code Cat.dmg."
+  P="$T/peek/Code Cat.app/Contents/Info.plist"
+  DMG_VERSION=$(plutil -extract CFBundleShortVersionString raw "$P" 2>/dev/null || true)
+  DMG_BRANCH=$(plutil -extract CodeCatBranch raw "$P" 2>/dev/null || true)
+  DMG_COMMIT=$(plutil -extract CodeCatCommit raw "$P" 2>/dev/null || true)
+  DMG_SIGNER=$(codesign -dv --verbose=2 "$T/peek/Code Cat.app" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)
+  hdiutil detach -quiet "$T/peek"
+  say "  Version   ${DMG_VERSION:-unknown}"
+  if [[ -n $DMG_BRANCH ]]; then say "  Built from ${DMG_BRANCH}"
+  elif [[ -n $DMG_COMMIT ]]; then say "  Built from commit ${DMG_COMMIT:0:7}"
+  else say "  Built from ${D}not recorded${R}"; fi
+  say "  Signed by ${DMG_SIGNER:-nobody (ad hoc)}"
+  [[ -n $DMG_BRANCH ]] && die "That's a development build of ${DMG_BRANCH%% *}, not a release. Run without --skip-build and I'll build main."
+  [[ $DMG_VERSION =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || die "Can't read the DMG's version."
+  [[ -n $SIGNED && $DMG_SIGNER != "Code Cat Signing" ]] && die "It isn't signed with Code Cat Signing. Run without --skip-build and I'll build a signed one."
+  if [[ -n $DMG_COMMIT ]]; then
+    [[ $DMG_COMMIT == *-dirty ]] && die "It was built with changes that weren't committed. Run without --skip-build and I'll build main."
+    [[ $DMG_COMMIT == "$SHA" ]] || die "It was built from ${DMG_COMMIT:0:7}, but main on GitHub is ${SHA:0:7}. Run without --skip-build and I'll build main."
+    ok "Built from main as it is on GitHub"
+  else
+    warn "This DMG doesn't say which commit it came from, so I can't confirm it's main ${SHA:0:7}."
+    ask_yes "Use it anyway?" n || exit 1
+  fi
+  if [[ -n $TOP ]] && ! is-at-least "${TOP#v}" "$DMG_VERSION"; then
+    die "It's version $DMG_VERSION, lower than ${TOP#v}. Build it with VERSION=$NEXT ./make-dmg.sh, or run without --skip-build."
+  fi
+  ok "Releasing it as v$DMG_VERSION, the version inside it"
+fi
+
 # --- questions -------------------------------------------------------------------------------
 section "About this release"
 VERSION=$NEXT
-while true; do
+[[ -n $USE_DMG ]] && VERSION=$DMG_VERSION
+while [[ -z $USE_DMG ]]; do
   vared -p "  Version: " VERSION
   VERSION=${VERSION#v}
   [[ $VERSION =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] && break
   warn "Use three numbers, like $NEXT."
 done
-autoload -Uz is-at-least
-if [[ -n $TOP ]] && ! is-at-least "${TOP#v}" "$VERSION"; then
+if [[ -z $USE_DMG && -n $TOP ]] && ! is-at-least "${TOP#v}" "$VERSION"; then
   warn "$VERSION is lower than ${TOP#v}. The app only updates to a higher number, so nobody would get it."
   ask_yes "Use $VERSION anyway?" n || exit 1
 fi
@@ -98,10 +142,15 @@ done
 # One line she says once, the first time people open this version after updating.
 # It lives in Resources/whats-new.txt on main, so a change is committed there before the build.
 # Starts empty every time; left empty, she just says she's on the new version.
-CUR=$(git show "$SHA:Resources/whats-new.txt" 2>/dev/null || true)
+CUR=$(git show "${SHA}:Resources/whats-new.txt" 2>/dev/null || true)
 SAYS=""
+if [[ -n $USE_DMG ]]; then
+  SAYS=$CUR
+  say "  ${D}Aster says what's already in your DMG's build of main.${R}"
+else
 say "  What should Aster say after people update? ${D}(one short line; leave empty and she just says she's updated)${R}"
 vared -p "  Aster says: " SAYS
+fi
 SAYS_NEW=""; [[ "$SAYS" != "$CUR" ]] && SAYS_NEW=1
 
 
@@ -123,7 +172,11 @@ EXISTS=""; gh release view "v$VERSION" -R $REPO >/dev/null 2>&1 && EXISTS=1
 section "Summary"
 say "  Version   ${B}v$VERSION${R}"
 say "  Title     $TITLE"
-say "  From      ${B}main${R} @ $(git rev-parse --short "$SHA") ${D}(not your current branch)${R}"
+if [[ -n $USE_DMG ]]; then
+  say "  From      ${B}your Code Cat.dmg${R} (main @ ${DMG_COMMIT:0:7}${DMG_COMMIT:+ }${D}checked${R}, signed by ${DMG_SIGNER:-nobody})"
+else
+  say "  From      ${B}main${R} @ $(git rev-parse --short "$SHA") ${D}(not your current branch)${R}"
+fi
 [[ -n $SIGNED ]] && say "  Signed    ${GR}yes, Code Cat Signing${R}" || say "  Signed    ${YE}no${R}"
 [[ -n $SAYS ]] && say "  Aster     \"All done! I'm version $VERSION now. $SAYS\"" || say "  Aster     \"All done! I'm version $VERSION now.\""
 [[ -n $SAYS_NEW ]] && say "  ${YE}Commits that line to main first (Resources/whats-new.txt).${R}"
@@ -136,6 +189,7 @@ print
 ask_yes "Build and publish?" n || { say "  Nothing was published."; exit 0 }
 
 # --- build -----------------------------------------------------------------------------------
+if [[ -z $USE_DMG ]]; then
 section "Building"
 git worktree add -q --detach "$T/src" "$SHA"
 if [[ -n $SAYS_NEW ]]; then
@@ -147,6 +201,7 @@ if [[ -n $SAYS_NEW ]]; then
 fi
 ( cd "$T/src" && VERSION=$VERSION BUILD=$(git rev-list --count HEAD) ./make-dmg.sh ) || die "The build failed (see above). Nothing was published."
 mkdir "$T/out" && mv "$T/src/Code Cat.dmg" "$T/out/Code.Cat.dmg"
+fi
 
 section "Checking the disk image"
 DISK="$T/disk"; mkdir "$DISK"
@@ -174,8 +229,14 @@ hdiutil detach -quiet "$DISK"
 # --- publish ---------------------------------------------------------------------------------
 section "Publishing"
 if [[ -n $SAYS_NEW ]]; then
-  git -C "$T/src" push -q origin "$SHA:refs/heads/main" \
-    || die "Couldn't add the new line to main (someone pushed to main since). Nothing was published; run this again."
+  # Braces matter: in zsh "$SHA:r..." would read :r as a modifier and eat it.
+  if ! out=$(git -C "$T/src" push origin "${SHA}:refs/heads/main" 2>&1); then
+    print -r -- "$out" | sed 's/^/    /'
+    if [[ $out == *non-fast-forward* || $out == *"fetch first"* || $out == *rejected* ]]; then
+      die "main changed on GitHub while this ran. Nothing was published; run this again."
+    fi
+    die "Couldn't add the new line to main (see above). Nothing was published."
+  fi
   ok "Added what Aster says to main"
 fi
 if [[ -n $EXISTS ]]; then
