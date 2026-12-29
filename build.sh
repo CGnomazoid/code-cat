@@ -5,12 +5,16 @@ set -e
 cd "$(dirname "$0")"
 [[ -n "$CC_NESTED" ]] || { export CC_STEPS=4 CC_STEP=0; }
 source tools/progress.sh
-APP="${OUT:+$OUT/}Code Cat.app"
+# Put together in a hidden folder and moved into place once it's whole. Finder keeps the icon it first sees,
+# and an app that's still empty while it compiles has a blank one.
+DONE="${OUT:+$OUT/}Code Cat.app"
+STAGE=$(mktemp -d "${OUT:-.}/.building.XXXXXX"); SRC=$(mktemp -d); trap 'rm -rf "$SRC" "$STAGE"' EXIT
+APP="$STAGE/Code Cat.app"
 A="$APP/Contents"
-rm -rf "$APP" && mkdir -p "$A/MacOS" "$A/Resources"
+mkdir -p "$A/MacOS" "$A/Resources"
 step "Compiling Code Cat"
 # Compiled from a copy, so saving a file mid-build is harmless.
-SRC=$(mktemp -d); trap 'rm -rf "$SRC"' EXIT; cp Sources/*.swift "$SRC/"
+cp Sources/*.swift "$SRC/"
 run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
 step "Copying art and pets"
 copy_resources() {
@@ -114,6 +118,8 @@ TS=--timestamp=none
 [[ -n "$CODECAT_DISTRIBUTE" && "$ID" != - ]] && TS=--timestamp
 run codesign --force --sign "$ID" --options runtime --entitlements CodeCat.entitlements $TS "$APP"
 say "Signed $KIND."
+rm -rf "$DONE" && mv "$APP" "$DONE" && touch "$DONE"
+APP="$DONE"; A="$APP/Contents"
 [[ -n "$CC_NESTED" ]] && exit 0
 finish "Built $APP"
 [[ "$1" == check ]] && { mkdir -p "$2"; "$A/MacOS/CodeCat" --check "${2:a}" ${3:+"${3:a}"}; }
