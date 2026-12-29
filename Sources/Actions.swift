@@ -81,7 +81,7 @@ enum MacActions {
 
     // MARK: Actions
 
-    enum Kind: String { case openApp, openSettings, showFolder, darkMode, lightMode, setVolume, mute, playMusic, pauseMusic, nextTrack, previousTrack, runShortcut }
+    enum Kind: String { case openApp, openWebsite, openSettings, showFolder, darkMode, lightMode, setVolume, mute, playMusic, pauseMusic, nextTrack, previousTrack, runShortcut }
 
     /// What she'll do, worked out before she asks, so the question says exactly what will happen.
     struct Plan: Sendable {
@@ -98,6 +98,12 @@ enum MacActions {
             return Plan(says: "Open \(name)") {
                 NSWorkspace.shared.openApplication(at: app, configuration: .init())
                 return "Opened \(name)."
+            }
+        case .openWebsite:
+            guard let url = webAddress(d) else { return nil }
+            let shown = (url.host() ?? d).replacingOccurrences(of: "www.", with: "") + (url.path().count > 1 ? url.path() : "")
+            return Plan(says: "Open \(shown) in your browser") {
+                NSWorkspace.shared.open(url) ? "Opened \(shown) in their browser." : "The browser didn't open \(shown)."
             }
         case .openSettings:
             let (name, id) = pane(d)
@@ -194,6 +200,20 @@ enum MacActions {
         var problem: NSDictionary?
         NSAppleScript(source: source)?.executeAndReturnError(&problem)
         return problem == nil
+    }
+
+    /// A web address as people say it: "youtube.com", "www.apple.com/mac", "https://…", or just "youtube" (then .com).
+    /// Only http and https, so nothing but the browser opens.
+    static func webAddress(_ said: String) -> URL? {
+        var t = said.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'“”<>")))
+        guard !t.isEmpty, !t.contains(" ") else { return nil }
+        if !t.contains("://") { t = "https://" + t }
+        guard var c = URLComponents(string: t), ["http", "https"].contains(c.scheme?.lowercased() ?? ""), let host = c.host, !host.isEmpty else { return nil }
+        if !host.contains(".") {
+            guard host.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return nil }
+            c.host = host + ".com"
+        }
+        return c.url
     }
 
     /// An installed app by name, or one that starts with it: "safari", "Xcode", "notes".
@@ -300,17 +320,18 @@ struct MacActionTool: Tool {
     let gate: ActionGate
     let log: LookupLog
     let name = "macAction"
-    static let about = "Does one thing on this Mac after the person says yes: open an app or part of System Settings, show a folder, Dark or Light Mode, volume, control Music, or run one of their shortcuts (which can set Home scenes)."
+    static let about = "Does one thing on this Mac after the person says yes: open an app, a website or part of System Settings, show a folder, Dark or Light Mode, volume, control Music, or run one of their shortcuts (which can set Home scenes)."
     var description: String { Self.about }
-    @Generable enum Action { case openApp, openSettings, showFolder, darkMode, lightMode, setVolume, mute, playMusic, pauseMusic, nextTrack, previousTrack, runShortcut }
+    @Generable enum Action { case openApp, openWebsite, openSettings, showFolder, darkMode, lightMode, setVolume, mute, playMusic, pauseMusic, nextTrack, previousTrack, runShortcut }
     @Generable struct Arguments {
         @Guide(description: "What to do") var action: Action
-        @Guide(description: "The app's name, the part of System Settings (like Wi-Fi), the folder (like Downloads), the volume from 0 to 100, the song, playlist or artist to play (empty to resume), or the shortcut's name. Empty otherwise.")
+        @Guide(description: "The app's name, the web address (like youtube.com), the part of System Settings (like Wi-Fi), the folder (like Downloads), the volume from 0 to 100, the song, playlist or artist to play (empty to resume), or the shortcut's name. Empty otherwise.")
         var detail: String
     }
     func call(arguments: Arguments) async throws -> String {
         let kind: MacActions.Kind = switch arguments.action {
         case .openApp: .openApp
+        case .openWebsite: .openWebsite
         case .openSettings: .openSettings
         case .showFolder: .showFolder
         case .darkMode: .darkMode
@@ -343,7 +364,8 @@ extension MacActions {
     /// Prints every check, and what each action would do. It never runs an action.
     @MainActor static func selfCheck() async {
         for c in Check.allCases { print("== \(c.rawValue)\n\(await check(c))\n") }
-        let tries: [(Kind, String)] = [(.openApp, "safari"), (.openApp, "notes"), (.openApp, "no such app"), (.openSettings, "wifi"),
+        let tries: [(Kind, String)] = [(.openApp, "safari"), (.openApp, "notes"), (.openApp, "no such app"),
+                                       (.openWebsite, "youtube.com"), (.openWebsite, "youtube"), (.openWebsite, "www.apple.com/mac"), (.openWebsite, "file:///etc"), (.openWebsite, "not a site"), (.openSettings, "wifi"),
                                        (.openSettings, "dark mode"), (.openSettings, "nonsense"), (.showFolder, "downloads"),
                                        (.darkMode, ""), (.lightMode, ""), (.setVolume, "30"), (.setVolume, "loud"), (.mute, ""),
                                        (.playMusic, ""), (.playMusic, "Bohemian Rhapsody"), (.pauseMusic, ""), (.nextTrack, ""), (.previousTrack, "")]

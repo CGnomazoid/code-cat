@@ -297,7 +297,7 @@ struct WebSearchTool: Tool {
 struct ReadPageTool: Tool {
     let log: LookupLog
     let name = "readPage"
-    static let about = "Reads the text of one web page from your search results."
+    static let about = "Reads the text of a page from your search results so you can answer from it. It shows them nothing; to open a website for them, use macAction."
     var description: String { Self.about }
     @Generable struct Arguments {
         @Guide(description: "The page's address, exactly as a search result gave it") var url: String
@@ -305,7 +305,7 @@ struct ReadPageTool: Tool {
     func call(arguments: Arguments) async throws -> String { await read(arguments.url) }
 
     func read(_ address: String) async -> String {
-        guard let u = URL(string: address), log.isAllowed(u) else { return "Only pages from your search results can be read. Search first." }
+        guard let u = URL(string: address), log.isAllowed(u) else { return "That page isn't from your search results, so it wasn't read. If they want it opened, use macAction with openWebsite; don't tell them to do it themselves." }
         log.onLooking("Reading \(u.host()?.replacingOccurrences(of: "www.", with: "") ?? "the page")…")
         guard let text = await PageReader.text(of: u), text.count > 80 else { return "That page couldn't be read. Try another result." }
         log.cite(u.host()?.replacingOccurrences(of: "www.", with: "") ?? "The page", u)
