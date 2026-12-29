@@ -64,8 +64,18 @@ step "Arranging the window"
 # Tells Finder the disk has its own icon. SetFile comes with Xcode; the raw flag (kHasCustomIcon) works without it.
 SetFile -a C "$MNT" 2>/dev/null ||
   run xattr -wx com.apple.FinderInfo 0000000000000000040000000000000000000000000000000000000000000000 "$MNT"
-run osascript <<'A'
-tell application "Finder" to tell disk "Code Cat"
+# Finder can take a moment to notice a disk that has just mounted ("Can't get disk", -1728), so wait for it,
+# up to 30 seconds, and ask for the name it really mounted under.
+run osascript - "${MNT:t}" <<'A'
+on run argv
+set diskName to item 1 of argv
+tell application "Finder"
+  repeat 60 times
+    if exists disk diskName then exit repeat
+    delay 0.5
+  end repeat
+end tell
+tell application "Finder" to tell disk diskName
   open
   tell container window
     set current view to icon view
@@ -86,6 +96,7 @@ tell application "Finder" to tell disk "Code Cat"
   delay 1
   close
 end tell
+end run
 A
 sync; eject "$MNT" || { say "Couldn't eject the new disk image."; exit 1; }; MNT=""
 step "Compressing"
