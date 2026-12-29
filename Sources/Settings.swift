@@ -379,6 +379,10 @@ private struct BrainSettings: View {
         return Binding(get: { store.object(forKey: k) as? Bool ?? brain.actsLikeCatByDefault }, set: { store.set($0, forKey: k); actions.brainChanged() })
     }
 
+    private var lookUp: Binding<Bool> {
+        Binding(get: { Lookups.isOn(store) }, set: { store.set($0, forKey: Lookups.key); actions.brainChanged() })
+    }
+
     var body: some View {
         Form {
             Section {
@@ -408,6 +412,13 @@ private struct BrainSettings: View {
                 Section {
                     Toggle("Answer like a cat", isOn: actsLikeCat).id(brain)
                 } footer: { Text("Off lets the model use its own personality.") }
+            }
+            if brain == .apple || ready.contains(.apple) {
+                Section {
+                    Toggle("Look things up online", isOn: lookUp)
+                } footer: {
+                    Text("For Apple Intelligence, and for Talk to your pet in its right-click menu. When a question needs it, the search goes to DuckDuckGo, Wikipedia, Hacker News or Apple Support, and pages are read on your Mac. Nothing else leaves your Mac, and no permission is needed.")
+                }
             }
         }
         .formStyle(.grouped)

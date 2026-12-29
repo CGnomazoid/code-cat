@@ -78,6 +78,8 @@ If you take a permission away, its switch turns off and she goes back to the way
 
 **Assistants.** Claude (default), ChatGPT and Siri open in their own apps. Apple Intelligence, [Ollama](https://ollama.com) or any OpenAI-compatible server answer in a speech bubble. Change it from the right-click menu or **Settings › Assistant**; the Settings window takes on its colors.
 
+**Talk to your pet.** Right-click › **Talk to Aster…** and she answers herself in her bubble, using Apple's built-in model (Apple silicon with Apple Intelligence on), whatever assistant is picked. When a question needs it, she looks things up for free, with no keys or accounts: a DuckDuckGo search, the top page read off screen in WebKit (muted, nothing kept), the Mac's Dictionary, Wikipedia, Wikipedia's Current events and Hacker News for news, and Apple Support for Mac how-tos, with a button to the source under her answer. Turn it off with **Look things up online** in **Settings › Assistant**. Check it with `"Code Cat.app/Contents/MacOS/CodeCat" --check-lookups "your question"`. A small offline Qwen model is planned: see [LOCAL-MODEL-PLAN.md](LOCAL-MODEL-PLAN.md).
+
 **iPhone.** With Claude as your assistant and a paid Claude plan, **Choose Pet › Put on Your iPhone…** makes a Home Screen widget of your pet that you can tap to pet.
 
 **Coding agents.** She jumps when [Claude Code](https://code.claude.com/docs), Codex, OpenCode, Pi or Hermes finishes, droops when it fails, and waits for you when it needs an answer. Click her to jump to that session. **Settings › Coding Agents** has the steps.

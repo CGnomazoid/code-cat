@@ -1,5 +1,6 @@
 import AppKit
 import CoreAudio
+import FoundationModels
 import UniformTypeIdentifiers
 
 final class PetPanel: NSPanel {
@@ -77,6 +78,9 @@ final class Pet: NSObject, NSWindowDelegate {
     lazy var menuBar = MenuBar { [weak self] in self?.fill($0, fromMenuBar: true) }
     var chat: Chat?
     var brain = Brain.claude
+    /// "Talk to Aster": her own answers, from Apple's built-in model, while her text box or answer is open.
+    var talkingToPet = false
+    var lookingShown = false  // her bubble says "Searching…" until the answer starts
 
     // The window is wide and mostly empty so the text box can slide sideways near a screen edge.
     let windowWidth: CGFloat = 700
@@ -339,6 +343,7 @@ final class Pet: NSObject, NSWindowDelegate {
         layoutBar(animated: true)
         hoverLost = nil
         if wasComposing {
+            if talkingToPet, !bubble.isOpen { endPetTalk() } // her answer may still be open for a follow-up
             dictation.stop() // never listen while the box is closed
             panel.makeFirstResponder(nil)
             // Give the keyboard back to whichever app had it.
@@ -359,7 +364,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func send(_ text: String) {
-        guard let app = brain.app else { return ask(text) }
+        guard !talkingToPet, let app = brain.app else { return ask(text) }
         // Without the newer Siri app: the words go on the clipboard and Siri opens, as it does on every Mac.
         if brain == .siri, !app.isInstalled {
             setBar(.handle)
@@ -502,17 +507,25 @@ final class Pet: NSObject, NSWindowDelegate {
         bar.setText("")
         let picture = bar.picture
         bar.picture = nil
-        if chat?.brain != brain { chat = Chat(brain: brain, store: store) }
+        let who = talkingToPet ? Brain.apple : brain
+        if chat?.brain != who || chat?.asPet != talkingToPet { chat = Chat(brain: who, store: store, asPet: talkingToPet) }
         bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.offers = []; bubble.model.busy = true
         bubble.open()
         play(.paw, loop: true)
-        chat?.ask(text, picture: picture, as: sprites.name, onText: { [weak self] all in
+        lookingShown = false
+        chat?.ask(text, picture: picture, as: sprites.name, onLooking: { [weak self] line in
+            guard let self, self.bubble.model.busy, self.bubble.model.answer.isEmpty || self.lookingShown else { return }
+            self.lookingShown = true
+            self.bubble.model.answer = line
+        }, onText: { [weak self] all in
             guard let self else { return }
-            if self.bubble.model.answer.isEmpty, self.anim == .paw { self.sit() }
+            if self.bubble.model.answer.isEmpty || self.lookingShown, self.anim == .paw { self.sit() }
+            self.lookingShown = false
             self.bubble.model.answer = all
         }, onEnd: { [weak self] problem in
             guard let self else { return }
             self.bubble.model.busy = false
+            if problem == nil, let log = self.chat?.log { self.bubble.model.offers = Self.lookupOffers(log) }
             if let problem {
                 self.bubble.model.problem = Self.plain(problem)
                 if self.bar.mode == .compose, self.bar.field.stringValue.isEmpty { self.bar.setText(text); self.bar.picture = picture } // give the question back
@@ -535,7 +548,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Closing the bubble ends the conversation.
     /// Stop, partway through an answer: what's there stays, and so does the chat.
     func stopAnswer() {
-        chat?.stop(at: bubble.model.answer)
+        chat?.stop(at: lookingShown ? "" : bubble.model.answer) // a "Searching…" line isn't part of her answer
         bubble.model.busy = false
         if anim == .paw, loops { sit() }
     }
@@ -545,6 +558,53 @@ final class Pet: NSObject, NSWindowDelegate {
         chat = nil
         bubble.close()
         if anim == .paw, loops { sit() }
+        if talkingToPet, bar.mode != .compose { endPetTalk() }
+    }
+
+    /// Buttons under an answer that used lookups: Apple Support for Mac how-tos, and the page it came from.
+    static func lookupOffers(_ log: LookupLog) -> [BubbleText.Offer] {
+        var offers: [BubbleText.Offer] = []
+        if let q = log.help, let u = Lookups.appleSupportSearch(q) {
+            offers.append(.init(title: "Apple Support", stays: true) { NSWorkspace.shared.open(u) })
+        }
+        for src in log.sources.prefix(2 - offers.count) {
+            let title = src.title.count > 22 ? String(src.title.prefix(21)) + "…" : src.title
+            offers.append(.init(title: title, stays: true) { NSWorkspace.shared.open(src.url) })
+        }
+        return offers
+    }
+
+    /// Right-click > Talk to Aster: her text box, answered by her, whatever assistant is picked in Settings.
+    @objc func talkToPet() {
+        switch SystemLanguageModel.default.availability {
+        case .available: break
+        case .unavailable(.appleIntelligenceNotEnabled):
+            play(.sad)
+            return say("To talk with me, turn on Apple Intelligence in System Settings first. It's free and stays on your Mac.", offers: [
+                .init(title: "Open System Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")!) }])
+        case .unavailable(.modelNotReady):
+            play(.sad)
+            return say("Your Mac is still downloading Apple's model. I can talk once it's done, so try again in a bit.")
+        case .unavailable:
+            play(.sad)
+            return say("Talking with me needs Apple Intelligence, which this Mac doesn't have. You can still ask another assistant from my text box.", offers: [
+                .init(title: "Choose an Assistant") { [weak self] in self?.showSettings(tab: 1) }])
+        }
+        closeBubble()
+        talkingToPet = true
+        bar.askWho = sprites.name
+        layoutBar(animated: false)
+        compose()
+    }
+
+    func endPetTalk() {
+        talkingToPet = false
+        refreshAskWho()
+        layoutBar(animated: false)
+    }
+
+    func refreshAskWho() {
+        bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
     }
 
     /// Tab in the text box: the next one you've set up. What's typed stays. With only one, Tab does nothing.
@@ -563,7 +623,8 @@ final class Pet: NSObject, NSWindowDelegate {
         if !picked.contains(brain.rawValue) { store.set(picked + [brain.rawValue], forKey: "picked") }
         nextClaudeCheck = 0
         AccessGuide.dismiss() // it may be about the last app
-        bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
+        talkingToPet = false
+        refreshAskWho()
         bar.hasVoice = brain.hasVoice
         let fill = Palette(brain, dark: true).fill // the same color as this assistant's buttons everywhere else
         bar.accent = NSColor(srgbRed: Double(fill >> 16 & 255) / 255, green: Double(fill >> 8 & 255) / 255, blue: Double(fill & 255) / 255, alpha: 1)
@@ -942,10 +1003,9 @@ final class Pet: NSObject, NSWindowDelegate {
             add("Come Sit Up Here", #selector(sitUpTop), to: m)
             m.addItem(.separator())
         }
-        if canAskForThought {
-            add("Any Thoughts?", #selector(askForThought), to: m)
-            m.addItem(.separator())
-        }
+        if canAskForThought { add("Any Thoughts?", #selector(askForThought), to: m) }
+        add("Talk to \(sprites.name)…", #selector(talkToPet), to: m)
+        m.addItem(.separator())
         if canListen {
             add("React to This Music…", #selector(listenToMusic), to: m)
             m.addItem(.separator())
