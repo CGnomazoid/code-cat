@@ -101,6 +101,8 @@ final class Chat {
     /// What the lookups found for the latest answer: its sources, and whether a Mac help button belongs under it.
     let log = LookupLog()
     private(set) var lastAnswer = ""
+    /// How an action asks first. Set by the pet; without it she can only check things, not do them.
+    var gate: ActionGate?
 
     init(brain: Brain, store: UserDefaults, asPet: Bool = false) { self.brain = brain; self.store = store; self.asPet = asPet }
 
@@ -124,6 +126,7 @@ final class Chat {
         var system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed."
             : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
         if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
+        if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
         log.reset()
         log.whenLooking { line in Task { @MainActor in onLooking?(line) } }
         asking = message(text, picture)
@@ -156,7 +159,9 @@ final class Chat {
         case .unavailable: throw PetProblem(errorDescription: "This Mac doesn't have Apple's built-in model.")
         }
         let instructions = system ?? "Answer helpfully and briefly in plain text."
-        let tools: [any Tool] = Lookups.isOn(store) ? [MacHelpTool(log: log), LookUpTool(log: log), NewsTool(log: log), WebSearchTool(log: log), ReadPageTool(log: log)] : []
+        var tools: [any Tool] = Lookups.isOn(store) ? [MacHelpTool(log: log), LookUpTool(log: log), NewsTool(log: log), WebSearchTool(log: log), ReadPageTool(log: log)] : []
+        tools.append(CheckMacTool(log: log))
+        if let gate, Advanced.isOn(.actions, store) { tools.append(MacActionTool(gate: gate, log: log)) }
         for attempt in 0..<2 {
             // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.
             if apple == nil || attempt > 0 { apple = LanguageModelSession(tools: tools, instructions: instructions) }
@@ -194,6 +199,13 @@ final class Chat {
     private static func lookupGuide() -> String {
         let f = DateFormatter(); f.dateStyle = .full; f.timeStyle = .none; f.locale = Locale(identifier: "en_US")
         return "Today is \(f.string(from: .now)). You know little about recent events and can be wrong on facts, so use your tools: macHelp for how to do something on a Mac, lookUp for what a word or thing is, news for current events, webSearch for anything else, then readPage on the best result if the snippets aren't enough. Never make up facts or addresses. If the tools find nothing, say so."
+    }
+
+    /// What she can check and do on the Mac. Actions are only offered with Do things on your Mac switched on.
+    private static func macGuide(canAct: Bool) -> String {
+        let check = "Use checkMac for disk space, battery, memory, network address, uptime, macOS version or busy apps."
+        return canAct ? check + " Use macAction to open an app or part of System Settings, show a folder, switch Dark or Light Mode, or set the volume; they're asked first. Only say it's done if the tool says so."
+            : check + " You can't open apps or change settings here. If asked, say they can turn on Do things on your Mac in Settings > Advanced."
     }
 
     private func askServer(_ text: String, _ picture: CGImage?, _ system: String?, _ onText: (String) -> Void) async throws -> String {

@@ -10,7 +10,7 @@ import AVFoundation
 enum Advanced {
     enum Feature: String, CaseIterable, Identifiable {
         /// Keys kept as they were, so "beat" stays on for people who had it on.
-        case press = "advPress", screen = "advScreen", dictation = "advDictation", music = "beat", browse = "advBrowse"
+        case press = "advPress", screen = "advScreen", dictation = "advDictation", music = "beat", browse = "advBrowse", actions = "advActions"
         var id: String { rawValue }
 
         var title: String {
@@ -21,6 +21,7 @@ enum Advanced {
             case .dictation: "Dictate in \(g.hers) text box"
             case .music: "React to the music"
             case .browse: "Browse along with you"
+            case .actions: "Do things on your Mac"
             }
         }
 
@@ -32,6 +33,7 @@ enum Advanced {
             case .dictation: "Speak into \(g.hers) own text box, turned into text on this Mac. Without it, the mic button uses your Mac's Dictation."
             case .music: "\(g.She) bobs to the real beat of your music app: gently when it's quiet, bigger when it's loud. Nothing is saved."
             case .browse: "When you stay on a page for a bit, \(g.she) pulls out \(g.hers) phone and browses that site too. On YouTube, Netflix and other streaming sites, \(g.she) turns it sideways and watches a string toy."
+            case .actions: "When you talk to \(g.her), \(g.she) can open apps and parts of System Settings, show a folder, switch Dark or Light Mode and change the volume. \(g.She) asks before each one."
             }
         }
 
@@ -43,6 +45,7 @@ enum Advanced {
             case .dictation: "Microphone"
             case .music: "System Audio Recording"
             case .browse: "Automation"
+            case .actions: "Automation, only for Dark and Light Mode"
             }
         }
 
@@ -52,7 +55,7 @@ enum Advanced {
             case .press: "press"
             case .screen: "screen"
             case .dictation: "microphone"
-            case .music, .browse: nil
+            case .music, .browse, .actions: nil
             }
         }
     }
@@ -66,7 +69,7 @@ enum Advanced {
         case .press: AXIsProcessTrusted()
         case .screen: CGPreflightScreenCaptureAccess()
         case .dictation: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        case .music, .browse: true // asked per browser; a browser that says no simply shows nothing
+        case .music, .browse, .actions: true // asked per browser or app; one that says no simply does nothing
         }
     }
 
@@ -82,7 +85,7 @@ enum Advanced {
     static func tidy(_ store: UserDefaults, busy: Bool) {
         guard !busy else { return }
         let now = Date().timeIntervalSince1970
-        for f in Feature.allCases where f != .music && f != .browse && isOn(f, store) && !allowed(f) {
+        for f in Feature.allCases where ![.music, .browse, .actions].contains(f) && isOn(f, store) && !allowed(f) {
             guard now - store.double(forKey: f.rawValue + "Asked") > (f == .screen ? 86_400 : 600) else { continue }
             store.set(false, forKey: f.rawValue)
             record.notice("\(f.title, privacy: .public): turned off, \(f.permission, privacy: .public) isn't allowed")

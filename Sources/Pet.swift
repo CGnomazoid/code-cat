@@ -81,6 +81,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// "Talk to Aster": her own answers, from Apple's built-in model, while her text box or answer is open.
     var talkingToPet = false
     var lookingShown = false  // her bubble says "Searching…" until the answer starts
+    var pendingAction: ((Bool) -> Void)?  // an action waiting on Do It or Not Now
 
     // The window is wide and mostly empty so the text box can slide sideways near a screen edge.
     let windowWidth: CGFloat = 700
@@ -509,13 +510,17 @@ final class Pet: NSObject, NSWindowDelegate {
         let picture = bar.picture
         bar.picture = nil
         let who = talkingToPet ? Brain.apple : brain
-        if chat?.brain != who || chat?.asPet != talkingToPet { chat = Chat(brain: who, store: store, asPet: talkingToPet) }
+        if chat?.brain != who || chat?.asPet != talkingToPet {
+            chat = Chat(brain: who, store: store, asPet: talkingToPet)
+            chat?.gate = ActionGate { [weak self] plan in await self?.confirmAction(plan) ?? false }
+        }
+        pendingAction?(false)
         bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.offers = []; bubble.model.busy = true
         bubble.open()
         play(.paw, loop: true)
         lookingShown = false
         chat?.ask(text, picture: picture, as: sprites.name, onLooking: { [weak self] line in
-            guard let self, self.bubble.model.busy, self.bubble.model.answer.isEmpty || self.lookingShown else { return }
+            guard let self, self.pendingAction == nil, self.bubble.model.busy, self.bubble.model.answer.isEmpty || self.lookingShown else { return }
             self.lookingShown = true
             self.bubble.model.answer = line
         }, onText: { [weak self] all in
@@ -549,17 +554,40 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Closing the bubble ends the conversation.
     /// Stop, partway through an answer: what's there stays, and so does the chat.
     func stopAnswer() {
+        pendingAction?(false)
         chat?.stop(at: lookingShown ? "" : bubble.model.answer) // a "Searching…" line isn't part of her answer
         bubble.model.busy = false
         if anim == .paw, loops { sit() }
     }
 
     func closeBubble() {
+        pendingAction?(false)
         chat?.cancel()
         chat = nil
         bubble.close()
         if anim == .paw, loops { sit() }
         if talkingToPet, bar.mode != .compose { endPetTalk() }
+    }
+
+    /// Before any action: what she'll do, with Do It and Not Now. Closing the bubble or asking something else is a no.
+    func confirmAction(_ plan: String) async -> Bool {
+        pendingAction?(false)
+        return await withCheckedContinuation { k in
+            let once = Once()
+            let answer: (Bool) -> Void = { [weak self] yes in
+                once.run {
+                    self?.pendingAction = nil
+                    self?.bubble.model.offers = []
+                    if yes { self?.bubble.model.answer = "On it…"; self?.lookingShown = true; self?.play(.jump) }
+                    k.resume(returning: yes)
+                }
+            }
+            pendingAction = answer
+            play(.wave)
+            lookingShown = true
+            bubble.model.answer = "\(plan)?"
+            bubble.model.offers = [.init(title: "Do It", stays: true) { answer(true) }, .init(title: "Not Now", stays: true) { answer(false) }]
+        }
     }
 
     /// Buttons under an answer that used lookups: Apple Support for Mac how-tos, and the page it came from.
@@ -711,6 +739,7 @@ final class Pet: NSObject, NSWindowDelegate {
         case .dictation: if !Advanced.allowed(.dictation) { Task { _ = await Dictation.microphoneAllowed() } } // the Mac's own question
         case .music: break // the Mac asks the first time she listens
         case .browse: askBrowser() // the Mac asks about the browser in front, or one that's open
+        case .actions: break // the Mac asks about System Events the first time she switches Dark Mode
         }
     }
 
