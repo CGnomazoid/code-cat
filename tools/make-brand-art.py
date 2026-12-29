@@ -4,7 +4,7 @@
     python3 tools/make-brand-art.py
 
 Writes Resources/Assets.car (the layered icon, light and dark, for macOS 26), Resources/AppIcon.icns (the same icon flat,
-for the DMG and anything that reads an .icns), Resources/aster-leaping.png, Resources/leaping-cursor.png and the Claude Code
+for the DMG and anything that reads an .icns), Resources/astra-leaping.png, Resources/leaping-cursor.png and the Claude Code
 plugin's icon. Then run dmg/make-background.py for the DMG window. Commit what they write: build.sh only copies it.
 Needs Pillow and Xcode 26 or later (for actool).
 """
@@ -54,6 +54,6 @@ if __name__ == "__main__":
             big.resize((n * 2, n * 2), Image.LANCZOS).save(f"{s}/icon_{n}x{n}@2x.png")
         subprocess.run(["iconutil", "-c", "icns", s, "-o", os.path.join(OUT, "AppIcon.icns")], check=True)
     big.resize((512, 512), Image.LANCZOS).save(os.path.join(R, "claude-code-plugin", ".claude-plugin", "icon.png"), optimize=True)
-    small("aster-leaping.png", 400, "aster-leaping.png")
+    small("astra-leaping.png", 400, "astra-leaping.png")
     small("cursor-speed-lines.png", 120, "leaping-cursor.png")
     print("Done")

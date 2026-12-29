@@ -3,8 +3,8 @@
 
     python3 tools/make-header-layers.py
 
-Reads the flat art in tools/brand/header/ and the cut-out Aster in tools/brand/, and writes into docs/site/:
-  header-*-back.webp     just the colors, with the windows, Aster and the pointer painted out
+Reads the flat art in tools/brand/header/ and the cut-out Astra in tools/brand/, and writes into docs/site/:
+  header-*-back.webp     just the colors, with the windows, Astra and the pointer painted out
   header-*-windows.webp  the windows where they belong; style.css shows one rectangle of it per window
   leap-body.webp, leap-tail.webp
 The window rectangles here (left, top, right, bottom, in pixels of the flat art) are the same ones style.css uses.
@@ -73,9 +73,9 @@ def layers(shape, look):
     flat.save(f"{OUT}/header-{shape}{look}-windows.webp", quality=84, method=6)
 
 
-def aster():
+def astra():
     """Her tail comes off along the outline of her back, so it can swing from there. Both pieces keep the outline."""
-    cat = Image.open(f"{SRC}/aster-leaping.png").convert("RGBA")
+    cat = Image.open(f"{SRC}/astra-leaping.png").convert("RGBA")
     def piece(points, inside):
         cut = Image.new("L", cat.size, 0 if inside else 255)
         ImageDraw.Draw(cut).polygon(points, fill=255 if inside else 0)
@@ -92,4 +92,4 @@ def aster():
 if __name__ == "__main__":
     with ProcessPoolExecutor(4) as pool:
         list(pool.map(layers, *zip(*[(s, l) for s in ART for l in ("", "-dark")])))
-    aster()
+    astra()

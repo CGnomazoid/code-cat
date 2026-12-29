@@ -1,4 +1,4 @@
-// The little chat in "What she does". Pick a question and Aster answers with a canned line and a move, so visitors can see
+// The little chat in "What she does". Pick a question and Astra answers with a canned line and a move, so visitors can see
 // what talking to her is like. The app does it for real (Sources/PetChats.swift, Lookups.swift and Actions.swift).
 {
   const box = document.querySelector(".talk-demo"), you = document.getElementById("talk-you"), her = document.getElementById("talk-her"), pet = document.getElementById("talk-pet");

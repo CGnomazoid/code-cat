@@ -1,4 +1,4 @@
-// Starts the header's chase once Aster's picture is ready and someone can see it, and rests it while it's scrolled away.
+// Starts the header's chase once Astra's picture is ready and someone can see it, and rests it while it's scrolled away.
 // The motion itself is in style.css. Without this script, or with Reduce Motion on, she's simply in her pose.
 {
   const top = document.getElementById("masthead"), pictures = [...top.querySelectorAll(".leap img")];

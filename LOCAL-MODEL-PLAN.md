@@ -1,6 +1,6 @@
-# Plan: a small Qwen model for "Talk to Aster"
+# Plan: a small Qwen model for "Talk to Astra"
 
-Status: plan only. Nothing here is built yet. Today "Talk to Aster" uses Apple's built-in model
+Status: plan only. Nothing here is built yet. Today "Talk to Astra" uses Apple's built-in model
 (Foundation Models) with the free lookups in `Sources/Lookups.swift`.
 
 ## Why
@@ -19,7 +19,7 @@ Settings > Advanced, as an opt-in: **"Smarter offline brain (downloads about 1 G
 - Shows the size before downloading, a progress bar while it downloads, and a Remove button
   that deletes the files.
 - Files go in `~/Library/Application Support/Code Cat/Models/`.
-- Once it's there, "Talk to Aster" uses it when Apple Intelligence isn't available, and a
+- Once it's there, "Talk to Astra" uses it when Apple Intelligence isn't available, and a
   picker lets people choose which one she uses when both are.
 
 ## Which model
@@ -89,7 +89,7 @@ hides `<think>` blocks if it turns on.
 - Should the iPhone app ever get this? Probably not: Apple's model is there already and
   phone memory is tight.
 
-## Later: Aster as a light computer-use helper
+## Later: Astra as a light computer-use helper
 
 A first, small version is on the `aster-actions` branch (`Sources/Actions.swift`): read-only checks that need no
 permission, and a short allow-list of actions behind Do things on your Mac in Settings > Advanced. They run right away, except shortcuts, which are asked first.

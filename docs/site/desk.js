@@ -1,4 +1,4 @@
-// "She naps on your windows": a pretend desktop. Aster trots along the bottom, hops onto a window and curls up.
+// "She naps on your windows": a pretend desktop. Astra trots along the bottom, hops onto a window and curls up.
 // Drag a window by its title bar and she rides along. Pick her up and drop her on another window. Click to wake her.
 {
   const desk = document.getElementById("desk"), cat = document.getElementById("napper");

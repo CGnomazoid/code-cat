@@ -1,4 +1,4 @@
-// Small touches: sections and cards fade up as they come into view, and each feature card's little Aster
+// Small touches: sections and cards fade up as they come into view, and each feature card's little Astra
 // plays her move while you hover it (or once when it scrolls in, on touch screens).
 {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;

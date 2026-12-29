@@ -37,13 +37,13 @@ struct BrandBackdrop: View {
     }
 }
 
-/// Aster leaping after the pointer, with the app's name. At the top of Settings.
+/// Astra leaping after the pointer, with the app's name. At the top of Settings.
 struct BrandBanner: View {
     let version: String
     @Environment(\.colorScheme) private var scheme
 
     private static func art(_ name: String) -> NSImage { Bundle.main.url(forResource: name, withExtension: "png").flatMap { NSImage(contentsOf: $0) } ?? NSImage() }
-    private static let cat = art("aster-leaping"), pointer = art("leaping-cursor")
+    private static let cat = art("astra-leaping"), pointer = art("leaping-cursor")
 
     var body: some View {
         HStack(spacing: 18) {

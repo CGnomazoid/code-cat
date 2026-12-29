@@ -1,6 +1,6 @@
 // The playground at the top: every pet on screen at once, drawn from the app's own frames.
-// Each sheet is the same 8 x 15 atlas (tools/make-site-atlas.py): Aster's has her extra art, the others have stand-ins.
-// Pets blink, wander, fidget, follow your pointer (Aster), purr when petted, and can be picked up and dropped.
+// Each sheet is the same 8 x 15 atlas (tools/make-site-atlas.py): Astra's has her extra art, the others have stand-ins.
+// Pets blink, wander, fidget, follow your pointer (Astra), purr when petted, and can be picked up and dropped.
 // The buttons under it act on the pet you picked last. Everything is pretend: no microphone, no music, no permissions,
 // and the purr only plays after "Sound" is turned on. One animation loop drives them all.
 {
@@ -80,7 +80,7 @@
   // ---------- what a pet does by itself ----------
   function idle(p) { if (musicOn && !still) { p.state = "music"; return; } p.state = "idle"; p.next = still ? Infinity : 2.5 + Math.random() * 4.5; show(p, A.idle, 0); }
   function decide(p) {
-    const r = Math.random(), isAster = p.id === "aster";
+    const r = Math.random(), isAstra = p.id === "astra";
     p.next = 3 + Math.random() * 5;
     if (r < 0.32) return play(p, steps(A.idle, [1, 2, 3, 4, 5, 6, 0], 110));
     if (r < 0.62) { // wander to an open spot
@@ -90,7 +90,7 @@
       p.target = t; p.state = "walk"; p.rc = 0;
       return;
     }
-    if (r < 0.8) return play(p, isAster
+    if (r < 0.8) return play(p, isAstra
       ? (Math.random() < 0.5
         ? [...steps(A.lick, [0, 1, 2], 140), ...steps(A.lick, [3, 4, 3, 4, 3, 4], 180), ...steps(A.lick, [5, 6, 7], 140), [A.idle, 0, 10]]
         : [...steps(A.yawn, [0, 1, 2], 140), [A.yawn, 3, 260], [A.yawn, 4, 700], ...steps(A.yawn, [5, 6, 7], 150), [A.idle, 0, 10]])
@@ -128,7 +128,7 @@
       } else if (p.state === "music") {
         show(p, A.bob, Math.floor(beat / (1150 / 16)) % 16);
       } else if (p.state === "asleep") {
-        if (p.id !== "aster") show(p, A.sleep, Math.floor(beat / 220) % 8);
+        if (p.id !== "astra") show(p, A.sleep, Math.floor(beat / 220) % 8);
         p.zt -= dt; if (p.zt <= 0) { puff(p, "zzz", "z"); p.zt = 1200; }
       } else if (p.state === "idle") {
         if (now < p.gazeUntil) continue;
@@ -140,9 +140,9 @@
     requestAnimationFrame(tick);
   }
 
-  // Aster's eyes follow your pointer while she's sitting.
+  // Astra's eyes follow your pointer while she's sitting.
   addEventListener("pointermove", e => {
-    const p = pets.find(q => q.id === "aster");
+    const p = pets.find(q => q.id === "astra");
     if (!p || p.state !== "idle" || busy(p) || e.target === p.el) return;
     const r = p.el.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height * 0.35);
     if (Math.hypot(dx, dy) < r.width * 0.6 || Math.hypot(dx, dy) > 700) return;
@@ -202,15 +202,15 @@
     });
     p.el.addEventListener("focus", () => select(p));
   }
-  // Aster has hand art; the others close their eyes and enjoy it.
+  // Astra has hand art; the others close their eyes and enjoy it.
   function strokeFrame(p, zone, step) {
-    if (p.id === "aster") { const [row, cols] = zones[zone]; show(p, row, cols[step % cols.length]); }
+    if (p.id === "astra") { const [row, cols] = zones[zone]; show(p, row, cols[step % cols.length]); }
     else show(p, A.petHead, 0);
   }
   function pat(p, zone) {
     stopMusicFor(p);
     p.state = "busy"; startPetting(p);
-    const list = p.id === "aster" ? (([row, cols]) => [...cols.slice(0, 2), ...cols.slice(0, 2), ...cols.slice(0, 2)].map(c => [row, c, 260]))(zones[zone])
+    const list = p.id === "astra" ? (([row, cols]) => [...cols.slice(0, 2), ...cols.slice(0, 2), ...cols.slice(0, 2)].map(c => [row, c, 260]))(zones[zone])
                                   : [[A.petHead, 0, 1300], [A.jump, 3, 120]];
     play(p, [...list, [A.idle, 2, 450], [A.idle, 0, 10]], () => { stopPetting(p); idle(p); });
   }
@@ -286,12 +286,12 @@
 
   function nap(p) {
     stopMusicFor(p); p.state = "busy";
-    if (p.id === "aster") play(p, steps(A.sleep, [0, 1, 2, 3, 4, 5, 6, 7], 170), () => { p.state = "asleep"; p.zt = 0; show(p, A.sleep, 7); });
+    if (p.id === "astra") play(p, steps(A.sleep, [0, 1, 2, 3, 4, 5, 6, 7], 170), () => { p.state = "asleep"; p.zt = 0; show(p, A.sleep, 7); });
     else { p.state = "asleep"; p.zt = 0; }
   }
   function wake(p) {
     p.state = "busy";
-    play(p, p.id === "aster"
+    play(p, p.id === "astra"
       ? [...steps(A.sleep, [6, 4, 2, 1, 0], 90), ...steps(A.yawn, [2, 3], 160), [A.yawn, 4, 500], ...steps(A.yawn, [5, 6, 7], 120), [A.idle, 0, 10]]
       : [...steps(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 10]]);
   }
@@ -301,7 +301,7 @@
   const actions = {
     ask: p => { if (ready(p)) play(p, [...steps(A.wave, [0, 1, 2, 3, 2, 1], 130), [A.idle, 0, 200]]); say(window.codeCatBrain ? window.codeCatBrain() : "Opening Claude…", 3200); },
     think: p => { if (p.state === "asleep") wake(p); think(); },
-    call: p => { if (ready(p)) play(p, [[p.id === "aster" ? A.gaze : A.idle, p.id === "aster" ? 6 : 0, 3000], [A.idle, 0, 3000]]); showPhone(); },
+    call: p => { if (ready(p)) play(p, [[p.id === "astra" ? A.gaze : A.idle, p.id === "astra" ? 6 : 0, 3000], [A.idle, 0, 3000]]); showPhone(); },
     done: p => { status("Claude Code finished", "good"); if (ready(p)) play(p, [...steps(A.jump, [0, 1, 2, 3, 4], 100), ...steps(A.jump, [0, 1, 2, 3, 4], 100), [A.idle, 0, 300]]); },
     failed: p => { status("Claude Code failed", "bad"); if (ready(p)) play(p, [...steps(A.sad, [0, 1, 2, 3, 4, 5, 6, 7], 150), [A.sad, 7, 1400], [A.idle, 0, 200]]); },
     needs: p => { status("Claude Code needs you", "needs", 4200); if (ready(p)) play(p, [...steps(A.wave, [0, 1, 2, 3, 2, 3, 2, 1], 150), [A.idle, 0, 300]]); },
@@ -314,7 +314,7 @@
     let p = pets.find(q => q.id === id);
     if (!p) {
       const def = roster.find(d => d.id === id); if (!def) return;
-      const out = pets.filter(q => q.id !== "aster" && q !== selected).pop() || pets[pets.length - 1];
+      const out = pets.filter(q => q.id !== "astra" && q !== selected).pop() || pets[pets.length - 1];
       const x = out.x; out.wrap.remove(); pets.splice(pets.indexOf(out), 1);
       p = add(def, x);
     }
@@ -323,7 +323,7 @@
   };
 
   // ---------- start ----------
-  const roster = [{ id: "aster", name: "Aster", gender: "female", sheet: "site/aster.webp" }];
+  const roster = [{ id: "astra", name: "Astra", gender: "female", sheet: "site/astra.webp" }];
   stage.style.setProperty("--w", petSize() + "px");
   select(add(roster[0], (W() - petSize()) / 2));
   stage.classList.add("live");
@@ -333,7 +333,7 @@
       if (/^[a-z0-9-]+$/.test(id) && p.name) roster.push({ id, name: String(p.name), gender: p.gender === "male" ? "male" : "female", sheet: `site/pets/${id}.webp` });
     });
     roster.slice(1, many()).forEach(d => add(d, 0));
-    // Aster in the middle, the others around her.
+    // Astra in the middle, the others around her.
     const order = [...pets.slice(1)]; order.splice(Math.floor(order.length / 2), 0, pets[0]);
     pets.length = 0; pets.push(...order);
     spread();

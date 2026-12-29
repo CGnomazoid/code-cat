@@ -57,7 +57,7 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
 .pitch { font-size: 1.25rem; color: var(--muted); max-width: 30rem; margin: 0 auto 1.8rem; }
 .meta { color: var(--muted); font-size: .92rem; margin: .5rem 0 0; }
 
-/* The demo stage. Aster is drawn from aster.webp, 8 columns x 15 rows of the app's own frames; demo.js picks the frame. */
+/* The demo stage. Astra is drawn from astra.webp, 8 columns x 15 rows of the app's own frames; demo.js picks the frame. */
 /* The playground: every pet on screen, positioned by demo.js. --w is set by the script from the screen width. */
 .playground {
   --w: 132px;
@@ -88,7 +88,7 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
 .pet {
   width: var(--w);
   height: calc(var(--w) * 208 / 192);
-  background: url(aster.webp) 0 0 / calc(var(--w) * 8) calc(var(--w) * 208 / 192 * 15) no-repeat;
+  background: url(astra.webp) 0 0 / calc(var(--w) * 8) calc(var(--w) * 208 / 192 * 15) no-repeat;
   cursor: grab;
   touch-action: none;
   transition: filter .2s ease;
@@ -271,7 +271,7 @@ footer p { margin: .3rem 0; }
 .pets li { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .8rem .5rem .9rem; text-align: center; }
 .pets li:focus-visible { outline: 3px solid var(--accent); }
 .pets .mini { width: 76px; height: 82px; margin: 0 auto .4rem; background-repeat: no-repeat; background-position: 0 0; }
-.pets .aster-mini { background-image: url(aster.webp); }
+.pets .astra-mini { background-image: url(astra.webp); }
 .pets li { display: flex; flex-direction: column; align-items: center; }
 .play-with { white-space: nowrap; margin-top: 0; font: inherit; font-size: .88rem; min-height: 34px; padding: .2rem 1rem; border-radius: 999px; border: 1.5px solid var(--tint); background: transparent; color: var(--tint); cursor: pointer; }
 .play-with:hover { background: color-mix(in srgb, var(--tint) 10%, transparent); }
@@ -281,15 +281,15 @@ footer p { margin: .3rem 0; }
 .pets h3 { margin: 0 0 .5rem; font-size: .98rem; }
 .pets .kind { color: var(--accent-dark); font-size: .85rem; margin: .1rem 0 .3rem; }
 
-/* Support: Aster scratches out "coffee" and puts up "cat treats". treats.js moves her; these draw the rest. */
+/* Support: Astra scratches out "coffee" and puts up "cat treats". treats.js moves her; these draw the rest. */
 .support { text-align: center; }
 .support > p { max-width: 34rem; margin: 0 auto .6rem; }
 .treats-wrap { display: inline-flex; align-items: flex-end; gap: 0; margin-top: 2.6rem; }
-.mini-aster {
+.mini-astra {
   width: 96px;
   height: 104px;
   margin-right: -14px;
-  background: url(aster.webp) 0 0 / 768px 1560px no-repeat;
+  background: url(astra.webp) 0 0 / 768px 1560px no-repeat;
   position: relative;
   z-index: 1;
 }
@@ -349,7 +349,7 @@ footer p { margin: .3rem 0; }
 @keyframes scratch { to { stroke-dashoffset: 0; } }
 @keyframes claw { from { opacity: 0; scale: .4; } to { opacity: 1; scale: 1; } }
 @keyframes sign { from { opacity: 0; scale: .3; rotate: -20deg; } to { opacity: 1; scale: 1; rotate: 6deg; } }
-@media (max-width: 420px) { .treats { font-size: 1rem; padding-inline: 1.1rem; } .mini-aster { width: 80px; height: 87px; background-size: 640px 1300px; } }
+@media (max-width: 420px) { .treats { font-size: 1rem; padding-inline: 1.1rem; } .mini-astra { width: 80px; height: 87px; background-size: 640px 1300px; } }
 
 /* The assistant picker, like the cards in the app's welcome guide. */
 .brains-label { margin: 2rem 0 .6rem; font-weight: 600; }
@@ -426,7 +426,7 @@ footer p { margin: .3rem 0; }
   left: 0; top: 0;
   width: 104px;
   height: calc(104px * 208 / 192);
-  background: url(aster.webp) 0 0 / 832px 1690px no-repeat;
+  background: url(astra.webp) 0 0 / 832px 1690px no-repeat;
   z-index: 1000;
   cursor: grab;
   touch-action: none;
@@ -457,7 +457,7 @@ section { padding: 3.6rem 0; }
   border-color: color-mix(in srgb, var(--tint) 40%, var(--line));
   box-shadow: 0 14px 30px color-mix(in srgb, var(--fill) 14%, transparent), 0 2px 6px rgba(0, 0, 0, .05);
 }
-.feat-pet { display: block; width: 72px; height: 78px; margin: -.3rem 0 .4rem -.4rem; background: url(aster.webp) 0 0 / 576px 1170px no-repeat; }
+.feat-pet { display: block; width: 72px; height: 78px; margin: -.3rem 0 .4rem -.4rem; background: url(astra.webp) 0 0 / 576px 1170px no-repeat; }
 .note, .pets li { transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease, background-color .45s ease; }
 .pets li:hover { transform: translateY(-4px); box-shadow: 0 14px 30px color-mix(in srgb, var(--fill) 14%, transparent); border-color: color-mix(in srgb, var(--tint) 40%, var(--line)); }
 .tricks button { transition: transform .15s ease, border-color .2s ease, background-color .2s ease; }
@@ -494,7 +494,7 @@ main.doc section { padding: 1.6rem 0; }
 main.doc ul { padding-left: 1.2rem; }
 main.doc li { margin: .35rem 0; }
 
-/* The brand header: Aster leaping after the pointer. The art leaves room at the top for the words, and it stays the same
+/* The brand header: Astra leaping after the pointer. The art leaves room at the top for the words, and it stays the same
    for every assistant, so its colors are fixed (brand ink #20160f) instead of following the picker. */
 .masthead {
   --brand-ink: #20160f;
@@ -510,7 +510,7 @@ main.doc li { margin: .35rem 0; }
 .masthead .pitch, .masthead .meta { color: inherit; }
 /* On narrow screens the lines break between phrases, never inside one. */
 .phrase { display: inline-block; }
-@media (min-width: 641px) { /* room for the tagline's second line above Aster's ears */
+@media (min-width: 641px) { /* room for the tagline's second line above Astra's ears */
   .masthead { min-height: max(860px, 52vw); padding-top: 1.1rem; }
   .masthead .pitch { margin-bottom: .8rem; }
 }
@@ -607,7 +607,7 @@ main.doc .home { display: inline-flex; align-items: center; gap: .6rem; font-wei
 }
 .feat-says.on { opacity: 1; transform: none; transition: opacity .15s ease, transform .38s cubic-bezier(.3, 1.7, .5, 1); }
 
-/* Make your own pet: the photo Aster was drawn from, next to her. */
+/* Make your own pet: the photo Astra was drawn from, next to her. */
 .make { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 2rem; margin-top: 1rem; padding: 2rem; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(135deg, var(--peach2), var(--peach)), var(--card); }
 .make h3 { font-size: 1.6rem; margin: 0 0 .6rem; }
 .make p { margin: 0 0 .9rem; }
@@ -645,7 +645,7 @@ main.doc .home { display: inline-flex; align-items: center; gap: .6rem; font-wei
 .talk .her { position: relative; align-self: center; background: var(--chat); color: var(--chat-ink); border: 2px solid var(--chat-line); transition: background-color .6s ease, color .6s ease; }
 .talk .her::after { content: ""; position: absolute; left: 50%; top: 100%; width: 11px; height: 11px; margin: -5px 0 0 -6px; background: inherit; border: solid var(--chat-line); border-width: 0 2px 2px 0; rotate: 45deg; }
 .talk .source { display: block; width: fit-content; margin: .45rem auto 0; padding: .1rem .65rem; border-radius: 999px; border: 1px solid currentColor; font-size: .8rem; opacity: .75; }
-.talk-pet { width: 116px; height: 126px; margin: .8rem 0 .6rem; background: url(aster.webp) 0 0 / 928px 1890px no-repeat; }
+.talk-pet { width: 116px; height: 126px; margin: .8rem 0 .6rem; background: url(astra.webp) 0 0 / 928px 1890px no-repeat; }
 .talk-asks { display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem; margin: 0 0 .8rem; }
 .talk-asks button { min-height: 36px; padding: .3rem .85rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: .9rem; cursor: pointer; transition: border-color .2s ease; }
 .talk-asks button:hover { border-color: var(--tint); }
@@ -657,7 +657,7 @@ main.doc .home { display: inline-flex; align-items: center; gap: .6rem; font-wei
 @media (max-width: 760px) { .talk { grid-template-columns: minmax(0, 1fr); padding: 1.4rem 1.2rem; gap: 1.4rem; } .talk-demo { padding: 1rem .8rem; } }
 
 /* The header scene. Its layers come from tools/make-header-layers.py, and every place in it is a fraction of .stage, which covers
-   the header the way "background-size: cover" would. Aster chases the pointer in, then time slows to a crawl (header.js starts it). */
+   the header the way "background-size: cover" would. Astra chases the pointer in, then time slows to a crawl (header.js starts it). */
 .scene { position: absolute; inset: 0; z-index: -1; overflow: hidden; overflow: clip; container-type: size; }
 .stage {
   --art-w: 2880; --art-h: 1500; --back: url(header-desktop-back.webp); --windows: url(header-desktop-windows.webp);

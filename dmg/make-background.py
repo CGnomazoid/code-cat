@@ -21,7 +21,7 @@ STEPS = [
     ("1", "Drag Code Cat into Applications", 174),
     ("2", "Open Code Cat from your Applications folder", 386),
 ]
-CAT = (118, 14)            # Aster's height and top, in points. She leaps above step 1, after the pointer.
+CAT = (118, 14)            # Astra's height and top, in points. She leaps above step 1, after the pointer.
 PAWS = (220, 232, 440, 292) # the paw prints and arrow in the old art (left, top, right, bottom), and the flat color behind them
 PAWS_ON = (217, 131, 101)
 SIZE = 21                  # text size in points
@@ -48,8 +48,8 @@ def draw(scale):
     paws = ImageChops.difference(old.crop(box), Image.new("RGB", (box[2] - box[0], box[3] - box[1]), PAWS_ON)).convert("L")
     top = max(1, paws.getextrema()[1])
     im.paste(INK, box[:2], paws.point(lambda v: min(205, v * 205 // top)))
-    # Aster and the pointer, placed as they are in the icon.
-    cat, tall = cutout("aster-leaping.png", CAT[0] * scale), CAT[0] * scale
+    # Astra and the pointer, placed as they are in the icon.
+    cat, tall = cutout("astra-leaping.png", CAT[0] * scale), CAT[0] * scale
     left, up = (w - round(tall * 1.18)) // 2, CAT[1] * scale
     shade = Image.new("L", im.size)
     shade.paste(cat.getchannel("A").point(lambda a: a // 3), (left + 2 * scale, up + 5 * scale))

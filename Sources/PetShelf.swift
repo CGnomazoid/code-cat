@@ -7,7 +7,7 @@ enum PetShelf {
     static var folder = URL.applicationSupportDirectory.appending(path: "Code Cat/Pets", directoryHint: .isDirectory)
     static let chatGPT = URL.homeDirectory.appending(path: ".codex/pets", directoryHint: .isDirectory)
 
-    static let firstName = "Aster"   // the cat that comes with the app
+    static let firstName = "Astra"   // the cat that comes with the app
 
     /// The other pets that come with the app, unpacked from pets/*.codepet into the app's Resources/Pets by build.sh.
     static var builtInFolder: URL? = Bundle.main.resourceURL?.appending(path: "Pets", directoryHint: .isDirectory)
@@ -20,7 +20,7 @@ enum PetShelf {
         }
     }
 
-    /// Every pet there is to choose, besides Aster.
+    /// Every pet there is to choose, besides Astra.
     static func all() -> [Entry] { builtIn() + added() + fromChatGPT() }
 
     /// A path saved by a copy of the app that has since moved, such as from the disk image to Applications, points into this copy instead.
@@ -43,6 +43,12 @@ enum PetShelf {
         var all = store.dictionary(forKey: "petNames") ?? [:]
         all[path ?? ""] = n.isEmpty ? nil : n
         store.set(all, forKey: "petNames")
+    }
+    /// She was called Aster up to 1.2.01, and the welcome guide saved that as if it had been picked. Once, so the name can still be chosen.
+    static func carryOverName(_ store: UserDefaults) {
+        guard !store.bool(forKey: "astraAgain") else { return }
+        store.set(true, forKey: "astraAgain")
+        if store.dictionary(forKey: "petNames")?[""] as? String == "Aster" { setName("", nil, in: store) }
     }
     /// One short line.
     static func tidy(_ n: String) -> String { String(n.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(24)) }
@@ -69,10 +75,10 @@ enum PetShelf {
     /// What a pet is, for talking to it: "hamster", and maybe a line like "a sleepy hamster who loves sunflower seeds".
     struct Kind: Equatable { var species: String?; var about: String? }
 
-    /// Kept by sheet path, like names and genders. "" is Aster.
+    /// Kept by sheet path, like names and genders. "" is Astra.
     private static let kindsKey = "petKinds"
 
-    /// What the current pet is: what they told it, else its pet.json, else nothing known. Aster is a cat.
+    /// What the current pet is: what they told it, else its pet.json, else nothing known. Astra is a cat.
     static func kind(_ path: String?, in store: UserDefaults) -> Kind {
         if let saved = store.dictionary(forKey: kindsKey)?[path ?? ""] as? [String: String] {
             return Kind(species: saved["species"], about: saved["about"])

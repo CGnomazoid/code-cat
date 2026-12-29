@@ -1,4 +1,4 @@
-"""Traces Aster's idle frame from Resources/spritesheet.png into a recolorable vector base for the web player.
+"""Traces Astra's idle frame from Resources/spritesheet.png into a recolorable vector base for the web player.
 
 Each pixel is sorted into a role (a shade of fur, a stripe, an outline, a white patch, pink, iris), the
 roles get unique stand-in colors, and vtracer turns that into stacked shapes. The player then fills each
@@ -17,7 +17,7 @@ SPECKLE = 8
 GROW = 3                    # px at trace scale
 EYES = [(96.2, 95, 6.8, 5.4), (123.1, 90.6, 6.3, 7.5)]   # iris boxes: olive pixels elsewhere are edge blends, not eyes
 
-# Source colors in Aster's art, and the role each one plays.
+# Source colors in Astra's art, and the role each one plays.
 ANCHORS = [
     ('dd', '#180e09'), ('d', '#37261f'), ('s3', '#443732'), ('s2', '#58473e'), ('s1', '#69564f'),
     ('b0', '#81695b'), ('b', '#937767'), ('b1', '#a28672'), ('b2', '#b49988'),

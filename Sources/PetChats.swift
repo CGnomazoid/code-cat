@@ -18,7 +18,7 @@ struct PetChat: Codable, Identifiable, Equatable {
     }
 }
 
-/// Every conversation from "Talk to Aster", newest first. Kept in one file on this Mac and nowhere else.
+/// Every conversation from "Talk to Astra", newest first. Kept in one file on this Mac and nowhere else.
 @MainActor
 final class PetChats {
     static let most = 30, longest = 100

@@ -1,7 +1,7 @@
-// The support button: Aster reaches over, scratches out "coffee" and props up "cat treats".
+// The support button: Astra reaches over, scratches out "coffee" and props up "cat treats".
 // The scribble, claw marks and new sign are CSS animations on .play; this script times her frames to match.
 {
-  const wrap = document.getElementById("treats"), cat = document.getElementById("mini-aster");
+  const wrap = document.getElementById("treats"), cat = document.getElementById("mini-astra");
   const COLS = 8, ROWS = 15, IDLE = 0, WAVE = 1, JUMP = 2;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let t = 0, playing = false;

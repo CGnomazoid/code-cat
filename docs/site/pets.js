@@ -1,22 +1,22 @@
-// "Meet the pets": Aster plus the pets in pets/pets.json (made by tools/pets/make_pets.py), each sitting and
+// "Meet the pets": Astra plus the pets in pets/pets.json (made by tools/pets/make_pets.py), each sitting and
 // blinking on hover, with a button to play with them in the playground at the top. If the file is missing, the section stays hidden.
 {
   const list = document.getElementById("pet-list"), section = document.getElementById("pets");
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const safe = p => (typeof p === "string" && /^pets\/[\w\-.]+\.(png|webp)$/i.test(p) ? p : null);
-  const aster = { id: "aster", name: "Aster", gender: "female", about: "A tabby kitten who naps on your windows and purrs when you pet her. She comes with the app.",
+  const astra = { id: "astra", name: "Astra", gender: "female", about: "A tabby kitten who naps on your windows and purrs when you pet her. She comes with the app.",
                   idle: null, picture: null };
 
   fetch("pets/pets.json").then(r => (r.ok ? r.json() : {})).then(data => {
-    const pets = [aster, ...Object.entries(data || {}).filter(([id]) => /^[a-z0-9-]+$/.test(id)).map(([id, p]) => ({
+    const pets = [astra, ...Object.entries(data || {}).filter(([id]) => /^[a-z0-9-]+$/.test(id)).map(([id, p]) => ({
       id, name: p.name, gender: p.gender, about: p.about, picture: safe(p.picture),
       idle: safe(p.moves?.idle?.strip), frames: Math.min(Math.max(p.moves?.idle?.frames | 0, 1), 8),
     })).filter(p => p.name && p.picture)];
     if (pets.length < 2) return;
 
     list.innerHTML = pets.map(p => {
-      const art = p.id === "aster"
-        ? `<div class="mini aster-mini" role="img" aria-label="${esc(p.name)}"></div>`
+      const art = p.id === "astra"
+        ? `<div class="mini astra-mini" role="img" aria-label="${esc(p.name)}"></div>`
         : `<div class="mini" data-frames="${p.frames}" style="background-image:url('${esc(p.idle || p.picture)}')" role="img" aria-label="${esc(p.name)}"></div>`;
       return `<li title="${esc(p.about)}">${art}<h3>${esc(p.name)}</h3><button type="button" class="play-with" data-pet="${esc(p.id)}" aria-label="Play with ${esc(p.name)}">Play</button></li>`;
     }).join("");
@@ -30,13 +30,13 @@
 
     // Each card blinks through its sitting row while you hover over it.
     list.querySelectorAll("li").forEach(card => {
-      const el = card.querySelector(".mini"), isAster = el.classList.contains("aster-mini");
-      const frames = isAster ? 7 : +el.dataset.frames || 1;
+      const el = card.querySelector(".mini"), isAstra = el.classList.contains("astra-mini");
+      const frames = isAstra ? 7 : +el.dataset.frames || 1;
       let n = 0, t = 0;
       const size = () => {
         const w = el.clientWidth, h = w * 208 / 192;
         el.style.height = h + "px";
-        el.style.backgroundSize = isAster ? `${w * 8}px ${h * 15}px` : `${w * frames}px ${h}px`;
+        el.style.backgroundSize = isAstra ? `${w * 8}px ${h * 15}px` : `${w * frames}px ${h}px`;
       };
       size(); addEventListener("resize", size);
       const go = () => { clearInterval(t); t = setInterval(() => (el.style.backgroundPositionX = `${-(++n % frames) * el.clientWidth}px`), 120); };
