@@ -18,7 +18,7 @@
       const art = p.id === "aster"
         ? `<div class="mini aster-mini" role="img" aria-label="${esc(p.name)}"></div>`
         : `<div class="mini" data-frames="${p.frames}" style="background-image:url('${esc(p.idle || p.picture)}')" role="img" aria-label="${esc(p.name)}"></div>`;
-      return `<li>${art}<h3>${esc(p.name)}</h3><p>${esc(p.about)}</p><button type="button" class="play-with" data-pet="${esc(p.id)}">Play with ${esc(p.name)}</button></li>`;
+      return `<li title="${esc(p.about)}">${art}<h3>${esc(p.name)}</h3><button type="button" class="play-with" data-pet="${esc(p.id)}" aria-label="Play with ${esc(p.name)}">Play</button></li>`;
     }).join("");
     section.hidden = false;
 
