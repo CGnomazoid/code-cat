@@ -111,7 +111,7 @@ There's no account and no server, and I don't collect anything. Messages go only
 
 Found a bug or have an idea? Email code.cat.feedback@icloud.com, [open an issue](https://github.com/CGnomazoid/code-cat/issues/new), or use **Settings › Feedback** in the app.
 
-Code Cat is free and always will be. If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee.com/code_cat). Tips go toward an Apple Developer account first, which gets rid of that first-time warning, makes updates smoother and could put her on the App Store. Someday maybe an iPhone app, too.
+If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee.com/code_cat). Tips go toward an Apple Developer account first, which gets rid of that first-time warning, makes updates smoother and could put her on the App Store. Someday maybe an iPhone app, too.
 
 ---
 
