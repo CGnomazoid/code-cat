@@ -56,8 +56,12 @@ cat > "$A/Info.plist" <<'P'
 <key>NSAudioCaptureUsageDescription</key><string>Code Cat listens to your music app only to follow the beat and how loud it gets, so your pet can bob along. Nothing is recorded.</string>
 <key>NSMicrophoneUsageDescription</key><string>Code Cat listens only while you dictate. Your speech is turned into text on this Mac.</string>
 <key>NSAppleEventsUsageDescription</key><string>Code Cat asks your music app to shuffle only when you press Demo next to Bob along when music plays. With Browse along with you on, it asks your browser only for the address of the page in front, so your pet can browse the same site on its phone. With Do things on your Mac on, it asks System Events to switch Dark or Light Mode, and Music to play, pause or skip, only when you say yes.</string>
+<key>NSAppleMusicUsageDescription</key><string>With Do things on your Mac on, Code Cat plays songs from Apple Music when you ask your pet for one that isn't in your library.</string>
 </dict></plist>
 P
+# MusicKit only works under a bundle ID registered with the MusicKit App Service (see MUSICKIT.md).
+# Try it with: BUNDLE_ID=com.cgnomazoid.codecat ./build.sh   (a different ID starts with fresh settings)
+[[ -n "$BUNDLE_ID" ]] && run plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$A/Info.plist"
 # Releases set VERSION and BUILD. Builds made here take the newest release's number (build 1), so Settings
 # shows the real version and only offers an update when there's a newer one.
 [[ -z "$VERSION" ]] && GIT_TERMINAL_PROMPT=0 git fetch -q --tags origin 2>/dev/null || true  # release tags live on main
