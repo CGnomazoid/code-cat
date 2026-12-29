@@ -510,6 +510,7 @@ extension Lookups {
         show("Mac help", await MacHelpTool(log: log).help(q))
         guard SystemLanguageModel.default.isAvailable else { return print("Apple Intelligence isn't available here, so the model wasn't asked.") }
         let chat = Chat(brain: .apple, store: .standard, asPet: true)
+        chat.kind = PetShelf.kind(nil, in: .standard)
         await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in
             chat.ask(q, as: "Aster", onLooking: { print("  …", $0) }, onText: { _ in }, onEnd: { e in
                 print("== Aster says\n\(e.map { "PROBLEM: \($0.localizedDescription)" } ?? chat.lastAnswer)")

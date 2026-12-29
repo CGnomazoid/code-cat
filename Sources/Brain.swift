@@ -103,6 +103,9 @@ final class Chat {
     /// What the lookups found for the latest answer: its sources, and whether a Mac help button belongs under it.
     let log = LookupLog()
     private(set) var lastAnswer = ""
+    /// What the pet on the desktop is, so it talks as itself: a fox is a fox. Set by the pet before each question.
+    var kind = PetShelf.Kind(species: nil, about: nil)
+    private var spokeAs = ""  // the persona the current conversation started with
     /// How an action asks first. Set by the pet; without it she can only check things, not do them.
     var gate: ActionGate?
 
@@ -125,8 +128,10 @@ final class Chat {
         cancel()
         let key = "actLikeCat-\(brain.rawValue)"
         let inCharacter = asPet || (store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault)
-        var system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed."
+        var system = inCharacter ? Self.persona(petName, kind, canSave: asPet && brain == .apple)
             : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
+        // Another pet, or a new name or kind: the conversation starts over as that pet.
+        if system != spokeAs { apple = nil; spokeAs = system }
         if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
         if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
         log.reset()
@@ -163,6 +168,7 @@ final class Chat {
         let instructions = system ?? "Answer helpfully and briefly in plain text."
         var tools: [any Tool] = Lookups.isOn(store) ? [MacHelpTool(log: log), LookUpTool(log: log), NewsTool(log: log), WebSearchTool(log: log), ReadPageTool(log: log)] : []
         tools.append(CheckMacTool(log: log))
+        if asPet, kind.species == nil { tools.append(RememberKindTool(path: DesktopApp.settings.string(forKey: "pet"))) }
         if let gate, Advanced.isOn(.actions, store) { tools.append(MacActionTool(gate: gate, log: log)) }
         for attempt in 0..<2 {
             // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.
@@ -211,6 +217,17 @@ final class Chat {
             for try await part in session.streamResponse(to: text) { all = part.content; onText(all) }
         }
         return all
+    }
+
+    /// Who's answering: the pet on the desktop, by its own name, kind and pronouns. Unknown kinds stay vague and take their word.
+    static func persona(_ name: String, _ kind: PetShelf.Kind, canSave: Bool = false) -> String {
+        let g = Gender.current
+        let pronouns = g == .male ? " (he/him)" : g == .female ? " (she/her)" : ""
+        let what = kind.species.map { ("aeiou".contains($0.lowercased().first ?? "x") ? "an " : "a ") + $0 } ?? "a little desktop pet"
+        var s = "You are \(name), \(what)\(pronouns), who lives on someone's Mac desktop."
+        if let a = kind.about { s += " About you: \(a)." }
+        if kind.species == nil { s += " You don't know what kind of creature you are. If they tell you, believe them and be that\(canSave ? ", and save it with rememberWhatIAm" : "")." }
+        return s + " Be genuinely helpful first, with a light touch of personality. Answer in plain text, usually one to three sentences, longer only when needed."
     }
 
     /// For Apple's model: today's date, which it doesn't know, and when to reach for each lookup.

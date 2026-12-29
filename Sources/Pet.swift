@@ -532,6 +532,7 @@ final class Pet: NSObject, NSWindowDelegate {
             chat?.gate = ActionGate { [weak self] plan in await self?.confirmAction(plan) ?? false }
         }
         pendingAction?(false)
+        chat?.kind = PetShelf.kind(store.string(forKey: "pet"), in: store)
         let turns = talkingToPet ? petChats.current(for: sprites.name)?.turns ?? [] : []
         chat?.earlier = turns
         if talkingToPet {

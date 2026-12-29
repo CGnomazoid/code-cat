@@ -379,3 +379,22 @@ extension MacActions {
         print("\nNo action was run. Turn on Do things on your Mac in Settings > Advanced, then ask your pet, like \"open Safari\".")
     }
 }
+
+/// For a pet whose file doesn't say what it is: when they say "you're a hamster", it keeps that for next time.
+struct RememberKindTool: Tool {
+    let path: String?
+    let name = "rememberWhatIAm"
+    var description: String { "Saves what kind of creature you are when they tell you, like hamster, so you remember next time." }
+    @Generable struct Arguments {
+        @Guide(description: "One or two words, like hamster or red panda") var species: String
+    }
+    func call(arguments: Arguments) async throws -> String {
+        let s = arguments.species.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard !s.isEmpty, s.count <= 40 else { return "That's too long to keep. Ask them for a word or two." }
+        await MainActor.run {
+            let had = PetShelf.kind(path, in: DesktopApp.settings)
+            PetShelf.setKind(.init(species: s, about: had.about), path, in: DesktopApp.settings)
+        }
+        return "Saved. You're a \(s) from now on."
+    }
+}
