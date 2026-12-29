@@ -7,7 +7,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
         Reset.onLaunch(args) // after a reset from the Developer page, before any setting is read
-        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts") ?? args.firstIndex(of: "--check-demos") ?? args.firstIndex(of: "--check-updates") ?? args.firstIndex(of: "--check-files")
+        if args.contains("--check-actions") {
+            Task { await MacActions.selfCheck(); exit(0) }
+            return
+        }
+        if let i = args.firstIndex(of: "--check-lookups") {
+            Task { await Lookups.selfCheck(Array(args.dropFirst(i + 1))); exit(0) }
+            return
+        }
+        let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts") ?? args.firstIndex(of: "--check-demos") ?? args.firstIndex(of: "--check-updates") ?? args.firstIndex(of: "--check-files") ?? args.firstIndex(of: "--check-browse")
         do {
             var saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil
             if let s = saved, PetShelf.current(s) != s { saved = PetShelf.current(s); UserDefaults.standard.set(saved, forKey: "pet") }
@@ -22,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if args[i] == "--check-thoughts" { return await pet!.checkThoughts(into: args[i + 1], Int(args.last!) ?? 12) }
                 if args[i] == "--check-files" { await pet!.checkPetFiles(into: args[i + 1]) { print($1 ? "ok  " : "FAIL", $0) }; exit(0) }
                 if args[i] == "--check-demos" { pet!.checkDemos(into: args[i + 1], gif: true); exit(0) }
+                if args[i] == "--check-browse" { await pet!.checkBrowsingLive(into: args[i + 1]); exit(0) }
                 if args[i] == "--check-updates" { await pet!.checkUpdates(into: args[i + 1]); exit(0) }
                 await pet?.selfCheck(into: args[i + 1], audio: i + 2 < args.count ? args[i + 2] : nil)
             }

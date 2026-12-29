@@ -9,6 +9,17 @@ final class BubbleText {
     /// Things to click under what she says.
     struct Offer { let title: String; var stays = false; let act: () -> Void }
     var offers: [Offer] = []
+    /// Talking to the pet herself: what was said before, what was just asked, and the saved chats to pick from.
+    var isPetChat = false
+    var past: [PetChat.Turn] = []
+    var asked: PetChat.Turn?
+    var chatID: UUID?
+    var saved: [PetChat] = []
+    @ObservationIgnored var newChat: () -> Void = {}
+    @ObservationIgnored var openChat: (UUID) -> Void = { _ in }
+    @ObservationIgnored var deleteChat: (UUID) -> Void = { _ in }
+    @ObservationIgnored var deleteChats: () -> Void = {}
+    var toCopy: String { answer.isEmpty ? past.last?.answer ?? "" : answer }
     /// The side of the bubble she's on, and how far along it her head is.
     var side = Edge.bottom
     var at = 171.0
@@ -24,6 +35,8 @@ struct BubbleView: View {
     let model: BubbleText
     @State private var height: CGFloat = 20
     @State private var copied = false
+    @State private var scroll = ScrollPosition(edge: .bottom)
+    @Environment(\.colorScheme) private var scheme
 
     private var words: AttributedString {
         if let p = model.problem { return AttributedString(p) }
@@ -31,30 +44,33 @@ struct BubbleView: View {
     }
 
     var body: some View {
+        let look = BubblePaint.shared.style.look(dark: scheme == .dark)
         VStack(alignment: .leading, spacing: 8) {
-            if model.busy && model.answer.isEmpty {
+            let thinking = model.busy && model.answer.isEmpty, talk = !model.past.isEmpty || model.asked != nil
+            if thinking && !talk {
                 PixelDots().frame(height: 20, alignment: .bottom).accessibilityLabel("Thinking")
             } else {
                 ScrollView {
-                    Text(words)
-                        .font(.system(size: 13.5, design: .rounded))
-                        .foregroundStyle(model.problem == nil ? BubbleArt.ink : BubbleArt.warning)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    conversation(look, thinking: thinking)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .defaultScrollAnchor(model.past.isEmpty ? .top : .bottom) // a first answer reads from its start; later ones follow along
+                .scrollPosition($scroll)
+                .onChange(of: model.past.count) { scroll.scrollTo(edge: .bottom) }
+                .id(model.chatID)
                 .frame(height: min(max((height / 2).rounded(.up) * 2, 18), (min(300, model.room) / 2).rounded(.down) * 2)) // even, to fit the art's squares
             }
             HStack(spacing: 14) {
                 ForEach(Array(model.offers.enumerated()), id: \.offset) { _, o in
                     Button(o.title) { if !o.stays { model.close() }; o.act() }.labelStyle(.titleOnly).underline()
                 }
+                if model.isPetChat { chatButtons }
                 Spacer()
-                if !model.busy, model.problem == nil {
+                if !model.busy, model.problem == nil, !model.toCopy.isEmpty {
                     Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(model.answer, forType: .string)
+                        NSPasteboard.general.setString(model.toCopy, forType: .string)
                         copied = true
                         Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                     }
@@ -64,7 +80,7 @@ struct BubbleView: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
             .font(.system(size: 11, weight: .bold, design: .rounded))
-            .foregroundStyle(BubbleArt.softInk)
+            .foregroundStyle(Palette.color(look.softInk))
             .frame(height: 14)
         }
         .padding(.init(top: 14, leading: 16, bottom: 12, trailing: 16))
@@ -77,6 +93,75 @@ struct BubbleView: View {
         }
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { model.resized($0) }
+    }
+
+    private func conversation(_ look: BubbleArt.Look, thinking: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !model.past.isEmpty { PastTurns(turns: model.past, ink: look.ink, softInk: look.softInk).equatable() }
+            if let a = model.asked { Asked(turn: a, ink: look.softInk) }
+            if thinking {
+                PixelDots().frame(height: 20, alignment: .bottom).accessibilityLabel("Thinking")
+            } else if model.problem != nil || !model.answer.isEmpty {
+                Text(words)
+                    .font(.system(size: 13.5, design: .rounded))
+                    .foregroundStyle(Palette.color(model.problem == nil ? look.ink : look.warning))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    @ViewBuilder private var chatButtons: some View {
+        Button("New Chat", systemImage: "plus.bubble") { model.newChat() }.help("New chat (or type /new)")
+        if !model.saved.isEmpty {
+            Menu("Past Chats", systemImage: "clock.arrow.circlepath") {
+                ForEach(model.saved) { c in
+                    Toggle(isOn: Binding(get: { c.id == model.chatID }, set: { _ in model.openChat(c.id) })) {
+                        Text(c.title)
+                        Text("\(c.pet), \(c.date.formatted(.relative(presentation: .named)))")
+                    }
+                }
+                Divider()
+                if let id = model.chatID, model.saved.contains(where: { $0.id == id }) { Button("Delete This Chat") { model.deleteChat(id) } }
+                Button("Delete All Chats…") { model.deleteChats() }
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Past chats")
+        }
+    }
+}
+
+/// Something you said, on the right and quieter than her words.
+private struct Asked: View {
+    let turn: PetChat.Turn, ink: UInt32
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if turn.picture { Image(systemName: "photo").accessibilityLabel("With a picture") }
+            Text(turn.asked).textSelection(.enabled)
+        }
+        .font(.system(size: 12.5, weight: .medium, design: .rounded))
+        .foregroundStyle(Palette.color(ink))
+        .padding(.leading, 36)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// The conversation so far. Equatable, so it isn't drawn again for every word of a new answer.
+private struct PastTurns: View, Equatable {
+    let turns: [PetChat.Turn], ink: UInt32, softInk: UInt32
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(turns.enumerated()), id: \.offset) { _, t in
+                Asked(turn: t, ink: softInk)
+                Text(BubbleMarkdown.render(t.answer))
+                    .font(.system(size: 13.5, design: .rounded))
+                    .foregroundStyle(Palette.color(ink))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }
 

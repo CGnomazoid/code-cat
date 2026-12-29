@@ -18,7 +18,14 @@ Needs a Mac with an Apple chip (M1 or later) on macOS 26 or later.
 2. Open **Code Cat.dmg** and drag **Code Cat** onto **Applications**.
 3. Open Code Cat from your Applications folder.
 
-**Your Mac will block it the first time,** because I don't pay Apple 100 dollars a year to register it. The warning doesn't mean anything was found. Click **Done** (not Move to Trash), then open **System Settings › Privacy & Security**, scroll to **Security** and click **Open Anyway** next to Code Cat. You only do this once per download. If the button isn't there, open Code Cat again first.
+Code Cat is signed and notarized by Apple, so it opens like any other app you download. The first time, your Mac asks whether you want to open an app from the internet; click **Open**.
+
+<details>
+<summary>If your Mac blocks it</summary>
+
+That only happens with a copy that wasn't notarized, like a release from before December 2026. Click **Done** (not Move to Trash), then open **System Settings › Privacy & Security**, scroll to **Security** and click **Open Anyway** next to Code Cat. If the button isn't there, open Code Cat again first.
+
+</details>
 
 To talk to Claude you need the free [Claude app](https://claude.ai/download).
 
@@ -71,6 +78,8 @@ If you take a permission away, its switch turns off and she goes back to the way
 
 **Assistants.** Claude (default), ChatGPT and Siri open in their own apps. Apple Intelligence, [Ollama](https://ollama.com) or any OpenAI-compatible server answer in a speech bubble. Change it from the right-click menu or **Settings › Assistant**; the Settings window takes on its colors.
 
+**Talk to your pet.** Hover over her and press the speech bubble, or right-click › **Talk to Aster…**, and she answers herself in her bubble, using Apple's built-in model (Apple silicon with Apple Intelligence on), whatever assistant is picked. When a question needs it, she looks things up for free, with no keys or accounts: a DuckDuckGo search, the top page read off screen in WebKit (muted, nothing kept), the Mac's Dictionary, Wikipedia, Wikipedia's Current events and Hacker News for news, and Apple Support for Mac how-tos, with a button to the source under her answer. Turn it off with **Look things up online** in **Settings › Assistant**. Check it with `"Code Cat.app/Contents/MacOS/CodeCat" --check-lookups "your question"`. She picks up where you left off; the clock in her bubble has your past chats, and the plus starts a new one. You can also type `/new` or `/clear` for a new chat, or `/exit` to close it. The last 30 chats are kept only on your Mac, in `~/Library/Application Support/Code Cat/Chats.json`, until you delete them from the clock menu. She can also check disk space, battery, memory, network address, uptime and busy apps, and with **Do things on your Mac** on in **Settings › Advanced** she can open apps, websites and parts of System Settings, show a folder, switch Dark or Light Mode, set the volume, play, pause and skip in Apple Music (a song, playlist or artist from your library, or a search in Music for anything else), and run one of your shortcuts by name (handy for Home scenes). Only shortcuts wait for you to press Do It; the rest just happen (`--check-actions` prints the checks and what each action would do, without doing any). A small offline Qwen model is planned: see [LOCAL-MODEL-PLAN.md](LOCAL-MODEL-PLAN.md).
+
 **iPhone.** With Claude as your assistant and a paid Claude plan, **Choose Pet › Put on Your iPhone…** makes a Home Screen widget of your pet that you can tap to pet.
 
 **Coding agents.** She jumps when [Claude Code](https://code.claude.com/docs), Codex, OpenCode, Pi or Hermes finishes, droops when it fails, and waits for you when it needs an answer. Click her to jump to that session. **Settings › Coding Agents** has the steps.
@@ -99,6 +108,8 @@ It only adds Code Cat's own files and lines, and running it twice won't add them
 
 About once a day she checks GitHub for a new version and tells you in a speech bubble; click **Update Now** and she's back in a few seconds, right where she was. You can turn on automatic updates or turn the check off in **Settings › Updates**. Your Mac may ask for any extras' permissions again after an update.
 
+Her thoughts and answers come in bubbles you can color: **Settings > Pet > Bubbles** has presets, plain white, any color of your own, or a gradient between two.
+
 To put her away for a while without quitting, right-click her and choose **Hide in Menu Bar**. She hops into the cat in your menu bar; click it and choose **Show** to bring her back.
 
 To remove her, turn off **Open at login**, quit Code Cat, and drag it to the Trash.
@@ -111,7 +122,7 @@ There's no account and no server, and I don't collect anything. Messages go only
 
 Found a bug or have an idea? Email code.cat.feedback@icloud.com, [open an issue](https://github.com/CGnomazoid/code-cat/issues/new), or use **Settings › Feedback** in the app.
 
-If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee.com/code_cat). Tips go toward an Apple Developer account first, which gets rid of that first-time warning, makes updates smoother and could put her on the App Store. Someday maybe an iPhone app, too.
+If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee.com/code_cat). Tips help pay for the yearly Apple Developer account that keeps her signed and checked by Apple, and could put her on the App Store. Someday maybe an iPhone app, too.
 
 ---
 
@@ -126,19 +137,21 @@ git checkout nightly        # where new work lands; main is the release
 ./make-dmg.sh               # builds, signs and packages Code Cat.dmg (./build.sh just builds the app)
 ```
 
-Work goes to `nightly`; merging into `main` builds, signs and publishes a release. Changes that only touch the website (`docs/`), docs or `tools/` don't make a release. Builds from anything but `main` get a Developer page in Settings with a reset button. To publish a release from your Mac instead, run `./release.sh`: it asks for the version, title and notes, builds a signed DMG from `main`, checks it and publishes it (needs `gh` signed in and the certificate in your keychain).
+Work goes to `nightly`; merging into `main` builds, signs and publishes a release. Changes that only touch the website (`docs/`), docs or `tools/` don't make a release. Builds from anything but `main` get a Developer page in Settings with a reset button. To publish a release from your Mac instead, run `./release.sh`: it asks for the version, title and notes, builds a signed, notarized DMG from `main`, checks it and publishes it (needs `gh` signed in, the Developer ID certificate in your keychain and a notary profile; see [SIGNING.md](SIGNING.md)).
 
 <details>
 <summary>Signing</summary>
 
-Your Mac remembers permissions by the certificate an app is signed with, so ad-hoc builds lose them every time. `build.sh` and `make-dmg.sh` sign with a certificate named **Code Cat Signing** when your keychain has one. To make one: Keychain Access › Certificate Assistant › Create a Certificate, Identity Type **Self Signed Root**, Certificate Type **Code Signing**. Set `CODECAT_SIGN_ID` to use another (or `-` for ad hoc). Releases are signed on GitHub from the `MACOS_CERTIFICATE` and `MACOS_CERTIFICATE_PWD` secrets; without them, as in a fork, they're ad hoc.
+Releases are signed with a Developer ID certificate, use the hardened runtime, and are notarized by Apple, with the ticket stapled to both the app and the disk image. Your Mac remembers permissions by the certificate an app is signed with, so updates keep them.
+
+Building it yourself needs no certificate: `build.sh` and `make-dmg.sh` sign ad hoc when your keychain has none, and the app works the same, though macOS asks for permissions again after each build. To keep them between your own builds, make a self-signed certificate named **Code Cat Signing** (Keychain Access › Certificate Assistant › Create a Certificate, Identity Type **Self Signed Root**, Certificate Type **Code Signing**). Set `CODECAT_SIGN_ID` to pick a certificate (or `-` for ad hoc). [SIGNING.md](SIGNING.md) covers the release setup: the certificate, notarization and the GitHub secrets.
 
 </details>
 
 <details>
 <summary>How updates are checked</summary>
 
-Before anything is replaced, she checks that the release and file came from this project on GitHub over HTTPS, that the file matches GitHub's SHA-256 fingerprint, and that what's inside is Code Cat, undamaged and newer. The new copy is built beside the old one and they swap in one step; if it doesn't start and report back within 30 seconds, they swap back. This doesn't protect you if someone takes over this GitHub account, so leave automatic updates off if you'd rather look first.
+Before anything is replaced, she checks that the release and file came from this project on GitHub over HTTPS, that the file matches GitHub's SHA-256 fingerprint, and that what's inside is Code Cat, undamaged and newer. The new copy is built beside the old one and they swap in one step; if it doesn't start and report back within 30 seconds, they swap back. Releases are also signed with a Developer ID and notarized by Apple, and a signed copy only takes an update signed by the same developer, so taking over this GitHub account alone isn't enough to slip in a different app. Leave automatic updates off if you'd rather look first.
 
 </details>
 

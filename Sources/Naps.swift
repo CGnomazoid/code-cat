@@ -303,7 +303,7 @@ extension Pet {
             roaming.perch = p
             return wake()
         }
-        if !p.asleep, t - p.since > 15, !dozing, !onHer, anim == nil, scene == nil, pose == nil, bar.mode == .handle, !bubble.isOpen, !thought.isOpen, !musicOn, waiting.isEmpty {
+        if !p.asleep, t - p.since > 15, !dozing, !onHer, anim == nil, scene == nil, pose == nil, bar.mode == .handle, !bubble.isOpen, !thought.isOpen, !musicOn, !browsing.isUp, waiting.isEmpty {
             p.asleep = true
             fallAsleep()
         }

@@ -129,7 +129,7 @@ struct FeedbackSettings: View {
                         cut = made.cut
                         NSWorkspace.shared.open(made.url)
                     }
-                    .buttonStyle(.borderedProminent).disabled(empty)
+                    .mainButton().disabled(empty)
                 }
             } footer: {
                 Text(mailed ? "Your mail app opened without the log attached, so it's on your clipboard. Press ⌘V in the mail to add it."

@@ -14,17 +14,21 @@ enum BubbleArt {
         case speech(CGRect, side: Edge, at: CGFloat)
     }
 
-    struct Look {
-        let line, fill, shade, shine: UInt32
-        static let light = Look(line: 0x3E2018, fill: 0xFBF0E3, shade: 0xEFD9C5, shine: 0xFBF0E3)
-        static let dark = Look(line: 0x24110C, fill: 0x55372C, shade: 0x432A21, shine: 0x6E4A3B)
+    struct Look: Equatable {
+        let line: UInt32
+        /// One color, or several from the top left corner to the bottom right.
+        let fill: [UInt32]
+        let shade, shine: Tone
+        /// Colors for what's written inside. Each has a contrast of at least 4.5 to 1 with the fill, everywhere.
+        let ink, softInk, warning: UInt32
+        /// A color of its own, or the fill mixed with a little of another one.
+        enum Tone: Equatable { case flat(UInt32), mix(UInt32, Double) }
+
+        /// The original cream.
+        static let light = Look(line: 0x3E2018, fill: [0xFBF0E3], shade: .flat(0xEFD9C5), shine: .flat(0xFBF0E3), ink: 0x3E2018, softInk: 0x7A5546, warning: 0xA62F1C)
+        static let dark = Look(line: 0x24110C, fill: [0x55372C], shade: .flat(0x432A21), shine: .flat(0x6E4A3B), ink: 0xFBF0E3, softInk: 0xD9BFAE, warning: 0xFFBCA8)
     }
 
-    /// Colors for what's written inside. Each has a contrast of at least 4.5 to 1 with the fill.
-    static let ink = color(0x3E2018, 0xFBF0E3), softInk = color(0x7A5546, 0xD9BFAE), warning = color(0xA62F1C, 0xFFBCA8)
-    private static func color(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { ns($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light) })
-    }
     static func ns(_ c: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat(c >> 16 & 255) / 255, green: CGFloat(c >> 8 & 255) / 255, blue: CGFloat(c & 255) / 255, alpha: 1)
     }
@@ -49,13 +53,21 @@ enum BubbleArt {
 
         var px = [UInt32](repeating: 0, count: w * h)
         func opaque(_ c: UInt32) -> UInt32 { (c << 8 | 255).bigEndian }
-        let line = opaque(look.line), fill = opaque(look.fill), shade = opaque(look.shade), shine = opaque(look.shine)
+        let line = opaque(look.line)
+        // One set of colors for each diagonal, worked out once.
+        let last = look.fill.count == 1 ? 0 : w + h - 2
+        let bands = (0...max(0, last)).map { i -> (fill: UInt32, shade: UInt32, shine: UInt32) in
+            let c = BubbleStyle.color(look.fill, at: last == 0 ? 0 : Double(i) / Double(last))
+            func tone(_ t: Look.Tone) -> UInt32 { switch t { case .flat(let f): f; case .mix(let other, let much): BubbleStyle.mix(c, other, much) } }
+            return (opaque(c), opaque(tone(look.shade)), opaque(tone(look.shine)))
+        }
         for y in 0..<h {
             for x in 0..<w {
                 let i = (y + 2) * row + x + 2
                 guard full[i] else { continue }
                 // The outline, a soft shade along the bottom, some light along the top, and the fill.
-                px[y * w + x] = !isInner(i) ? line : !isInner(i + row) || !isInner(i + 2 * row) ? shade : !isInner(i - row) ? shine : fill
+                let band = bands[last == 0 ? 0 : x + y]
+                px[y * w + x] = !isInner(i) ? line : !isInner(i + row) || !isInner(i + 2 * row) ? band.shade : !isInner(i - row) ? band.shine : band.fill
             }
         }
         return px.withUnsafeMutableBytes { p in
@@ -125,11 +137,14 @@ enum BubbleArt {
 /// The art for one bubble, filling its window behind the words.
 struct BubbleArtView: View {
     let kind: BubbleArt.Kind
+    /// The one picked in Settings, unless it's a sample of another.
+    var style: BubbleStyle?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let look = (style ?? BubblePaint.shared.style).look(dark: scheme == .dark)
         Canvas { c, size in
-            guard let i = BubbleArt.draw(kind, size: size, look: scheme == .dark ? .dark : .light) else { return }
+            guard let i = BubbleArt.draw(kind, size: size, look: look) else { return }
             c.draw(Image(decorative: i, scale: 1).interpolation(.none), in: CGRect(x: 0, y: 0, width: CGFloat(i.width) * BubbleArt.cell, height: CGFloat(i.height) * BubbleArt.cell))
         }
         .shadow(color: .black.opacity(0.22), radius: 3, y: 2)
@@ -140,13 +155,15 @@ struct BubbleArtView: View {
 /// Three square dots that hop in turn while she's waiting for an answer.
 struct PixelDots: View {
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let ink = Palette.color(BubblePaint.shared.style.look(dark: scheme == .dark).softInk)
         TimelineView(.periodic(from: .now, by: 0.16)) { time in
             let step = Int(time.date.timeIntervalSinceReferenceDate / 0.16) % 6
             HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { i in
-                    Rectangle().fill(BubbleArt.softInk).frame(width: 6, height: 6)
+                    Rectangle().fill(ink).frame(width: 6, height: 6)
                         .opacity(still ? (step / 2 == i ? 1 : 0.4) : 1)
                         .offset(y: still || step != i ? 0 : -4)
                 }

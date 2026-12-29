@@ -7,10 +7,12 @@ import SwiftUI
 
 // Finding, checking and installing new versions of Code Cat.
 //
-// Releases are signed ad hoc, so their signature says nothing about who made them. What counts is that the
-// release came over HTTPS from this project's own page on GitHub, that the file matches the fingerprint GitHub lists for it,
-// and that what's inside is Code Cat and newer than this. That catches broken or swapped files.
-// It can't catch someone who controls the GitHub account. A signing key would: see `UpdateRules.signingKey`.
+// The release has to come over HTTPS from this project's own page on GitHub, match the fingerprint GitHub lists for it,
+// and hold Code Cat, undamaged and newer than this. That catches broken or swapped files.
+// Releases are signed with a Developer ID and notarized, and once this copy is signed that way, the new one has to be
+// signed by the same developer team too (`sameMaker`). So someone who took over the GitHub account alone couldn't push
+// a different app. A copy that's ad hoc or self-signed (older releases, builds from source) checks everything but that,
+// so the first Developer ID release still goes in over them. `UpdateRules.signingKey` is room for one more lock.
 
 /// 1.0.10 is newer than 1.0.9.
 struct Version: Comparable, CustomStringConvertible, Sendable {
@@ -243,7 +245,8 @@ enum UpdateRules {
               SecStaticCodeCheckValidityWithErrors(code, strict, old.flatMap(sameMaker), nil) == errSecSuccess else { throw UpdateProblem.wrongApp }
     }
 
-    /// Once releases are signed with a real certificate, the next one has to be from the same maker. Nil while they're ad hoc.
+    /// When this copy is signed with a Developer ID, the next one has to meet its designated requirement: same bundle ID,
+    /// signed by Apple's Developer ID chain for the same team. Nil for ad-hoc and self-signed copies, which have no team.
     static func sameMaker(as app: URL) -> SecRequirement? {
         var code: SecStaticCode?, info: CFDictionary?, need: SecRequirement?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
@@ -439,7 +442,8 @@ final class Updates {
 
 extension Pet {
     /// What macOS lets her do, by the names used in the preference `allowed`.
-    /// macOS ties these to the app's exact signature, and an ad-hoc one is different in every version. So an update loses them.
+    /// macOS ties these to the app's signature. Developer ID releases keep them across updates; an ad-hoc copy is different
+    /// in every version, so updating one loses them. The move from self-signed to Developer ID loses them once.
     static func allowedNow(brain: Brain) -> [String] {
         var a: [String] = []
         if [brain.app, .claude, .chatGPT, .siri].contains(where: { $0?.trusted == true }) { a.append("press") }
@@ -586,7 +590,7 @@ extension Pet {
         var s = "All done! I'm version \(updates.mine) now.", offers: [BubbleText.Offer] = []
         let words = [("press", "press Send and start voice for you"), ("screen", "see the screen"), ("microphone", "hear you when you dictate")].filter { lost.contains($0.0) }.map(\.1)
         if words.isEmpty { s += news(notes) } else {
-            s += "\n\nYour Mac treats every new version of me as a different app, so I need your OK again to \(words.formatted(.list(type: .and).locale(Locale(identifier: "en")))). Nothing went wrong, and your settings are all still here."
+            s += "\n\nYour Mac sees this version of me as a new app, so I need your OK again to \(words.formatted(.list(type: .and).locale(Locale(identifier: "en")))). Nothing went wrong, and your settings are all still here."
             if lost.contains("press") {
                 s += "\n\nIf I'm already on the Accessibility list, take me off it and add me again."
                 offers.append(.init(title: "Allow Accessibility", stays: true) { [weak self] in self?.turnOn(.press) })
@@ -643,8 +647,8 @@ struct UpdateSettings: View {
                 if updates.step == .ready, !updates.asked { Button("Switch Now") { updates.asked = true } }
                 else if updates.isBusy { ProgressView().controlSize(.small) }
                 else if updates.newer != nil {
-                    if updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) }.buttonStyle(.borderedProminent) }
-                    else { Button("Update Now", action: update).buttonStyle(.borderedProminent) }
+                    if updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) }.mainButton() }
+                    else { Button("Update Now", action: update).mainButton() }
                 } else { Button("Check for Updates") { Task { await updates.check() } } }
             }
             if let r = updates.latest, !r.notes.isEmpty {

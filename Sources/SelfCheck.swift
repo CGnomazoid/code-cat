@@ -20,6 +20,9 @@ extension Pet {
         func bare(_ m: Bar.Mode) { bar.apply(m); layoutBar(animated: false) }
         sit(); bare(.handle); shot("1-handle")
         bare(.buttons); show(sprites.frame(.idle, 2)); shot("2-buttons")
+        let hadVoice = bar.hasVoice
+        bar.hasVoice = !hadVoice; layoutBar(animated: false); shot("2-buttons-\(hadVoice ? "no-voice" : "voice")")
+        bar.hasVoice = hadVoice; layoutBar(animated: false)
         for (n, s) in ["The cat's", "The cat's eyes follow", "The cat's eyes follow the cursor right"].enumerated() {
             bar.field.stringValue = s
             bar.apply(.handle); compose(); layoutBar(animated: false)
@@ -285,8 +288,8 @@ extension Pet {
         print("using the microphone now:", Calls.listeners())
         print("playing sound now:", Calls.sounds().filter(\.isPlaying).map(\.bundle))
         checkMusic(dir, spot: spot, wait: { _ = wait($0, mouse: spot) }, shot: shot, expect: expect)
-        let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
-        expect("her buttons are all one height", icons.count == 5 && icons.allSatisfy { $0.size.height == 18 })
+        let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "text.bubble", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
+        expect("her buttons are all one height", icons.count == 6 && icons.allSatisfy { $0.size.height == 18 })
         expect("hides along with whoever she talks to", Brain.claude.companion == DesktopApp.claude.bundleID && Brain.chatGPT.companion == DesktopApp.chatGPT.bundleID
             && Brain.ollama.companion != nil && [.siri, .apple, .server].allSatisfy { (b: Brain) in b.companion == nil && !b.companionIsClosed })
         act("licking", sprites.lick(times: 4)) // even in the middle of a wash
@@ -298,6 +301,24 @@ extension Pet {
         compose()
         _ = wait(2, mouse: spot) { bar.mode == .compose }
         expect("the pencil opens the text box", bar.mode == .compose && run == nil)
+        do {
+            // While her own answer is open, her button carries on with her and the pencil goes back to the assistant.
+            func herAnswer() { closeBubble(); setBar(.handle); say("Hello."); talkingToPet = true; bar.askWho = sprites.name; setBar(.buttons) }
+            herAnswer(); bar.onPet()
+            expect("her button carries on the chat with her", talkingToPet && bubble.isOpen && bar.mode == .compose && bar.askWho == sprites.name)
+            herAnswer(); bar.onCompose()
+            expect("the pencil writes to the assistant again", !talkingToPet && !bubble.isOpen && bar.mode == .compose && bar.askWho != sprites.name)
+            closeBubble(); setBar(.handle)
+            checkPetChats(shot: { name in
+                guard let v = self.bubble.panel.contentView else { return }
+                for _ in 0..<4 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+                self.bubble.place(feet: self.feet, cat: self.catSize, in: self.screenArea); v.layoutSubtreeIfNeeded()
+                guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name).png"))
+            }, bar: shot, expect: expect)
+            compose()
+        }
         do {
             // Tab goes round everyone who's set up and comes back, and what's typed survives.
             let before = store.string(forKey: "brain"), first = brain
@@ -1100,8 +1121,11 @@ extension Pet {
             guard let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return 0 }
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-2-\(name).png"))
-            var n = 0 // skin-colored spots below the tabs; the light background has some too
-            for y in stride(from: rep.pixelsHigh * 15 / 100, to: rep.pixelsHigh, by: 2) { for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+            // Skin-colored spots where the row goes, above the bubble colors, some of which are close to skin. Counted by the point,
+            // so a Retina screen gives the same number.
+            var n = 0
+            let dot = max(1, Int((Double(rep.pixelsHigh) / v.bounds.height).rounded()))
+            for y in stride(from: 90 * dot, to: 180 * dot, by: 2 * dot) { for x in stride(from: 0, to: rep.pixelsWide, by: 2 * dot) {
                 guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                 if c.redComponent - c.greenComponent > 0.05, c.greenComponent - c.blueComponent > 0.05 { n += 1 }
             } }
@@ -1306,36 +1330,71 @@ extension Pet {
             }
             scale = was.0
         }
-        // The art on a Retina screen: only its few flat colors, since smoothing would add ones in between.
-        for (dark, look) in [(false, BubbleArt.Look.light), (true, .dark)] {
-            let box = CGRect(x: 20, y: 20, width: 220, height: 84), own = [look.line, look.fill, look.shade, look.shine].map { BubbleArt.ns($0) }
+        // The art on a Retina screen: only its own flat colors, since smoothing would add ones in between.
+        // Every preset, plain and awkward colors of one's own, and gradients no single ink could be read on.
+        let styles: [(String, BubbleStyle)] = BubbleStyle.Preset.allCases.map { ($0.name, .preset($0)) }
+            + [("black", .color(0)), ("mid gray", .color(0x777777)), ("green", .color(0x00FF00)), ("red", .color(0xFF0000)),
+               ("black to white", .gradient(0, 0xFFFFFF)), ("red to green", .gradient(0xFF0000, 0x00FF00)), ("blue to yellow", .gradient(0x0000FF, 0xFFFF00))]
+        func names(_ i: CGImage, every step: Int) -> (solid: Int, colors: Set<String>) {
+            let rep = NSBitmapImageRep(cgImage: i)
             var solid = 0, seen: Set<String> = []
-            for kind in [BubbleArt.Kind.thought(box, side: .bottom, at: 130), .speech(box, side: .leading, at: 60)] {
-                let r = ImageRenderer(content: BubbleArtView(kind: kind).frame(width: 260, height: 150).environment(\.colorScheme, dark ? .dark : .light))
-                r.scale = 2
-                guard let i = r.cgImage else { continue }
-                let rep = NSBitmapImageRep(cgImage: i)
-                for y in stride(from: 0, to: rep.pixelsHigh, by: 3) {
-                    for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
-                        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.99 else { continue }
-                        solid += 1
-                        seen.insert([c.redComponent, c.greenComponent, c.blueComponent].map { "\(Int(($0 * 255).rounded()))" }.joined(separator: " "))
-                    }
+            for y in stride(from: 0, to: rep.pixelsHigh, by: step) {
+                for x in stride(from: 0, to: rep.pixelsWide, by: step) {
+                    guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.99 else { continue }
+                    solid += 1
+                    seen.insert([c.redComponent, c.greenComponent, c.blueComponent].map { "\(Int(($0 * 255).rounded()))" }.joined(separator: " "))
                 }
             }
-            expect("bubble art is sharp in \(dark ? "dark" : "light")", solid > 5000 && (3...Set(own).count).contains(seen.count))
-            func light(_ c: NSColor) -> Double {
-                let v = [c.redComponent, c.greenComponent, c.blueComponent].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-                return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
-            }
-            var worst = 99.0
-            NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
-                for c in [BubbleArt.ink, BubbleArt.softInk, BubbleArt.warning] {
-                    let a = light(NSColor(c).usingColorSpace(.sRGB)!), b = light(own[1])
-                    worst = min(worst, (max(a, b) + 0.05) / (min(a, b) + 0.05))
+            return (solid, seen)
+        }
+        for dark in [false, true] {
+            let shade = dark ? "dark" : "light", box = CGRect(x: 20, y: 20, width: 220, height: 84), size = CGSize(width: 260, height: 150)
+            for (name, style) in styles {
+                let look = style.look(dark: dark)
+                var solid = 0, seen: Set<String> = [], own: Set<String> = []
+                for kind in [BubbleArt.Kind.thought(box, side: .bottom, at: 130), .speech(box, side: .leading, at: 60)] {
+                    let r = ImageRenderer(content: BubbleArtView(kind: kind, style: style).frame(width: size.width, height: size.height).environment(\.colorScheme, dark ? .dark : .light))
+                    r.scale = 2
+                    guard let i = r.cgImage, let art = BubbleArt.draw(kind, size: size, look: look) else { continue }
+                    let n = names(i, every: 3); solid += n.solid; seen.formUnion(n.colors)
+                    own.formUnion(names(art, every: 1).colors)
                 }
+                // A gradient's colors can come back one step off after a trip through the renderer.
+                func near(_ a: String) -> Bool { own.contains(a) || own.contains { b in zip(a.split(separator: " "), b.split(separator: " ")).allSatisfy { abs(Int($0)! - Int($1)!) <= 1 } } }
+                expect("bubble art is sharp: \(name), \(shade)", solid > 5000 && seen.count >= 3 && (look.fill.count == 1 ? seen.count <= own.count && own.count <= 4 : seen.allSatisfy(near)))
+                let worst = [look.ink, look.softInk, look.warning].map { BubbleStyle.worst($0, on: look.fill) }.min()!
+                expect(String(format: "bubble text is easy to read: \(name), \(shade), %.1f to 1", worst), worst >= 4.5)
             }
-            expect(String(format: "bubble text is easy to read in \(dark ? "dark" : "light"), %.1f to 1", worst), worst >= 4.5)
+        }
+        // What's picked in Settings is saved, and reaches the bubbles.
+        do {
+            expect("bubbles start out in Code Cat's colors", BubbleStyle(store) == .preset(.codeCat))
+            store.set("gradient", forKey: BubbleStyle.key); store.set(0x112233, forKey: BubbleStyle.from); store.set(0xAABBCC, forKey: BubbleStyle.to)
+            BubblePaint.shared.load(store)
+            expect("one's own gradient is remembered", BubblePaint.shared.style == .gradient(0x112233, 0xAABBCC))
+            store.set("color", forKey: BubbleStyle.key); store.set(0x445566, forKey: BubbleStyle.one)
+            expect("so is one's own color", BubbleStyle(store) == .color(0x445566))
+            store.set("no such style", forKey: BubbleStyle.key)
+            expect("an unknown style falls back to Code Cat's", BubbleStyle(store) == .preset(.codeCat))
+            // Pictures of the Pet page with each kind.
+            for (n, dark) in [("codeCat", false), ("white", false), ("gradient", false), ("color", true), ("codeCat", true), ("banner", false), ("banner", true)] {
+                if n != "banner" { store.set(n, forKey: BubbleStyle.key) }
+                showSettings(tab: (n == "banner" ? SettingsView.Page.general : .pet).rawValue)
+                settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                try? await Task.sleep(for: .milliseconds(500))
+                if let id = settings.windowNumber {
+                    let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture")
+                    p.arguments = ["-x", "-o", "-l", "\(id)", URL(filePath: dir).appending(path: "bubbles-\(n)-\(dark ? "dark" : "light").png").path]
+                    try? p.run(); while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
+                }
+                expect("Settings paints the bubbles \(n)", BubblePaint.shared.style == BubbleStyle(store))
+                settings.close()
+            }
+            let bare = (menu().items + menu().items.filter { $0.title != "Where Should I Sit?" && $0.title != "Choose Pet" }.compactMap(\.submenu).flatMap(\.items))
+                .filter { !$0.isSeparatorItem && $0.image == nil }.map(\.title)
+            expect("everything in her menu has an icon\(bare.isEmpty ? "" : ", but not \(bare)")", bare.isEmpty)
+            for k in [BubbleStyle.key, BubbleStyle.one, BubbleStyle.from, BubbleStyle.to] { store.removeObject(forKey: k) }
+            BubblePaint.shared.load(store)
         }
         bubble.close(); bubble.panel.appearance = nil; m.answer = ""; scale = was.0; move(feet: was.1)
     }
@@ -1410,7 +1469,84 @@ extension Pet {
     }
 
     /// `--check-talk DIR BRAIN [SERVER MODEL]`: asks a real model two linked questions, and draws the bubble and settings.
+    /// Saved chats with her, /new, /clear and /exit, and no Tab while she's the one answering. Asks no model.
+    func checkPetChats(shot: (String) -> Void, bar barShot: (String) -> Void, expect: (String, Bool) -> Void) {
+        let name = sprites.name, file = FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(UUID().uuidString).json")
+        let was = petChats, picked = store.stringArray(forKey: "picked")
+        petChats = PetChats(file: file)
+        store.set(Brain.allCases.map(\.rawValue), forKey: "picked")
+        defer { closeBubble(); setBar(.handle); bar.setText(""); petChats = was; store.set(picked, forKey: "picked"); try? FileManager.default.removeItem(at: file) }
+
+        compose(); let others = bar.canSwitch; setBar(.handle)
+        startPetTalk()
+        let first = brain; switchBrain(1)
+        expect("no Tab to switch while you talk to her", others && !bar.canSwitch && brain == first && talkingToPet)
+        expect("the first time, only her text box opens", !bubble.isOpen && bar.mode == .compose)
+        barShot("8-talk-to-pet")
+
+        petChats.add(.init(asked: "What's a good name for a boat?", answer: "**Purrmaid.** I'd nap on that."), to: name)
+        petChats.add(.init(asked: "And for a smaller one, that my sister rows on weekends?", answer: "Dinghy Paws. Small boat, big feet."), to: name)
+        setBar(.handle); startPetTalk()
+        expect("picks up where you left off", bubble.isOpen && bubble.model.past.count == 2 && bubble.model.answer.isEmpty && bubble.model.toCopy.hasPrefix("Dinghy"))
+        shot("pet-chat")
+        setBar(.handle)
+        expect("her bubble closes with the box when nothing was asked", !bubble.isOpen && !talkingToPet)
+
+        startPetTalk(); send("/ clear")
+        expect("/clear starts a new chat and keeps the old one", petChats.current(for: name) == nil && petChats.all.count == 1 && bubble.model.past.isEmpty && bar.mode == .compose && talkingToPet && bar.field.stringValue.isEmpty)
+        shot("pet-chat-new")
+        petChats.add(.init(asked: "Second chat", answer: "Hello again."), to: name)
+        startPetTalk(); send("/new")
+        expect("/new does the same", petChats.current(for: name) == nil && petChats.all.count == 2 && bubble.model.past.isEmpty)
+        let old = petChats.all.last!.id
+        openPetChat(old)
+        expect("an old chat opens again", bubble.model.past.count == 2 && bubble.model.chatID == old && bar.mode == .compose)
+        expect("chats survive a restart", PetChats(file: file).all == petChats.all && PetChats(file: file).current(for: name)?.id == old)
+        expect("a different pet starts its own", petChats.current(for: name + "x") == nil)
+        bubble.model.asked = .init(asked: "Stopped?", answer: ""); bubble.model.answer = "Half"; bubble.model.busy = true; stopAnswer()
+        expect("a stopped answer is kept too", petChats.current(for: name)?.turns.last == .init(asked: "Stopped?", answer: "Half"))
+        send("/exit")
+        expect("/exit closes everything", !bubble.isOpen && bar.mode == .handle && !talkingToPet)
+        petChats.delete(old)
+        expect("deleting one leaves the others", petChats.all.count == 1 && petChats.current(for: name) == nil)
+        petChats.deleteAll()
+        expect("deleting all leaves none", PetChats(file: file).all.isEmpty)
+        expect("only those words are commands", SlashCommand("/ NEW ") == .new && SlashCommand("/exit") == .exit && SlashCommand("/newer") == nil && SlashCommand("new") == nil && SlashCommand("/clear the table") == nil)
+        for i in 0..<(PetChats.most + 5) { petChats.startNew(); petChats.add(.init(asked: "\(i)", answer: "ok"), to: name) }
+        expect("the oldest chats make room", petChats.all.count == PetChats.most && petChats.all.first?.title == "\(PetChats.most + 4)")
+        let long = PetChat.Turn(asked: "a", answer: String(repeating: "b", count: 1500))
+        expect("her model gets only as much as it can hold", Chat.recent(Array(repeating: long, count: 9)).count == 2)
+        try? Data("not json".utf8).write(to: file)
+        let broken = PetChats(file: file)
+        let kept = (try? FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path))?.filter { $0.hasPrefix(file.deletingPathExtension().lastPathComponent + ".unreadable") } ?? []
+        expect("an unreadable file is set aside", broken.all.isEmpty && kept.count == 1)
+        kept.forEach { try? FileManager.default.removeItem(at: file.deletingLastPathComponent().appending(path: $0)) }
+    }
+
+    /// Asks Apple's model for real: `--check-talk DIR pet`. She has to remember after the chat is loaded from its file.
+    private func checkPetMemory() async {
+        func say(_ q: String) async {
+            ask(q)
+            while bubble.model.busy { try? await Task.sleep(for: .milliseconds(100)) }
+            print(q, "->", bubble.model.problem.map { "PROBLEM " + $0 } ?? bubble.model.answer)
+        }
+        talkToPet()
+        guard talkingToPet else { return print("FAIL can't talk:", bubble.model.answer) }
+        await say("My favorite color is teal. Reply in one short sentence.")
+        send("/exit")
+        petChats = PetChats(file: FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(getpid()).json"))
+        talkToPet()
+        await say("What is my favorite color? One word.")
+        print(bubble.model.answer.lowercased().contains("teal") ? "ok  " : "FAIL", "remembers a chat from before")
+        send("/new")
+        await say("What is my favorite color? If I haven't told you, say unknown.")
+        print(bubble.model.answer.lowercased().contains("teal") ? "FAIL" : "ok  ", "a new chat starts clean")
+        petChats.deleteAll()
+        exit(0)
+    }
+
     func checkTalking(into dir: String, _ args: [String]) async {
+        if args.first == "pet" { return await checkPetMemory() }
         func shot(_ v: NSView?, _ name: String) {
             guard let v, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return print("FAIL no picture of", name) }
             v.cacheDisplay(in: v.bounds, to: rep)

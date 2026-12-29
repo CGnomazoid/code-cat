@@ -1,8 +1,8 @@
 /* Colors follow the assistant you pick, the same palettes the app's welcome guide and Settings use (Sources/WelcomeLook.swift). */
-:root, :root[data-brain="claude"] { --fill: #bf5027; --deep: #a94320; --tint-l: #ad4822; --tint-d: #f5a079; --glow: #f08a54; --second: #f7c04a; }
-:root[data-brain="chatGPT"] { --fill: #2168e0; --deep: #1652be; --tint-l: #1c5bc9; --tint-d: #86b7ff; --glow: #4b92ff; --second: #5fd4f5; }
-:root[data-brain="siri"]    { --fill: #7a48dc; --deep: #6033bc; --tint-l: #6a3bc9; --tint-d: #c3a5ff; --glow: #9a6bff; --second: #55c8f2; }
-:root[data-brain="apple"]   { --fill: #ce3467; --deep: #ae2355; --tint-l: #b92a59; --tint-d: #ff9bbb; --glow: #ff6f9c; --second: #ffae5c; }
+:root, :root[data-brain="claude"] { --fill: #d2430f; --deep: #be3a0e; --tint-l: #b83c0c; --tint-d: #ff9d52; --glow: #ff882c; --second: #ffb83e; }
+:root[data-brain="chatGPT"] { --fill: #2068f0; --deep: #1a54cc; --tint-l: #1b5cd6; --tint-d: #8ab4ff; --glow: #347cff; --second: #b07cf6; }
+:root[data-brain="siri"]    { --fill: #8550de; --deep: #6e3bc6; --tint-l: #7440cc; --tint-d: #c9a4fa; --glow: #b07cf6; --second: #347cff; }
+:root[data-brain="apple"]   { --fill: #ce3467; --deep: #ae2355; --tint-l: #b92a59; --tint-d: #ff9bbb; --glow: #ff6f9c; --second: #ffb83e; }
 :root[data-brain="ollama"]  { --fill: #56606f; --deep: #414a58; --tint-l: #48525f; --tint-d: #c5cfdd; --glow: #93a3b8; --second: #c9d3df; }
 :root[data-brain="server"]  { --fill: #0e7c76; --deep: #08625d; --tint-l: #0b6a65; --tint-d: #6ed8cf; --glow: #35bdb2; --second: #9bdd7c; }
 :root {
@@ -379,7 +379,7 @@ footer p { margin: .3rem 0; }
 .brains button[aria-checked="true"] { border: 2px solid var(--tint); background: color-mix(in srgb, var(--tint) 10%, var(--card)); }
 .tile { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #fff; flex: none; }
 .tile svg { width: 18px; height: 18px; }
-.tile.claude { background: linear-gradient(#bf5027, #a94320); }
+.tile.claude { background: linear-gradient(#d2430f, #be3a0e); }
 .tile.chatGPT { background: linear-gradient(#2168e0, #1652be); }
 .tile.siri { background: linear-gradient(#7a48dc, #6033bc); }
 .tile.apple { background: linear-gradient(#ce3467, #ae2355); }

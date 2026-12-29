@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pet player</title>
+<meta name="claude:search" content="A web player for Code Cat desktop pets, drawn from the app's own sprite sheets. Pick a pet, change its coat and eye colors, personality, and lines, and watch it idle, run across the floor, wave, and look at your pointer. The whole pet is a couple hundred bytes that fit in a link. Like a virtual pet viewer or character customizer.">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbfaf9,#1d1c1f);--ink:light-dark(#2f2a26,#f2eeea);--muted:light-dark(#6f655d,#b3aba4);
+  --card:light-dark(#fff,#26252a);--line:light-dark(#ece3dc,#38353c);
+  --accent:#bf5027;
+  --stage1:light-dark(#fde3d2,#3c3236);--stage2:light-dark(#fdf0d7,#2c2a31);--floor:light-dark(#f3d5c0,#36303a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;overflow-x:clip}
+header{padding:22px max(4vw,16px) 6px;max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,44px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
+header p{margin:6px 0 0;color:var(--muted);max-width:62ch}
+main{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px;padding:14px max(4vw,16px) 40px;max-width:1240px;margin:0 auto;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.stagewrap{position:sticky;top:12px}
+@media(max-width:860px){.stagewrap{position:static}}
+.stage{position:relative;border-radius:22px;overflow:hidden;height:min(58vh,460px);min-height:320px;background:radial-gradient(ellipse at 30% 10%,var(--stage1),transparent 65%),radial-gradient(ellipse at 85% 20%,var(--stage2),transparent 60%),linear-gradient(to bottom,transparent 80%,var(--floor) 80%),var(--stage2);touch-action:manipulation}
+#cv{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.bubble{position:absolute;left:50%;top:6%;transform:translate(-50%,6px);max-width:min(80%,340px);background:var(--card);color:var(--ink);padding:10px 16px;border-radius:18px;font-weight:700;box-shadow:0 6px 20px rgb(0 0 0/.12);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;text-align:center}
+.bubble.on{opacity:1;transform:translate(-50%,0)}
+.tag{position:absolute;left:16px;top:14px;font-weight:800;font-size:18px;background:var(--card);padding:4px 14px;border-radius:999px;box-shadow:0 3px 10px rgb(0 0 0/.08);max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-weight:700}
+.loading[hidden]{display:none}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.size{flex:1 1 220px;color:var(--muted)}
+.size b{color:var(--ink);font-size:20px}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);font-weight:700;cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff}
+button:focus-visible,input:focus-visible,textarea:focus-visible,label.chip:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.panel{display:grid;gap:18px}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+h2{font-size:17px;margin:0 0 10px;font-weight:800}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px}
+.presets button{display:flex;flex-direction:column;align-items:center;padding:6px 4px 8px;height:auto;gap:2px;font-size:14px}
+.presets button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--card))}
+.presets canvas{width:58px;height:63px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;align-items:end}
+label{display:grid;gap:3px;font-size:14px;color:var(--muted);font-weight:700}
+input[type=text]{min-height:44px;font-size:16px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:0 10px;color:var(--ink)}
+input[type=color]{width:100%;height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);padding:3px;cursor:pointer}
+input:disabled{opacity:.4;cursor:default}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+label.chip{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font-weight:700}
+label.chip input{position:absolute;opacity:0;pointer-events:none}
+label.chip:has(input:checked){background:var(--accent);border-color:var(--accent);color:#fff}
+label.chip:has(input:disabled:not(:checked)){opacity:.45;cursor:default}
+.sub{margin:12px 0 6px;font-size:14px;color:var(--muted);font-weight:700}
+textarea{width:100%;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 12px;font-size:16px;resize:vertical}
+#dna{font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;min-height:200px}
+.msg{font-size:14px;margin:6px 0 0;color:var(--muted)}
+.msg.bad{color:light-dark(#b3261e,#ff8a80);font-weight:700}
+.note{font-size:14px;color:var(--muted);margin:8px 0 0}
+@media(prefers-reduced-motion:reduce){.bubble{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pet player</h1>
+  <p>The same pets as the Mac app, drawn from its sprite sheets. Each pet you make here is a couple hundred bytes that fit in a link.</p>
+</header>
+<main>
+  <div class="stagewrap">
+    <div class="stage" id="stage">
+      <canvas id="cv" role="img" aria-label="Your pet"></canvas>
+      <div class="loading" id="loading">Loading pets…</div>
+      <div class="bubble" id="bubble" aria-live="polite"></div>
+      <div class="tag" id="tag"></div>
+    </div>
+    <div class="bar">
+      <div class="size" id="size"></div>
+      <button id="random">Random</button>
+      <button id="copy" class="main">Copy link</button>
+    </div>
+    <p class="note" id="copied"></p>
+  </div>
+  <div class="panel">
+    <section>
+      <h2>Pets</h2>
+      <div class="presets" id="presets"></div>
+    </section>
+    <section>
+      <h2>Look</h2>
+      <div class="grid">
+        <label>Name<input type="text" id="f-name" maxlength="24" autocomplete="off"></label>
+        <label>Coat<input type="color" id="f-coat"></label>
+        <label>Eyes<input type="color" id="f-eyes"></label>
+        <button id="f-reset" type="button">Original colors</button>
+      </div>
+      <p class="note" id="eyenote"></p>
+    </section>
+    <section>
+      <h2>Personality and lines</h2>
+      <div class="chips" id="personality"></div>
+      <p class="sub">Things it says, one per line</p>
+      <textarea id="f-lines" rows="4" maxlength="1500"></textarea>
+    </section>
+    <section>
+      <h2>DNA</h2>
+      <textarea id="dna" spellcheck="false" autocapitalize="off" aria-label="Pet DNA as JSON"></textarea>
+      <p class="msg" id="msg"></p>
+      <p class="note">Edit the JSON directly, or paste a pet link or code here to load it.</p>
+    </section>
+  </div>
+</main>
+<script>
+{
+/* ---------- The pets: the app's own sprite art ---------- */
+// row: [row, frames, seconds per frame] in a sheet of 192x208 cells, or strip: [file, frames, seconds].
+// fur/eyes: the hue window (degrees), saturation range, and top lightness of the pixels a coat or eye color recolors.
+const CELL = [192, 208];
+const PETS = {
+  aster: { name: 'Aster', sheet: 'sprites/aster.webp',
+    moves: { idle: [0, 7, .11], runRight: [1, 8, .08], runLeft: [2, 8, .08], wave: [3, 4, .15], jump: [4, 5, .10], sad: [5, 8, .15], waiting: [6, 6, .16], paw: [7, 6, .16], curious: [8, 6, .17] },
+    gaze: [9, 10], fur: [12, 48, .04, .55, .8, 1], eyes: [45, 80, .15, 1, .85] },
+  maple: { name: 'Maple', fur: [5, 40, .25, 1, .85] },
+  sprocket: { name: 'Sprocket', fur: [150, 215, .15, 1, .9] },
+  pinch: { name: 'Pinch', fur: [345, 28, .3, 1, .88] },
+  mochi: { name: 'Mochi', fur: [315, 360, .2, 1, .92] },
+  pip: { name: 'Pip', fur: [38, 62, .3, 1, .9] }
+};
+const STRIP_MOVES = { idle: ['idle', 7, .11], runRight: ['run-right', 8, .08], runLeft: ['run-left', 8, .08], wave: ['wave', 4, .15], jump: ['jump', 5, .10], sad: ['sad', 8, .15], waiting: ['waiting', 6, .16], paw: ['paw', 6, .16], curious: ['curious', 6, .17] };
+for (const [k, p] of Object.entries(PETS)) if (!p.sheet) p.moves = Object.fromEntries(Object.entries(STRIP_MOVES).map(([m, [f, n, s]]) => [m, [`sprites/${k}-${f}.webp`, n, s]]));
+
+/* ---------- Format v1: validation ---------- */
+const MAX_BYTES = 4096;
+const PERS = ['nosy', 'sleepy', 'playful', 'shy', 'bold', 'chatty'];
+const clean = (s, n) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').trim().slice(0, n);
+const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
+const isHex = c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
+
+function sanitize(raw) {
+  const notes = [];
+  if (!isObj(raw)) throw new Error('A pet has to be a JSON object.');
+  if (raw.v !== 1) {
+    if (typeof raw.v === 'number' && raw.v > 1) notes.push('Made by a newer player, so some parts may be missing.');
+    else throw new Error('Missing "v": 1.');
+  }
+  let pet = typeof raw.pet === 'string' && PETS[raw.pet] ? raw.pet : 'aster';
+  if (raw.pet !== undefined && pet !== raw.pet) notes.push("Unknown pet, so Aster came instead.");
+  const out = { v: 1, name: clean(raw.name ?? PETS[pet].name, 24) || PETS[pet].name, pet };
+  if (isHex(raw.coat)) out.coat = raw.coat.toLowerCase();
+  if (isHex(raw.eyes) && PETS[pet].eyes) out.eyes = raw.eyes.toLowerCase();
+  out.personality = Array.isArray(raw.personality) ? [...new Set(raw.personality.filter(x => PERS.includes(x)))].slice(0, 3) : [];
+  out.lines = Array.isArray(raw.lines) ? raw.lines.filter(x => typeof x === 'string').map(x => clean(x, 120)).filter(Boolean).slice(0, 12) : [];
+  return { pet: out, notes };
+}
+
+const enc = s => { let bin = ''; for (const x of new TextEncoder().encode(s)) bin += String.fromCharCode(x); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const dec = code => { const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0))); };
+const compact = p => JSON.stringify(p);
+const bytes = s => new TextEncoder().encode(s).length;
+
+function readInput(text) {
+  let t = text.trim();
+  const m = t.match(/#pet=([A-Za-z0-9_-]+)/) || t.match(/^([A-Za-z0-9_-]{24,})$/);
+  if (m) {
+    if (m[1].length > Math.ceil(MAX_BYTES * 4 / 3)) throw new Error('That code is too big to be a pet.');
+    try { t = dec(m[1]); } catch { throw new Error("That code doesn't decode."); }
+  }
+  if (bytes(t) > MAX_BYTES) throw new Error('Too big: a pet can be at most 4096 bytes.');
+  let raw;
+  try { raw = JSON.parse(t); } catch { throw new Error("That isn't valid JSON yet."); }
+  return sanitize(raw);
+}
+
+/* ---------- Recoloring the sprite art ---------- */
+function rgb2hsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+function hsl2rgb(h, s, l) {
+  h = ((h % 360) + 360) % 360 / 360;
+  if (!s) return [l * 255, l * 255, l * 255];
+  const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const f = t => { t = (t + 1) % 1; return 255 * (t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p); };
+  return [f(h + 1 / 3), f(h), f(h - 1 / 3)];
+}
+const hex2hsl = h => rgb2hsl(...[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+const hsl2hex = (h, s, l) => '#' + hsl2rgb(h, s, l).map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+const inHue = (h, a, b) => a <= b ? h >= a && h <= b : h >= a || h <= b;
+const hit = (hsl, w) => (inHue(hsl[0], w[0], w[1]) && hsl[1] >= w[2] && hsl[1] <= w[3] && hsl[2] <= w[4]) || (w[5] && hsl[1] < .08 && hsl[2] < .3);  // w[5]: dark near-greys (outlines) count too
+
+// The average color of the pixels a window catches, as the "original" coat or eye color.
+function averageOf(data, w) {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < data.length; i += 16) {
+    if (data[i + 3] < 200) continue;
+    if (hit(rgb2hsl(data[i], data[i + 1], data[i + 2]), w)) { r += data[i]; g += data[i + 1]; b += data[i + 2]; n++; }
+  }
+  return n ? rgb2hsl(r / n, g / n, b / n) : null;
+}
+// Moves each caught pixel by the difference between the original and the new color, keeping its shading.
+function shift(data, w, from, to) {
+  const dh = to[0] - from[0], ks = from[1] > .01 ? to[1] / from[1] : 1;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 8) continue;
+    const c = rgb2hsl(data[i], data[i + 1], data[i + 2]);
+    if (!hit(c, w)) continue;
+    const l = c[2] <= from[2] ? c[2] * to[2] / Math.max(from[2], .01) : 1 - (1 - c[2]) * (1 - to[2]) / Math.max(1 - from[2], .01);
+    const [r, g, b] = hsl2rgb(c[0] + dh, Math.min(1, c[1] * ks), Math.min(1, Math.max(0, l)));
+    data[i] = r; data[i + 1] = g; data[i + 2] = b;
+  }
+}
+
+/* ---------- Loading art ---------- */
+const imgCache = {};
+const loadImg = src => imgCache[src] ??= new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Missing ' + src)); i.src = src; });
+const art = {};     // key -> { src canvases per move, base colors }
+async function baseArt(key) {
+  if (art[key]) return art[key];
+  const p = PETS[key], srcs = p.sheet ? [p.sheet] : Object.values(p.moves).map(m => m[0]);
+  const imgs = await Promise.all(srcs.map(loadImg));
+  const canv = imgs.map(im => { const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); return c; });
+  const first = canv[0].getContext('2d').getImageData(0, 0, canv[0].width, Math.min(canv[0].height, CELL[1])).data;
+  const a = { canv, srcs, coat: averageOf(first, p.fur), eyes: p.eyes ? averageOf(first, p.eyes) : null, tinted: {} };
+  return art[key] = a;
+}
+// Canvases for one pet's colors, cached by color choice.
+async function petArt(pet) {
+  const a = await baseArt(pet.pet), p = PETS[pet.pet], key = (pet.coat || '') + (pet.eyes || '');
+  if (!key) return a.canv;
+  if (a.tinted[key]) return a.tinted[key];
+  a.tinted[key] = a.canv.map(c0 => {
+    const c = document.createElement('canvas'); c.width = c0.width; c.height = c0.height;
+    const x = c.getContext('2d'); x.drawImage(c0, 0, 0);
+    const img = x.getImageData(0, 0, c.width, c.height);
+    if (pet.coat && a.coat) shift(img.data, p.fur, a.coat, hex2hsl(pet.coat));
+    if (pet.eyes && a.eyes) shift(img.data, p.eyes, a.eyes, hex2hsl(pet.eyes));
+    x.putImageData(img, 0, 0);
+    return c;
+  });
+  return a.tinted[key];
+}
+// Where frame i of a move sits: [canvas, sx, sy].
+function frameAt(pet, canvs, move, i) {
+  const p = PETS[pet.pet], m = p.moves[move] || p.moves.idle;
+  if (p.sheet) return [canvs[0], (i % m[1]) * CELL[0], m[0] * CELL[1]];
+  const idx = Object.keys(p.moves).indexOf(move in p.moves ? move : 'idle');
+  return [canvs[idx], (i % m[1]) * CELL[0], 0];
+}
+
+/* ---------- Presets ---------- */
+const PRESETS = [
+  { v: 1, name: 'Aster', pet: 'aster', personality: ['nosy', 'sleepy'], lines: ['What are we working on?', 'Is that a bug or a feature?', "I'll supervise.", 'Can I sit on the keyboard?'] },
+  { v: 1, name: 'Marmalade', pet: 'aster', coat: '#d9873f', eyes: '#c9a636', personality: ['playful', 'chatty'], lines: ['Snack time?', 'I knocked something over.', 'Play with me!'] },
+  { v: 1, name: 'Smoke', pet: 'aster', coat: '#8a8f97', eyes: '#d9a032', personality: ['shy'], lines: ['Is it quiet in here?', 'I like this spot.'] },
+  { v: 1, name: 'Midnight', pet: 'aster', coat: '#3a3840', eyes: '#e0b030', personality: ['bold'], lines: ['Dressed for the occasion.', 'I was never here.'] },
+  { v: 1, name: 'Maple', pet: 'maple', personality: ['nosy'], lines: ["What's that?", 'I heard a mouse.'] },
+  { v: 1, name: 'Sprocket', pet: 'sprocket', personality: ['bold'], lines: ['Compliment received.', 'Running diagnostics.'] },
+  { v: 1, name: 'Pinch', pet: 'pinch', personality: ['shy'], lines: ['Tidy code, please.', 'Click click.'] },
+  { v: 1, name: 'Mochi', pet: 'mochi', personality: ['playful'], lines: ['Everything is fine!', 'Bloop.'] },
+  { v: 1, name: 'Pip', pet: 'pip', personality: ['chatty'], lines: ['Following you!', 'Peep!'] }
+];
+const NAMES = ['Biscuit', 'Pickle', 'Noodle', 'Mabel', 'Ziggy', 'Pepper', 'Olive', 'Juniper', 'Toast', 'Miso', 'Basil', 'Clover', 'Waffles', 'Pixel'];
+const LINES = ['What are we working on?', 'Snack time?', 'I was napping.', 'Nice code.', 'Pet me.', 'Is it Friday?', 'I saw a bird.', 'Hello!', 'Can I help?', 'Hmm.'];
+function randomPet() {
+  const R = Math.random, any = a => a[Math.floor(R() * a.length)];
+  const key = any(Object.keys(PETS));
+  const raw = { v: 1, name: any(NAMES), pet: key, personality: [...PERS].sort(() => R() - .5).slice(0, 1 + Math.floor(R() * 2)), lines: [...LINES].sort(() => R() - .5).slice(0, 3) };
+  if (R() < .8) raw.coat = hsl2hex(R() * 360, .15 + R() * .6, .25 + R() * .5);
+  if (PETS[key].eyes && R() < .6) raw.eyes = hsl2hex(R() * 360, .5 + R() * .4, .45 + R() * .2);
+  return sanitize(raw).pet;
+}
+
+/* ---------- Page ---------- */
+const $ = i => document.getElementById(i);
+const cv = $('cv'), ctx = cv.getContext('2d'), bubble = $('bubble'), dnaEl = $('dna'), msgEl = $('msg');
+let pet = sanitize(PRESETS[0]).pet, canvs = null, ready = false;
+
+$('personality').innerHTML = PERS.map(v => `<label class="chip"><input type="checkbox" id="p-${v}" value="${v}">${v}</label>`).join('');
+$('presets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-i="${i}" aria-pressed="false"><canvas width="96" height="104" aria-hidden="true"></canvas><span></span></button>`).join('');
+$('presets').querySelectorAll('button').forEach((b, i) => { b.querySelector('span').textContent = PRESETS[i].name; });
+
+async function drawThumbs() {
+  for (const [i, b] of [...$('presets').querySelectorAll('button')].entries()) {
+    const q = sanitize(PRESETS[i]).pet, c = await petArt(q), [src, sx, sy] = frameAt(q, c, 'idle', 0);
+    const x = b.querySelector('canvas').getContext('2d'); x.clearRect(0, 0, 96, 104); x.drawImage(src, sx, sy, CELL[0], CELL[1], 0, 0, 96, 104);
+  }
+}
+
+async function render(fromDna) {
+  const want = compact(pet);
+  const c = await petArt(pet);
+  if (compact(pet) !== want) return;            // a newer change won
+  canvs = c; ready = true; $('loading').hidden = true;
+  $('tag').textContent = pet.name; cv.setAttribute('aria-label', pet.name);
+  const json = compact(pet), code = enc(json);
+  $('size').innerHTML = '<b></b> bytes of DNA<br><span></span>';
+  $('size').querySelector('b').textContent = bytes(json);
+  $('size').querySelector('span').textContent = `Link code: ${code.length} characters`;
+  if (!fromDna) dnaEl.value = JSON.stringify(pet, null, 2);
+  syncControls();
+  $('presets').querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(compact(sanitize(PRESETS[i]).pet) === want)));
+  window.claude?.hot?.snapshot?.(() => ({ pet }));
+}
+
+function syncControls() {
+  const a = art[pet.pet], p = PETS[pet.pet];
+  $('f-name').value = pet.name;
+  $('f-coat').value = pet.coat || (a?.coat ? hsl2hex(...a.coat) : '#888888');
+  $('f-eyes').disabled = !p.eyes;
+  $('f-eyes').value = pet.eyes || (a?.eyes ? hsl2hex(...a.eyes) : '#888888');
+  $('eyenote').textContent = p.eyes ? '' : `Eye color only changes Aster's eyes for now.`;
+  for (const v of PERS) { const el = $('p-' + v); el.checked = pet.personality.includes(v); el.disabled = !el.checked && pet.personality.length >= 3; }
+  if (document.activeElement !== $('f-lines')) $('f-lines').value = pet.lines.join('\n');
+}
+
+function setPet(raw, fromDna) { pet = sanitize(raw).pet; msgEl.textContent = ''; msgEl.className = 'msg'; render(fromDna); }
+
+document.querySelector('.panel').addEventListener('input', e => {
+  const t = e.target;
+  if (t === dnaEl) {
+    try {
+      const { pet: p, notes } = readInput(dnaEl.value);
+      const pasted = /#pet=|^[A-Za-z0-9_-]{24,}$/.test(dnaEl.value.trim());
+      pet = p; render(!pasted);
+      msgEl.className = 'msg';
+      msgEl.textContent = notes.join(' ') || (pasted ? `Loaded ${pet.name} from the link.` : 'Looks good.');
+    } catch (err) { msgEl.className = 'msg bad'; msgEl.textContent = err.message; }
+    return;
+  }
+  const raw = { ...pet, name: $('f-name').value, personality: PERS.filter(v => $('p-' + v).checked), lines: $('f-lines').value.split('\n') };
+  if (t.id === 'f-coat') raw.coat = t.value;
+  if (t.id === 'f-eyes') raw.eyes = t.value;
+  setPet(raw);
+});
+$('f-reset').addEventListener('click', () => { const { coat, eyes, ...rest } = pet; setPet(rest); });
+$('presets').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { setPet(PRESETS[+b.dataset.i]); act = null; } });
+$('random').addEventListener('click', () => setPet(randomPet()));
+$('copy').addEventListener('click', async () => {
+  const link = location.href.split('#')[0] + '#pet=' + enc(compact(pet));
+  try { await navigator.clipboard.writeText(link); $('copied').textContent = `Copied a ${link.length}-character link for ${pet.name}.`; }
+  catch { dnaEl.value = link; dnaEl.focus(); dnaEl.select(); $('copied').textContent = 'Your browser blocked copying, so the link is selected in the DNA box.'; }
+});
+
+/* ---------- Life: the app's moves, picked by personality ---------- */
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const has = k => pet.personality.includes(k);
+let W = 0, H = 0, dpr = 1, x = .5, act = null, nextAct = 3, lastMove = -99, gazeDir = -1, talkAt = 2, talkOff = 1e9;
+function resize() { const r = cv.getBoundingClientRect(); dpr = devicePixelRatio || 1; W = r.width; H = r.height; cv.width = W * dpr; cv.height = H * dpr; }
+const ro = new ResizeObserver(resize); ro.observe(cv);
+
+function petBox() {
+  const h = Math.min(H * .62, CELL[1] * 1.5), w = h * CELL[0] / CELL[1];
+  return { w, h, left: x * (W - w), top: H * .86 - h };
+}
+addEventListener('pointermove', e => {
+  if (!PETS[pet.pet].gaze || !W) return;
+  const r = cv.getBoundingClientRect(), b = petBox();
+  const dx = e.clientX - r.left - (b.left + b.w / 2), dy = e.clientY - r.top - (b.top + b.h * .3);
+  const ang = Math.atan2(dx, -dy) * 180 / Math.PI;
+  gazeDir = Math.round(((ang + 360) % 360) / 22.5) % 16;
+  lastMove = now();
+});
+cv.addEventListener('click', e => {
+  const r = cv.getBoundingClientRect(), b = petBox(), px = e.clientX - r.left;
+  if (px < b.left || px > b.left + b.w) return;
+  start(has('playful') ? 'jump' : 'wave', 1);
+  say(has('shy') ? '...!' : 'Prrrr', 1.8);
+});
+const now = () => performance.now() / 1000;
+
+function start(move, loops = 1, dir = 0) {
+  const m = PETS[pet.pet].moves[move]; if (!m) return;
+  act = { move, t0: now(), dur: m[1] * m[2] * loops, dir };
+}
+function pickAct() {
+  const w = {
+    run: has('playful') ? 4 : has('sleepy') ? .5 : 2, wave: has('bold') ? 3 : 1, curious: has('nosy') ? 3 : 1,
+    paw: 1, jump: has('playful') ? 2 : .5, waiting: has('sleepy') ? 3 : 1
+  };
+  let r = Math.random() * Object.values(w).reduce((a, b) => a + b), k = 'run';
+  for (const [n, v] of Object.entries(w)) { if ((r -= v) < 0) { k = n; break; } }
+  if (k === 'run' && !reduce) {
+    const to = Math.random() * .8 + .1, dist = Math.abs(to - x);
+    if (dist < .15) return start('curious', 1);
+    const right = to > x, m = PETS[pet.pet].moves[right ? 'runRight' : 'runLeft'];
+    act = { move: right ? 'runRight' : 'runLeft', t0: now(), dur: dist * 3.2, dir: right ? 1 : -1, from: x, to };
+  } else start(k, k === 'waiting' ? 3 : 2);
+}
+function say(text, secs) { bubble.textContent = text; bubble.classList.add('on'); talkOff = now() + secs; talkAt = now() + secs + (has('chatty') ? 4 : 9) + Math.random() * 6; }
+
+function frame() {
+  requestAnimationFrame(frame);
+  if (!ready || !W) return;
+  const t = now();
+  if (act && t - act.t0 > act.dur) { act = null; nextAct = t + (has('sleepy') ? 7 : 4) + Math.random() * 6; }
+  if (!act && t > nextAct) pickAct();
+  let move = 'idle', i;
+  if (act) {
+    const m = PETS[pet.pet].moves[act.move];
+    i = Math.floor((t - act.t0) / m[2]);
+    move = act.move;
+    if (act.to !== undefined) x = act.from + (act.to - act.from) * Math.min(1, (t - act.t0) / act.dur);
+  } else {
+    const m = PETS[pet.pet].moves.idle; i = Math.floor(t / (m[2] * (has('sleepy') ? 1.4 : 1)));
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const b = petBox();
+  ctx.fillStyle = 'rgba(0,0,0,.10)';
+  ctx.beginPath(); ctx.ellipse(b.left + b.w / 2, H * .86 - b.h * .02, b.w * .32, b.h * .035, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.imageSmoothingQuality = 'high';
+  const p = PETS[pet.pet];
+  let src, sx, sy;
+  if (!act && p.gaze && gazeDir >= 0 && t - lastMove < (has('nosy') ? 3.5 : has('shy') ? .8 : 2)) {
+    src = canvs[0]; sx = (gazeDir % 8) * CELL[0]; sy = p.gaze[gazeDir >> 3] * CELL[1];
+  } else [src, sx, sy] = frameAt(pet, canvs, move, i);
+  ctx.drawImage(src, sx, sy, CELL[0], CELL[1], b.left, b.top, b.w, b.h);
+  if (t > talkOff) { bubble.classList.remove('on'); talkOff = 1e9; }
+  if (t > talkAt) { if (pet.lines.length) say(pet.lines[Math.floor(Math.random() * pet.lines.length)], 3.8); else talkAt = t + 5; }
+}
+
+/* ---------- Start: a pet in the link wins, then a reload's state, then Aster ---------- */
+function boot(data) {
+  const h = location.hash.match(/^#pet=([A-Za-z0-9_-]+)$/);
+  if (h) { try { pet = readInput(h[1]).pet; } catch (err) { msgEl.className = 'msg bad'; msgEl.textContent = "The pet in this link couldn't be read: " + err.message; } }
+  else if (data && data.pet) { try { pet = sanitize(data.pet).pet; } catch {} }
+  resize();
+  render(false).then(drawThumbs).catch(err => { $('loading').textContent = "The pet art didn't load: " + err.message; });
+  requestAnimationFrame(frame);
+}
+addEventListener('hashchange', () => { const h = location.hash.match(/^#pet=([A-Za-z0-9_-]+)$/); if (h) try { pet = readInput(h[1]).pet; render(false); } catch {} });
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import CoreServices
 import WebKit
 
@@ -152,7 +153,7 @@ final class PagePicture {
             try? await Task.sleep(for: .seconds(1.2)) // pictures and fonts that come in after the page says it's done
             guard self.job == id else { return }
             let c = WKSnapshotConfiguration()
-            c.snapshotWidth = 160
+            c.snapshotWidth = 200
             web.takeSnapshot(with: c) { image, _ in
                 MainActor.assumeIsolated {
                     guard self.job == id else { return }
@@ -189,9 +190,10 @@ final class PagePicture {
 
 /// Her phone with something on its glass: phone-blank.png, with a page or the string toy drawn in its screen.
 enum PhoneScreen {
-    // The glass in phone-blank.png, as shares of the picture from its bottom left. The phone's top is at the upper right.
-    private static let bottomLeft = CGPoint(x: 0.0586, y: 0.280), bottomRight = CGPoint(x: 0.379, y: 0.0995), topLeft = CGPoint(x: 0.621, y: 0.957)
-    private static let middle = CGPoint(x: 0.50, y: 0.528)
+    // The glass in phone-blank.png, as shares of the picture from its bottom left: where its four straight edges would meet
+    // without the rounded corners. The far end is narrower, so it isn't a parallelogram. The phone's top is at the upper right.
+    private static let topLeft = CGPoint(x: 0.6044, y: 0.9751), topRight = CGPoint(x: 0.9804, y: 0.8402)
+    private static let bottomLeft = CGPoint(x: 0.0150, y: 0.2309), bottomRight = CGPoint(x: 0.4344, y: 0.0706)
     /// How tall the glass is for its width.
     static let tallness: CGFloat = 2.2
 
@@ -202,37 +204,56 @@ enum PhoneScreen {
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 
-    /// Maps a square of side 1 onto the glass, a little in from its edges so the rounded corners stay inside the frame.
-    private static func glass(_ w: CGFloat, _ h: CGFloat) -> CGAffineTransform {
-        let inset: CGFloat = 0.9
-        let across = CGVector(dx: (bottomRight.x - bottomLeft.x) * inset, dy: (bottomRight.y - bottomLeft.y) * inset)
-        let up = CGVector(dx: (topLeft.x - bottomLeft.x) * inset, dy: (topLeft.y - bottomLeft.y) * inset)
-        let x = middle.x - (across.dx + up.dx) / 2, y = middle.y - (across.dy + up.dy) / 2
-        return CGAffineTransform(a: across.dx * w, b: across.dy * h, c: up.dx * w, d: up.dy * h, tx: x * w, ty: y * h)
-    }
+    @MainActor private static let painter = CIContext()
 
-    /// `content` fills the glass. Sideways, it's turned a quarter so its width runs the long way, like a video on a phone held sideways.
-    static func phone(_ base: CGImage, showing content: CGImage, sideways: Bool) -> CGImage? {
-        let w = CGFloat(base.width), h = CGFloat(base.height)
-        guard let c = CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    /// White where the glass is, black everywhere else, soft at the edge. Read off the drawing itself, so what's on the phone
+    /// meets the frame exactly, rounded corners, camera pill and all. The dark phone has the same shape.
+    @MainActor private static let glass: CGImage? = {
+        guard let u = Bundle.main.url(forResource: "phone-blank", withExtension: "png"), let src = CGImageSourceCreateWithURL(u as CFURL, nil),
+              let art = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let w = art.width, h = art.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        px.withUnsafeMutableBytes { p in
+            CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(art, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        func light(_ i: Int) -> Int { (Int(px[i * 4]) + Int(px[i * 4 + 1]) + Int(px[i * 4 + 2])) / 3 }
+        // Spreads out from the middle and stops at the dark frame, so the light metal edge outside it isn't included.
+        let frame = 60, full = 225
+        var mask = [UInt8](repeating: 0, count: w * h), todo = [h / 2 * w + w / 2]
+        while let i = todo.popLast() {
+            guard mask[i] == 0 else { continue }
+            let l = light(i)
+            guard l > frame else { continue }
+            mask[i] = UInt8(max(1, min(255, (l - frame) * 255 / (full - frame))))
+            guard l > 140 else { continue } // the soft edge: part of the glass, but not a way through
+            let x = i % w
+            if x > 0 { todo.append(i - 1) }
+            if x < w - 1 { todo.append(i + 1) }
+            if i >= w { todo.append(i - w) }
+            if i < w * (h - 1) { todo.append(i + w) }
+        }
+        return CGContext(data: &mask, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+                         bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage()
+    }()
+
+    /// `content` fills the glass, drawn at twice the art's size so it stays sharp. Sideways, it's turned a quarter so its width
+    /// runs the long way, like a video on a phone held sideways.
+    @MainActor static func phone(_ base: CGImage, showing content: CGImage, sideways: Bool) -> CGImage? {
+        let w = CGFloat(base.width * 2), h = CGFloat(base.height * 2), all = CGRect(x: 0, y: 0, width: w, height: h)
+        guard let glass, let c = CGContext(data: nil, width: base.width * 2, height: base.height * 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // The glass's corners in the order the content's go: top left, top right, bottom right, bottom left.
+        let corners = (sideways ? [bottomLeft, topLeft, topRight, bottomRight] : [topLeft, topRight, bottomRight, bottomLeft])
+            .map { CIVector(x: $0.x * w, y: $0.y * h) }
+        let flat = CIImage(cgImage: content)
+        let laid = flat.applyingFilter("CIPerspectiveTransform", parameters: ["inputTopLeft": corners[0], "inputTopRight": corners[1],
+                                                                             "inputBottomRight": corners[2], "inputBottomLeft": corners[3]])
+        guard let page = painter.createCGImage(laid, from: all) else { return nil }
         c.interpolationQuality = .high
-        c.draw(base, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let upright = glass(w, h)
-        c.saveGState()
-        c.concatenate(sideways ? CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1, ty: 0).concatenating(upright) : upright)
-        let r = CGRect(x: 0, y: 0, width: 1, height: 1)
-        c.addPath(CGPath(roundedRect: r, cornerWidth: sideways ? 0.05 : 0.12, cornerHeight: sideways ? 0.12 : 0.05, transform: nil))
-        c.clip()
-        c.draw(content, in: r)
-        c.restoreGState()
-        // The camera's little pill, back on top.
-        c.saveGState()
-        c.concatenate(upright)
-        c.addPath(CGPath(roundedRect: CGRect(x: 0.34, y: 0.925, width: 0.32, height: 0.036), cornerWidth: 0.15, cornerHeight: 0.017, transform: nil))
-        c.setFillColor(CGColor(srgbRed: 0.12, green: 0.08, blue: 0.08, alpha: 1))
-        c.fillPath()
-        c.restoreGState()
+        c.draw(base, in: all)
+        c.clip(to: all, mask: glass)
+        c.draw(page, in: all)
         return c.makeImage()
     }
 
@@ -341,16 +362,19 @@ final class Browsing {
     let picture = PagePicture()
     var startedAt = 0.0
     var nextLook = 0.0           // when to ask the browser again
-    var restUntil = 0.0          // between times she picks up her phone
+    var restUntil = 0.0          // a short break after she puts it down
     var until = 0.0              // when she puts it down
+    var upSince = 0.0
     var demoUntil = 0.0
     var wasDemo = false
-    var busy = false { didSet { if busy { busySince = ProcessInfo.processInfo.systemUptime } } } // a question to a browser, or a picture, is on its way
+    var busy = false { didSet { if busy { busySince = ProcessInfo.processInfo.systemUptime } } } // a question to a browser is on its way
     var busySince = 0.0
-    var address = "", addressSince = 0.0  // the page in front, and since when
-    var shownAddresses: [String] = []     // pages she's already browsed along with
+    var inFront = "", inFrontSince = 0.0  // the site or video in front, and since when
+    var shown = "", putDown = -1000.0     // what she last had on her phone, and when she put it down
     var frontID = "", frontSince = 0.0
-    var lastHost: String?, lastShown = -1000.0
+    var pretend: (() -> String)?          // self-check only: the address, instead of asking a browser
+    /// How long you stay before she joins in, how long she rests after, and how long before the same site again.
+    static let settle = 4.0, rest = 20.0, again = 180.0
     var pictures: [String: CGImage] = [:] // by site, so going back to one doesn't load it again
     var isUp: Bool { layer.superlayer != nil && !layer.isHidden }
     nonisolated static let queue = DispatchQueue(label: "local.codecat.browse")
@@ -359,30 +383,33 @@ final class Browsing {
 enum PhoneShows { case site(CGImage), video }
 
 extension Pet {
-    /// Nothing she's busy with, and you're around.
-    private var mayBrowse: Bool {
-        !hidden && home == nil && !dozing && !carried && run == nil && bar.mode != .compose && !welcome.isOpen && secondsAway() < 120
+    /// Nothing she's busy with, and you're around. Asleep is fine: she wakes up for it.
+    private func mayBrowse(video: Bool = false) -> Bool {
+        !hidden && home == nil && !carried && run == nil && bar.mode != .compose && !welcome.isOpen
+            && secondsAway() < (video ? 300 : 120) // nobody touches the mouse during a video
             && (phoneFor == nil || phone.isHidden) // a call or music has the phone
     }
 
     /// Every tick. Cheap unless a browser or a streaming app is in front.
     func updateBrowsing(_ t: Double) {
-        guard testClock == nil else { return } // the self-check's pretend clock
         let b = browsing
+        guard testClock == nil || b.pretend != nil else { return } // the self-check's pretend clock
         if b.startedAt == 0 { b.startedAt = t }
-        let front = frontApp()
-        if front != b.frontID { b.frontID = front; b.frontSince = t }
+        let front = frontApp(), watching = Browsers.videoApps.contains(front)
+        if front != b.frontID { b.frontID = front; b.frontSince = t; b.inFront = "" }
         if b.isUp {
-            let stillThere = t < b.demoUntil || Browsers.browser(front) != nil || Browsers.videoApps.contains(front)
-            if t > b.until || !mayBrowse || !stillThere { putPhoneAway() } else { placeBrowsePhone(); lookAtPhone(t) }
-            return
-        }
-        offerBrowsing(front, t)
+            let demo = t < b.demoUntil
+            if t > b.until || !mayBrowse(video: demo || b.shown.hasPrefix("video ")) || !(demo || watching || Browsers.browser(front) != nil) { return putPhoneAway() }
+            placeBrowsePhone()
+            lookAtPhone(t)
+            if b.wasDemo { return } // otherwise she keeps up when you go to another site
+        } else { offerBrowsing(front, t) }
         if b.busy, ProcessInfo.processInfo.systemUptime - b.busySince > 40 { b.busy = false } // an answer that never came
-        guard t >= b.nextLook, t >= b.restUntil, !b.busy, mayBrowse else { return }
-        b.nextLook = t + 5 // asks the browser at most every few seconds, and only while it's in front
-        if Browsers.videoApps.contains(front) { if t - b.frontSince > 5 { showBrowsePhone(.video) }; return }
+        guard t >= b.nextLook, t >= b.restUntil, !b.busy, mayBrowse(video: true) else { return }
+        b.nextLook = t + 2 // asks the browser at most every couple of seconds, and only while it's in front
+        if watching { return noticed(.video, "video \(front)") }
         guard Advanced.isOn(.browse, store), let browser = Browsers.browser(front) else { return }
+        if let pretend = b.pretend { return browsed(browser, .allowed, pretend()) }
         b.busy = true
         noteBrowserAsked(browser.id)
         Task { [weak self] in
@@ -409,38 +436,47 @@ extension Pet {
             b.nextLook = now + 60
             return
         }
-        guard let address, !address.isEmpty else { return } // no window, a private one, or a page that isn't a web page
-        // She waits until you've stayed on a page for a little while, then browses along once for that page.
-        if address != b.address { b.address = address; b.addressSince = now }
-        guard now - b.addressSince >= 20, !b.shownAddresses.contains(address) else { return }
-        guard let page = Browsers.page(address), frontApp() == browser.id, mayBrowse else { return }
-        b.shownAddresses = Array((b.shownAddresses + [address]).suffix(50))
-        switch page {
-        case .video: showBrowsePhone(.video)
-        case .site(let url):
-            let host = url.host ?? ""
-            if let p = b.pictures[host] { return showBrowsePhone(.site(p), host: host) }
-            b.busy = true
-            b.picture.take(url) { [weak self] p in
-                guard let self else { return }
-                let b = self.browsing
-                b.busy = false
-                // A site that didn't draw still gets a page on her phone, with its name.
-                guard let shown = p ?? PhoneScreen.sketch(title: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host) else { return }
-                if let p { // only real pictures are kept, so a site that didn't draw gets another try next time
-                    if b.pictures.count >= 20 { b.pictures.removeAll() }
-                    b.pictures[host] = p
-                }
-                guard self.mayBrowse, self.frontApp() == browser.id else { return }
-                self.showBrowsePhone(.site(shown), host: host)
-            }
+        // No window, a private one, or not a web page (a new tab, say): nothing to join in on.
+        guard let address, let page = Browsers.page(address), frontApp() == browser.id else { b.inFront = ""; return }
+        let host = URL(string: address)?.host?.lowercased() ?? ""
+        noticed(page, page == .video ? "video \(host)" : host)
+    }
+
+    /// She joins in once you've stayed on a site for a few seconds. Going from page to page on it still counts as staying.
+    /// Another site gets its turn right away or after a short rest, the same one again after a few minutes.
+    private func noticed(_ page: Browsers.Page, _ what: String) {
+        let b = browsing, t = now
+        if what != b.inFront { b.inFront = what; b.inFrontSince = t }
+        guard t - b.inFrontSince >= Browsing.settle, mayBrowse(video: page == .video) else { return }
+        guard what != b.shown || (!b.isUp && t - b.putDown >= Browsing.again) else { return }
+        if dozing { wake() }
+        b.shown = what
+        let seconds = Double.random(in: 20...40)
+        guard case .site(let url) = page else { return showBrowsePhone(.video, for: seconds) }
+        showSite(url, key: what, title: what.hasPrefix("www.") ? String(what.dropFirst(4)) : what, for: seconds)
+    }
+
+    /// A made-up page with the site's name right away, then the real one if it comes while she's still looking.
+    private func showSite(_ url: URL, key: String, title: String, for seconds: Double, demo: Bool = false) {
+        let b = browsing
+        if let p = b.pictures[key] { return showBrowsePhone(.site(p), for: seconds, demo: demo) }
+        guard let sketch = PhoneScreen.sketch(title: title) else { return }
+        showBrowsePhone(.site(sketch), for: seconds, demo: demo)
+        guard b.pretend == nil else { return }
+        b.picture.take(url) { [weak self] p in
+            guard let self, let p else { return }
+            let b = self.browsing
+            if b.pictures.count >= 20 { b.pictures.removeAll() }
+            b.pictures[key] = p
+            guard b.isUp, b.wasDemo == demo, demo || b.shown == key else { return }
+            self.showBrowsePhone(.site(p), for: max(4, b.until - self.now), demo: demo)
         }
     }
 
-    /// The phone at her feet, with the page scrolling slowly, or turned sideways for a video. `seconds` is for demos.
-    func showBrowsePhone(_ s: PhoneShows, host: String? = nil, for seconds: Double? = nil) {
+    /// The phone at her feet, with the page scrolling slowly, or turned sideways for a video.
+    func showBrowsePhone(_ s: PhoneShows, for seconds: Double, demo: Bool = false) {
         guard let base = PhoneScreen.blank() else { return }
-        let b = browsing
+        let b = browsing, wasUp = b.isUp
         let sideways: Bool, art: [CGImage]
         switch s {
         case .video:
@@ -451,7 +487,6 @@ extension Pet {
             art = stride(from: 0.0, through: 1.0, by: 0.25).compactMap { PhoneScreen.screenful(of: p, scrolled: $0) }.compactMap { PhoneScreen.phone(base, showing: $0, sideways: false) }
         }
         guard let first = art.first else { return }
-        if let host { b.lastHost = host; b.lastShown = now }
         if b.layer.superlayer == nil {
             cat.layer?.addSublayer(b.layer)
             b.layer.shadowColor = .black
@@ -465,12 +500,15 @@ extension Pet {
         b.layer.isHidden = false
         placeBrowsePhone()
         CATransaction.commit()
-        b.wasDemo = seconds != nil
-        b.until = now + (seconds ?? Double.random(in: 20...40))
+        if !wasUp { b.upSince = now }
+        b.wasDemo = demo
+        b.until = now + seconds
         guard !isCalm else { return } // Reduce Motion or Low Power Mode: it just lies there
-        let pop = CASpringAnimation(keyPath: "transform.scale")
-        pop.fromValue = 0.1; pop.toValue = 1; pop.damping = 11; pop.stiffness = 190; pop.duration = pop.settlingDuration
-        b.layer.add(pop, forKey: "pop")
+        if !wasUp { // already out: only what's on it changes
+            let pop = CASpringAnimation(keyPath: "transform.scale")
+            pop.fromValue = 0.1; pop.toValue = 1; pop.damping = 11; pop.stiffness = 190; pop.duration = pop.settlingDuration
+            b.layer.add(pop, forKey: "pop")
+        }
         if sideways { // she turns it on its side
             let turn = CASpringAnimation(keyPath: "transform.rotation.z")
             turn.fromValue = -1.2; turn.toValue = 0; turn.damping = 9; turn.stiffness = 120; turn.duration = turn.settlingDuration
@@ -493,7 +531,9 @@ extension Pet {
         b.layer.isHidden = true
         b.layer.contents = nil
         b.demoUntil = 0
-        b.restUntil = now + (b.wasDemo ? 10 : 180) // a few minutes between times
+        if b.wasDemo { b.restUntil = now + 10 }
+        else if now - b.upSince < 8 { b.shown = ""; b.restUntil = now + 3 } // cut short (she had to move, or you looked away): that one didn't count
+        else { b.putDown = now; b.restUntil = now + Browsing.rest }
         b.wasDemo = false
     }
 
@@ -523,7 +563,7 @@ extension Pet {
     /// and the switch stays in Settings > Advanced.
     private func offerBrowsing(_ front: String, _ t: Double) {
         guard !Advanced.isOn(.browse, store), !store.bool(forKey: "browseOffered"), let browser = Browsers.browser(front),
-              t - browsing.frontSince > 8, t - browsing.startedAt > 60, testClock == nil, mayBrowse, !bubble.isOpen, !thought.isOpen,
+              t - browsing.frontSince > 8, t - browsing.startedAt > 60, testClock == nil, mayBrowse(), !dozing, !bubble.isOpen, !thought.isOpen,
               phoneFor == nil, secondsAway() < 30 else { return }
         store.set(true, forKey: "browseOffered")
         say("Ooh, \(browser.name)! If you let me see which site you're on, I'll browse it on my phone too, and watch videos with you. Your Mac will ask you once.",
@@ -544,17 +584,8 @@ extension Pet {
     func demoBrowse(video: Bool) {
         let b = browsing
         b.demoUntil = now + 12
-        if video { return showBrowsePhone(.video, for: 12) }
-        let page = URL(string: "https://www.google.com/")!, key = "demo"
-        if let p = b.pictures[key] { return showBrowsePhone(.site(p), for: 12) }
-        // A made-up page right away, then the real one if it comes while she's still looking.
-        if let s = PhoneScreen.sketch(title: "google.com") { showBrowsePhone(.site(s), for: 12) }
-        b.picture.take(page) { [weak self] p in
-            guard let self, let p else { return }
-            self.browsing.pictures[key] = p
-            guard self.browsing.isUp, self.now < self.browsing.demoUntil else { return }
-            self.showBrowsePhone(.site(p), for: max(4, self.browsing.demoUntil - self.now))
-        }
+        if video { return showBrowsePhone(.video, for: 12, demo: true) }
+        showSite(URL(string: "https://www.google.com/")!, key: "demo", title: "google.com", for: 12, demo: true)
     }
 }
 
@@ -592,6 +623,90 @@ extension Pet {
         expect("a page scrolls on her phone", top != nil && bottom != nil && top?.height == bottom?.height && top?.height == 704)
         let shown = top.flatMap { PhoneScreen.phone(base, showing: $0, sideways: false) }
         save(shown, "browse-page.png")
-        expect("her phone keeps its size", shown?.width == base.width && shown?.height == base.height)
+        expect("her phone keeps its shape", shown?.width == base.width * 2 && shown?.height == base.height * 2)
+        // One flat color fills the glass right up to the frame, and nothing else changes.
+        let flat = CGContext(data: nil, width: 100, height: 220, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue).flatMap { c -> CGImage? in
+            c.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 100, height: 220)); return c.makeImage()
+        }
+        func pixels(_ i: CGImage?) -> [UInt8] {
+            var px = [UInt8](repeating: 0, count: base.width * base.height * 4)
+            guard let i else { return px }
+            px.withUnsafeMutableBytes { p in
+                CGContext(data: p.baseAddress, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: base.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(i, in: CGRect(x: 0, y: 0, width: base.width, height: base.height))
+            }
+            return px
+        }
+        if let u = Bundle.main.url(forResource: "phone-blank", withExtension: "png"), let light = NSImage(contentsOf: u)?.cgImage(forProposedRect: nil, context: nil, hints: nil), let flat {
+            for sideways in [false, true] {
+                let before = pixels(light), after = pixels(PhoneScreen.phone(light, showing: flat, sideways: sideways))
+                var glass = 0, bare = 0, spilled = 0
+                for k in stride(from: 0, to: before.count, by: 4) {
+                    let cream = before[k] > 240 && before[k + 1] > 225 && before[k + 2] > 205 && before[k] > before[k + 2] + 12
+                    let blue = after[k + 2] > 200 && after[k] < 60
+                    if cream { glass += 1; if !blue { bare += 1 } }
+                    if before[k] < 90, blue { spilled += 1 }
+                }
+                print("     glass \(glass), bare \(bare), over the frame \(spilled)")
+                expect(sideways ? "a video fills the glass, edge to edge" : "a page fills the glass, edge to edge", glass > 15_000 && bare < glass / 200 && spilled == 0)
+            }
+        }
+        checkJoiningIn()
+    }
+
+    /// `--check-browse DIR`: the same, plus google.com loaded for real, saved as browse-google.png. Needs the internet.
+    func checkBrowsingLive(into dir: String) async {
+        checkBrowsing(into: dir)
+        let page = await withCheckedContinuation { done in browsing.picture.take(URL(string: "https://www.google.com/")!) { done.resume(returning: $0) } }
+        let shown = PhoneScreen.blank().flatMap { base in page.flatMap { PhoneScreen.screenful(of: $0, scrolled: 0) }.flatMap { PhoneScreen.phone(base, showing: $0, sideways: false) } }
+        print(shown != nil ? "ok  " : "FAIL", "a real page lands on her phone")
+        if let shown { try? NSBitmapImageRep(cgImage: shown).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "browse-google.png")) }
+    }
+
+    /// When she pulls out her phone by herself, with a pretend browser and clock.
+    private func checkJoiningIn() {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        let b = browsing, had = (frontApp, secondsAway, onCall, onMusic, store.object(forKey: Advanced.Feature.browse.rawValue), calm)
+        var address = "https://example.com/", front = "com.apple.Safari", away = 0.0
+        frontApp = { front }; secondsAway = { away }; onCall = { nil }; onMusic = { nil }; calm = { false }
+        store.set(true, forKey: Advanced.Feature.browse.rawValue)
+        b.pretend = { address }
+        stopRunning(); phoneFor = nil; bar.apply(.handle); sit()
+        testClock = now
+        /// Lets `seconds` go by, and says whether her phone came out.
+        func pass(_ seconds: Double) -> Bool {
+            var out = false
+            for _ in 0..<Int(seconds * 10) { testClock! += 0.1; updateBrowsing(testClock!); out = out || b.isUp }
+            return out
+        }
+        func fresh() { b.layer.isHidden = true; b.shown = ""; b.inFront = ""; b.restUntil = 0; b.nextLook = 0; b.wasDemo = false; b.demoUntil = 0; b.putDown = -1000; dozing = false }
+        fresh()
+        expect("not the moment a page opens", !pass(2))
+        expect("she joins in within seconds, with no demo", pass(6) && b.shown == "example.com")
+        address = "https://apple.com/"
+        expect("she keeps up when you go to another site", pass(8) && b.isUp && b.shown == "apple.com")
+        _ = pass(45)
+        expect("then puts her phone down", !b.isUp)
+        expect("not the same site again right away", !pass(60))
+        expect("but again after a few minutes", pass(150))
+        fresh()
+        expect("clicking around one site still counts as staying", { for i in 0..<8 { address = "https://example.com/\(i)"; if pass(1) { return true } }; return false }())
+        fresh(); fallAsleep()
+        expect("she wakes up for it", pass(8) && !dozing)
+        fresh(); front = "com.apple.finder"
+        expect("nothing outside a browser", !pass(20))
+        front = "com.apple.Safari"; address = "favorites://"; fresh()
+        expect("nothing on an empty tab", !pass(20))
+        address = "https://www.youtube.com/watch?v=abc"; away = 200; fresh()
+        expect("a video counts with nobody touching the mouse", pass(8) && b.shown.hasPrefix("video "))
+        address = "https://example.com/"; fresh()
+        expect("a page doesn't", !pass(20))
+        away = 0; store.set(false, forKey: Advanced.Feature.browse.rawValue); fresh()
+        expect("nothing with the switch off", !pass(20))
+        fresh(); putPhoneAway(); b.pretend = nil; b.restUntil = 0; testClock = nil
+        (frontApp, secondsAway, onCall, onMusic, calm) = (had.0, had.1, had.2, had.3, had.5)
+        store.set(had.4, forKey: Advanced.Feature.browse.rawValue)
+        sit()
     }
 }

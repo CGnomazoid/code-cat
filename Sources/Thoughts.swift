@@ -123,13 +123,14 @@ struct ThoughtView: View {
     private static let dots = 28.0 // from the cloud to the end of the smaller dot
     let model: ThoughtBubble.Model
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
 
     private var headSide: Edge { switch model.side { case .above: .bottom; case .right: .leading; case .left: .trailing } }
 
     var body: some View {
         Text(model.text)
             .font(.system(size: 13, weight: .medium, design: .rounded))
-            .foregroundStyle(BubbleArt.ink)
+            .foregroundStyle(Palette.color(BubblePaint.shared.style.look(dark: scheme == .dark).ink))
             .multilineTextAlignment(.center)
             .padding(.horizontal, 18).padding(.vertical, 13)
             .frame(maxWidth: 206)

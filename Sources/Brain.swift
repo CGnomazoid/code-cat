@@ -21,7 +21,7 @@ enum Brain: String, CaseIterable, Identifiable {
     var about: String {
         switch self {
         case .claude: usesWebsite ? "The Claude app isn't on this Mac, so your message is copied and claude.ai opens in your browser." : "Opens a new chat in the Claude app."
-        case .apple: "Answers in a speech bubble with the model built into your Mac. Private, free and works offline. Best for quick questions."
+        case .apple: "Answers in a speech bubble with the model built into your Mac. Free and private. Best for quick questions. With Look things up online on, it can search the web, read a page and check the news; only what it searches for leaves your Mac."
         case .ollama: "Answers in a speech bubble with a model running on your Mac. Private, free and works offline."
         case .siri: "Opens the Siri app with your message copied, ready to paste. Turn on Paste and send for you in Settings > Advanced to have \(Gender.current.her) type it in."
         case .chatGPT: usesWebsite ? "The ChatGPT app isn't on this Mac, so your message is copied and chatgpt.com opens in your browser." : "Opens a new chat in the ChatGPT app."
@@ -88,7 +88,7 @@ enum Brain: String, CaseIterable, Identifiable {
     static func current(_ store: UserDefaults) -> Brain { store.string(forKey: "brain").flatMap(Brain.init) ?? .claude }
 }
 
-/// A conversation that happens in her bubble, kept only while the bubble is open.
+/// A conversation that happens in her bubble, kept only while the bubble is open. Ones with the pet herself are saved by `PetChats`.
 @MainActor
 final class Chat {
     private var history: [[String: Any]] = []
@@ -96,8 +96,17 @@ final class Chat {
     private var task: Task<Void, Never>?
     private let store: UserDefaults
     private(set) var brain: Brain
+    /// "Talk to Aster": always her, in character, whatever the assistant setting says.
+    let asPet: Bool
+    /// What was said before in this conversation, for starting Apple's model where it left off.
+    var earlier: [PetChat.Turn] = []
+    /// What the lookups found for the latest answer: its sources, and whether a Mac help button belongs under it.
+    let log = LookupLog()
+    private(set) var lastAnswer = ""
+    /// How an action asks first. Set by the pet; without it she can only check things, not do them.
+    var gate: ActionGate?
 
-    init(brain: Brain, store: UserDefaults) { self.brain = brain; self.store = store }
+    init(brain: Brain, store: UserDefaults, asPet: Bool = false) { self.brain = brain; self.store = store; self.asPet = asPet }
 
     func cancel() { task?.cancel(); task = nil; asking = nil }
     private var asking: [String: Any]?   // the question being answered
@@ -110,18 +119,25 @@ final class Chat {
     var turns: Int { history.count }
 
     /// `onText` gets the whole answer so far each time it grows.
-    func ask(_ text: String, picture: CGImage? = nil, as petName: String, onText: @escaping (String) -> Void, onEnd: @escaping (Error?) -> Void) {
+    /// `onLooking` gets a short line, like "Searching the web…", while a lookup runs.
+    func ask(_ text: String, picture: CGImage? = nil, as petName: String, onLooking: ((String) -> Void)? = nil,
+             onText: @escaping (String) -> Void, onEnd: @escaping (Error?) -> Void) {
         cancel()
         let key = "actLikeCat-\(brain.rawValue)"
-        let inCharacter = store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault
-        let system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed."
+        let inCharacter = asPet || (store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault)
+        var system = inCharacter ? "You are \(petName), a small, warm, clever \(Gender.current == .male ? "boy" : "girl") cat who lives on someone's Mac desktop. Be genuinely helpful first, with a light touch of cat. Answer in plain text, usually one to three sentences, longer only when needed."
             : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
+        if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
+        if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
+        log.reset()
+        log.whenLooking { line in Task { @MainActor in onLooking?(line) } }
         asking = message(text, picture)
         task = Task {
             do {
                 let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, onText)
                 guard !Task.isCancelled else { return }
                 guard !answer.isEmpty else { throw PetProblem(errorDescription: "The model didn't say anything back.") }
+                lastAnswer = answer
                 history += [message(text, picture), ["role": "assistant", "content": answer]]
                 history = Array(history.suffix(40))
                 asking = nil
@@ -144,8 +160,49 @@ final class Chat {
         case .unavailable(.modelNotReady): throw PetProblem(errorDescription: "Your Mac is still downloading its model. Try again in a bit.")
         case .unavailable: throw PetProblem(errorDescription: "This Mac doesn't have Apple's built-in model.")
         }
-        let session = apple ?? LanguageModelSession(instructions: system ?? "Answer helpfully and briefly in plain text.")
-        apple = session
+        let instructions = system ?? "Answer helpfully and briefly in plain text."
+        var tools: [any Tool] = Lookups.isOn(store) ? [MacHelpTool(log: log), LookUpTool(log: log), NewsTool(log: log), WebSearchTool(log: log), ReadPageTool(log: log)] : []
+        tools.append(CheckMacTool(log: log))
+        if let gate, Advanced.isOn(.actions, store) { tools.append(MacActionTool(gate: gate, log: log)) }
+        for attempt in 0..<2 {
+            // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.
+            if apple == nil || attempt > 0 {
+                let before = attempt == 0 ? Self.recent(earlier) : []
+                apple = before.isEmpty ? LanguageModelSession(tools: tools, instructions: instructions)
+                    : LanguageModelSession(tools: tools, transcript: Self.transcript(before, instructions, tools))
+            }
+            do { return try await stream(apple!, text, picture, onText) }
+            catch let e as LanguageModelSession.GenerationError {
+                switch e {
+                case .exceededContextWindowSize(_):
+                    apple = nil
+                    if attempt == 0 { continue }
+                    throw PetProblem(errorDescription: "That was too much for me to read at once. Try asking a shorter question.")
+                case .guardrailViolation(_):
+                    apple = nil // a refusal sticks to the conversation otherwise
+                    throw PetProblem(errorDescription: "Apple's model won't answer that one. Try asking another way.")
+                case .unsupportedLanguageOrLocale(_):
+                    throw PetProblem(errorDescription: "Apple's model doesn't speak this language yet.")
+                default: throw e
+                }
+            }
+        }
+        throw PetProblem(errorDescription: "The model didn't say anything back.")
+    }
+
+    /// The latest turns that fit comfortably in the model's small memory.
+    static func recent(_ turns: [PetChat.Turn]) -> [PetChat.Turn] {
+        var room = 4000
+        return Array(turns.suffix(8).reversed().prefix { room -= $0.asked.count + $0.answer.count; return room >= 0 }.reversed())
+    }
+
+    private static func transcript(_ turns: [PetChat.Turn], _ instructions: String, _ tools: [any Tool]) -> Transcript {
+        func text(_ s: String) -> [Transcript.Segment] { [.text(.init(content: s))] }
+        return Transcript(entries: [.instructions(.init(segments: text(instructions), toolDefinitions: tools.map { Transcript.ToolDefinition(tool: $0) }))]
+            + turns.flatMap { [Transcript.Entry.prompt(.init(segments: text($0.asked))), .response(.init(assetIDs: [], segments: text($0.answer)))] })
+    }
+
+    private func stream(_ session: LanguageModelSession, _ text: String, _ picture: CGImage?, _ onText: (String) -> Void) async throws -> String {
         var all = ""
         if let picture {
             guard #available(macOS 27.0, *) else { throw PetProblem(errorDescription: "Apple's model can only look at pictures on macOS 27 or later.") }
@@ -154,6 +211,19 @@ final class Chat {
             for try await part in session.streamResponse(to: text) { all = part.content; onText(all) }
         }
         return all
+    }
+
+    /// For Apple's model: today's date, which it doesn't know, and when to reach for each lookup.
+    private static func lookupGuide() -> String {
+        let f = DateFormatter(); f.dateStyle = .full; f.timeStyle = .none; f.locale = Locale(identifier: "en_US")
+        return "Today is \(f.string(from: .now)). You know little about recent events and can be wrong on facts, so use your tools: macHelp for how to do something on a Mac, lookUp for what a word or thing is, news for current events, webSearch for anything else, then readPage on the best result if the snippets aren't enough. Never make up facts or addresses. If the tools find nothing, say so."
+    }
+
+    /// What she can check and do on the Mac. Actions are only offered with Do things on your Mac switched on.
+    private static func macGuide(canAct: Bool) -> String {
+        let check = "Use checkMac for disk space, battery, memory, network address, uptime, macOS version or busy apps."
+        return canAct ? check + " When they ask you to open, show, play, switch or run something, use macAction, not the lookup tools: open an app, a website (like youtube.com) or part of System Settings, show a folder, Dark or Light Mode, volume, Music, or one of their shortcuts (Home scenes are shortcuts). Only shortcuts are asked first; the rest just happen. Don't tell them to do it themselves when macAction can. Only say it's done if the tool says so."
+            : check + " You can't open apps or websites or change settings here. If asked, say you could if they turn on Do things on your Mac in Settings > Advanced."
     }
 
     private func askServer(_ text: String, _ picture: CGImage?, _ system: String?, _ onText: (String) -> Void) async throws -> String {
