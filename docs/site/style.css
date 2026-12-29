@@ -526,4 +526,42 @@ main.doc li { margin: .35rem 0; }
 @media (prefers-color-scheme: dark) and (max-width: 640px) {
   .masthead { background-image: url(header-mobile-dark.webp); }
 }
+/* The iPhone teaser: a pill under the header, and a card with the app in it. Brand colors, the same in dark mode. */
+.soon-pill { margin: 0 0 1.2rem; }
+.soon-pill a { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .1rem .5rem; min-height: 44px; padding: .4rem 1.1rem; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font-size: .95rem; text-decoration: none; }
+.soon-pill b { color: var(--tint); }
+.soon-pill a:hover { border-color: var(--tint); }
+.soon-pill a:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
+.ios-card {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 2rem;
+  align-items: center;
+  padding: 0 2.6rem;
+  border-radius: 24px;
+  overflow: clip; /* not hidden: that could still be scrolled by a jump link */
+  color: #20160f;
+  background:
+    radial-gradient(ellipse at 0 0, #7ba9ff, transparent 45%),
+    radial-gradient(ellipse at 45% 0, #cfaef9, transparent 50%),
+    linear-gradient(120deg, #ffcebe 25%, #ffb83e 65%, #ff882c);
+}
+.ios-words { padding: 2.6rem 0; }
+.ios-words ul { margin: 1rem 0 0; padding-left: 1.2rem; }
+.ios-words li { margin: .35rem 0; }
+.ios-label { display: inline-block; margin: 0 0 .8rem; padding: .25rem .8rem; border-radius: 999px; background: #20160f; color: #fff; font-size: .88rem; font-weight: 600; }
+.ios-shot { /* the phone runs off the bottom of the card */
+  align-self: start;
+  justify-self: center;
+  width: min(100%, 270px);
+  margin: 2.6rem 0 -7rem;
+  border: 8px solid #20160f;
+  border-radius: 44px;
+  box-shadow: 0 18px 40px rgba(32, 22, 15, .35);
+}
+@media (max-width: 700px) {
+  .ios-card { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 1.4rem; }
+  .ios-words { padding: 1.8rem 0 0; }
+  .ios-shot { margin-top: 1.8rem; width: min(78%, 270px); }
+}
 main.doc .home { display: inline-flex; align-items: center; gap: .6rem; font-weight: 600; }
