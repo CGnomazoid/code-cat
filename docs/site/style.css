@@ -496,3 +496,10 @@ section { padding: 3.6rem 0; }
 /* Launch video: wide on desktop, tall (9:16) on phones. */
 .launch video { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 0 auto; border-radius: 18px; background: #000; box-shadow: 0 18px 40px rgba(40, 25, 15, .18); }
 @media (max-width: 640px) { .launch video { aspect-ratio: 9 / 16; width: auto; max-width: 100%; height: min(80vh, 640px); height: min(80svh, 640px); } }
+
+/* Text pages: privacy policy and support. */
+main.doc { max-width: 42rem; padding-top: 1.5rem; }
+main.doc h1 { font-size: 2rem; margin: .3rem 0 .4rem; }
+main.doc section { padding: 1.6rem 0; }
+main.doc ul { padding-left: 1.2rem; }
+main.doc li { margin: .35rem 0; }
