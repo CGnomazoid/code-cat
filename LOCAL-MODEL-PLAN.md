@@ -92,7 +92,7 @@ hides `<think>` blocks if it turns on.
 ## Later: Aster as a light computer-use helper
 
 A first, small version is on the `aster-actions` branch (`Sources/Actions.swift`): read-only checks that need no
-permission, and a short allow-list of actions behind Do things on your Mac in Settings > Advanced, each asked first.
+permission, and a short allow-list of actions behind Do things on your Mac in Settings > Advanced. They run right away, except shortcuts, which are asked first.
 The rest of this section is still ideas.
 
 Colin's idea: she helps people use their Mac, not just answers.
