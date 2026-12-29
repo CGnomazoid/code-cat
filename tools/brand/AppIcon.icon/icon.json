@@ -1,0 +1,32 @@
+{
+  "fill" : { "solid" : "extended-srgb:1.00000,0.53333,0.17255,1.00000" },
+  "groups" : [
+    {
+      "layers" : [
+        { "image-name" : "4-cursor.png", "name" : "cursor", "glass" : false },
+        { "image-name" : "3-cat.png", "name" : "cat", "glass" : false }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.4 },
+      "translucency" : { "enabled" : false, "value" : 0 }
+    },
+    {
+      "layers" : [ { "image-name" : "2-window.png", "name" : "window", "glass" : false } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.3 },
+      "translucency" : { "enabled" : false, "value" : 0 }
+    },
+    {
+      "layers" : [
+        {
+          "image-name-specializations" : [
+            { "value" : "1-background.png" },
+            { "appearance" : "dark", "value" : "1-background-dark.png" }
+          ],
+          "name" : "background", "glass" : false
+        }
+      ],
+      "shadow" : { "kind" : "none", "opacity" : 0 },
+      "translucency" : { "enabled" : false, "value" : 0 }
+    }
+  ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}

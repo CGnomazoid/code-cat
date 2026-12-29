@@ -70,6 +70,21 @@ struct SettingsView: View {
             case .developer: "hammer"
             }
         }
+
+        /// The brand's colors, from blue round to orange, deep enough for a white icon.
+        var colors: (UInt32, UInt32) {
+            switch self {
+            case .general: (0x347CFF, 0x1F5FE0)
+            case .assistant: (0x6F7DFA, 0x5560DC)
+            case .pet: (0xF0701E, 0xDB5512)
+            case .agents: (0x4A3A30, 0x20160F)
+            case .updates: (0x9A66EC, 0x7A48D2)
+            case .advanced: (0xB65FD0, 0x9545B2)
+            case .feedback: (0xD9882B, 0xBF6C12)
+            case .support: (0xEE4C1E, 0xCF3A10)
+            case .developer: (0x7A6A5E, 0x5C4E44)
+            }
+        }
     }
 
     /// Developer is only there in nightly builds. Advanced is in every build.
@@ -81,7 +96,7 @@ struct SettingsView: View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             List(selection: Binding<Page?>(get: { page }, set: { if let p = $0 { tab = p.rawValue } })) {
                 ForEach(pages, id: \.self) { p in
-                    Label(p.name, systemImage: p.icon).tag(p)
+                    Label { Text(p.name) } icon: { SidebarTile(icon: p.icon, colors: p.colors) }.tag(p)
                 }
             }
             .listStyle(.sidebar)
@@ -160,6 +175,7 @@ private struct GeneralSettings: View {
     var body: some View {
         let g = actions.gender(), name = actions.petName()
         Form {
+            Section { BrandBanner(version: actions.updates.mine.description) }
             Section {
                 LabeledContent {
                     SizeSlider(scale: scale) { actions.resize($0) }.frame(width: 220)
@@ -227,7 +243,7 @@ private struct GeneralSettings: View {
             Spacer()
             Button("Demo") { actions.demo(show) }.controlSize(.small)
                 .accessibilityLabel("Demo: \(title)")
-            Toggle(title, isOn: on).labelsHidden().toggleStyle(.switch)
+            Toggle(title, isOn: on).labelsHidden() // the page's own switch, in the assistant's color
         }
     }
 
@@ -251,7 +267,7 @@ private struct SupportSettings: View {
                     Text("Tips help pay for the yearly Apple Developer account that keeps Code Cat signed and checked by Apple, so updates go in without new permission prompts, and could bring it to the App Store. Someday I might make an iPhone app too, so you can take \(name) with you, with more than a widget can do.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button { NSWorkspace.shared.open(Support.page) } label: { Label("Buy \(name) Treats…", systemImage: "heart.fill") }
-                        .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)
+                        .mainButton().controlSize(.large).padding(.top, 4)
                 }
                 .padding(.vertical, 6)
             } footer: { Text("Opens Buy Me a Coffee in your browser.") }
@@ -475,6 +491,7 @@ private struct PetSettings: View {
                 LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
                 if hasHand { HandPicker(changed: actions.handChanged) }
             }
+            BubbleSettings()
             Section("Pets") { row(nil); ForEach(builtIn, id: \.sheet) { row($0) } }
             if !added.isEmpty { Section("Your pets") { ForEach(added, id: \.sheet) { row($0) } } }
             if !chatGPT.isEmpty { Section("From ChatGPT") { ForEach(chatGPT, id: \.sheet) { row($0) } } }
@@ -523,7 +540,7 @@ private struct CodeSettings: View {
 
     var body: some View {
         Form {
-            Section { Text("\(g.She) jumps when a session finishes, droops \(g.hers) ears when one fails, and turns \(g.hers) handle coral when one needs an answer. Click \(g.her) to go to it.") }
+            Section { Text("\(g.She) jumps when a session finishes, droops \(g.hers) ears when one fails, and sits waiting when one needs an answer. Click \(g.her) to go to it.") }
             ForEach(agents, id: \.name) { a in
                 Section(a.name) {
                     Text(a.how)

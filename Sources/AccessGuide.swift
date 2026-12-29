@@ -240,7 +240,6 @@ private final class GuideCard: NSView {
     static let catSpace: CGFloat = 74   // above it, for the cat
     private static let below: CGFloat = 24 // for the shadow
     private static let width: CGFloat = 440 // wide and short, to stay clear of the list
-    private static let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
     static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Code Cat"
 
     var onClose: () -> Void = {}
@@ -349,7 +348,7 @@ private final class GuideCard: NSView {
         }
         cat.imageScaling = .scaleProportionallyUpOrDown
         cat.setAccessibilityElement(false)
-        arrow.contentTintColor = Self.coral
+        arrow.contentTintColor = Brand.orangeOnDark
         arrow.wantsLayer = true
         arrow.shadow = Self.softShadow(4)
         arrow.setAccessibilityElement(false)
@@ -396,7 +395,7 @@ private final class GuideCard: NSView {
         done = true
         asideButton.isHidden = true
         let tick = NSImageView(image: Self.symbol("checkmark.circle.fill", 40))
-        tick.contentTintColor = Self.coral
+        tick.contentTintColor = Brand.orangeOnDark
         tick.setAccessibilityElement(false)
         let line = Self.text("\(Self.appName) can press Send and Voice now.", size: 13)
         line.alignment = .center
@@ -428,7 +427,7 @@ private final class GuideCard: NSView {
 
     private static func number(_ n: Int) -> NSImageView {
         let v = NSImageView(image: symbol("\(n).circle.fill", 20))
-        v.contentTintColor = coral
+        v.contentTintColor = Brand.orangeOnDark
         v.setAccessibilityLabel("Step \(n)")
         v.setContentHuggingPriority(.required, for: .horizontal)
         v.setContentCompressionResistancePriority(.required, for: .horizontal)

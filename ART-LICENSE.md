@@ -8,7 +8,9 @@ Aster, the default cat, is based on a real kitten named Astra (no relation to th
 - `Resources/phone*.png`
 - `Resources/moments.png`
 - `Resources/turns.png`
-- `Resources/AppIcon.icns`
+- `Resources/AppIcon.icns` and `Resources/Assets.car`
+- `Resources/aster-leaping.png` and `Resources/leaping-cursor.png`
+- `tools/brand/`
 - `claude-code-plugin/.claude-plugin/icon.png`
 - the images in `docs/`, `dmg/` and `widget/`
 

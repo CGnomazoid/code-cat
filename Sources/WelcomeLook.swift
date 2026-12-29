@@ -10,13 +10,14 @@ struct Palette: Equatable {
     let second: UInt32   // a neighboring color, so the light isn't flat
     let page: UInt32     // the page itself
 
+    /// Claude, ChatGPT and Siri wear the brand's orange, blue and violet (Brand.swift).
     init(_ b: Brain, dark: Bool) {
         page = dark ? 0x1D1C1F : 0xFBFAF9
         switch b {
-        case .claude: (fill, deep, tint, glow, second) = (0xBF5027, 0xA94320, dark ? 0xF5A079 : 0xAD4822, 0xF08A54, 0xF7C04A)
-        case .chatGPT: (fill, deep, tint, glow, second) = (0x2168E0, 0x1652BE, dark ? 0x86B7FF : 0x1C5BC9, 0x4B92FF, 0x5FD4F5)
-        case .siri: (fill, deep, tint, glow, second) = (0x7A48DC, 0x6033BC, dark ? 0xC3A5FF : 0x6A3BC9, 0x9A6BFF, 0x55C8F2)
-        case .apple: (fill, deep, tint, glow, second) = (0xCE3467, 0xAE2355, dark ? 0xFF9BBB : 0xB92A59, 0xFF6F9C, 0xFFAE5C)
+        case .claude: (fill, deep, tint, glow, second) = (0xD2430F, 0xBE3A0E, dark ? 0xFF9D52 : 0xB83C0C, Brand.orange, Brand.gold)
+        case .chatGPT: (fill, deep, tint, glow, second) = (0x2068F0, 0x1A54CC, dark ? 0x8AB4FF : 0x1B5CD6, Brand.blue, Brand.violet)
+        case .siri: (fill, deep, tint, glow, second) = (0x8550DE, 0x6E3BC6, dark ? 0xC9A4FA : 0x7440CC, Brand.violet, Brand.blue)
+        case .apple: (fill, deep, tint, glow, second) = (0xCE3467, 0xAE2355, dark ? 0xFF9BBB : 0xB92A59, 0xFF6F9C, Brand.gold)
         case .ollama: (fill, deep, tint, glow, second) = (0x56606F, 0x414A58, dark ? 0xC5CFDD : 0x48525F, 0x93A3B8, 0xC9D3DF)
         case .server: (fill, deep, tint, glow, second) = (0x0E7C76, 0x08625D, dark ? 0x6ED8CF : 0x0B6A65, 0x35BDB2, 0x9BDD7C)
         }
@@ -99,6 +100,9 @@ struct Backdrop: View {
                            center: UnitPoint(x: 0.42, y: -0.05), startRadius: 0, endRadius: 470)
             RadialGradient(colors: [Palette.color(palette.second).opacity(dark ? 0.16 : 0.26), Palette.color(palette.second).opacity(0)],
                            center: UnitPoint(x: 1, y: 0), startRadius: 0, endRadius: 360)
+            // The blue corner every Code Cat picture has.
+            RadialGradient(colors: [Palette.color(Brand.blue).opacity(dark ? 0.30 : 0.34), Palette.color(Brand.violet).opacity(dark ? 0.12 : 0.16), Palette.color(Brand.violet).opacity(0)],
+                           center: .topLeading, startRadius: 0, endRadius: 380)
         }
         .accessibilityHidden(true)
     }

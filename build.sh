@@ -30,6 +30,7 @@ cat > "$A/Info.plist" <<'P'
 <key>CFBundleName</key><string>Code Cat</string>
 <key>CFBundleExecutable</key><string>CodeCat</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleIconName</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>CFBundleVersion</key><string>1</string>

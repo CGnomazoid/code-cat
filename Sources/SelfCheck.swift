@@ -1100,8 +1100,11 @@ extension Pet {
             guard let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return 0 }
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-2-\(name).png"))
-            var n = 0 // skin-colored spots below the tabs; the light background has some too
-            for y in stride(from: rep.pixelsHigh * 15 / 100, to: rep.pixelsHigh, by: 2) { for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+            // Skin-colored spots where the row goes, above the bubble colors, some of which are close to skin. Counted by the point,
+            // so a Retina screen gives the same number.
+            var n = 0
+            let dot = max(1, Int((Double(rep.pixelsHigh) / v.bounds.height).rounded()))
+            for y in stride(from: 90 * dot, to: 180 * dot, by: 2 * dot) { for x in stride(from: 0, to: rep.pixelsWide, by: 2 * dot) {
                 guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                 if c.redComponent - c.greenComponent > 0.05, c.greenComponent - c.blueComponent > 0.05 { n += 1 }
             } }
@@ -1306,36 +1309,71 @@ extension Pet {
             }
             scale = was.0
         }
-        // The art on a Retina screen: only its few flat colors, since smoothing would add ones in between.
-        for (dark, look) in [(false, BubbleArt.Look.light), (true, .dark)] {
-            let box = CGRect(x: 20, y: 20, width: 220, height: 84), own = [look.line, look.fill, look.shade, look.shine].map { BubbleArt.ns($0) }
+        // The art on a Retina screen: only its own flat colors, since smoothing would add ones in between.
+        // Every preset, plain and awkward colors of one's own, and gradients no single ink could be read on.
+        let styles: [(String, BubbleStyle)] = BubbleStyle.Preset.allCases.map { ($0.name, .preset($0)) }
+            + [("black", .color(0)), ("mid gray", .color(0x777777)), ("green", .color(0x00FF00)), ("red", .color(0xFF0000)),
+               ("black to white", .gradient(0, 0xFFFFFF)), ("red to green", .gradient(0xFF0000, 0x00FF00)), ("blue to yellow", .gradient(0x0000FF, 0xFFFF00))]
+        func names(_ i: CGImage, every step: Int) -> (solid: Int, colors: Set<String>) {
+            let rep = NSBitmapImageRep(cgImage: i)
             var solid = 0, seen: Set<String> = []
-            for kind in [BubbleArt.Kind.thought(box, side: .bottom, at: 130), .speech(box, side: .leading, at: 60)] {
-                let r = ImageRenderer(content: BubbleArtView(kind: kind).frame(width: 260, height: 150).environment(\.colorScheme, dark ? .dark : .light))
-                r.scale = 2
-                guard let i = r.cgImage else { continue }
-                let rep = NSBitmapImageRep(cgImage: i)
-                for y in stride(from: 0, to: rep.pixelsHigh, by: 3) {
-                    for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
-                        guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.99 else { continue }
-                        solid += 1
-                        seen.insert([c.redComponent, c.greenComponent, c.blueComponent].map { "\(Int(($0 * 255).rounded()))" }.joined(separator: " "))
-                    }
+            for y in stride(from: 0, to: rep.pixelsHigh, by: step) {
+                for x in stride(from: 0, to: rep.pixelsWide, by: step) {
+                    guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.99 else { continue }
+                    solid += 1
+                    seen.insert([c.redComponent, c.greenComponent, c.blueComponent].map { "\(Int(($0 * 255).rounded()))" }.joined(separator: " "))
                 }
             }
-            expect("bubble art is sharp in \(dark ? "dark" : "light")", solid > 5000 && (3...Set(own).count).contains(seen.count))
-            func light(_ c: NSColor) -> Double {
-                let v = [c.redComponent, c.greenComponent, c.blueComponent].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-                return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
-            }
-            var worst = 99.0
-            NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
-                for c in [BubbleArt.ink, BubbleArt.softInk, BubbleArt.warning] {
-                    let a = light(NSColor(c).usingColorSpace(.sRGB)!), b = light(own[1])
-                    worst = min(worst, (max(a, b) + 0.05) / (min(a, b) + 0.05))
+            return (solid, seen)
+        }
+        for dark in [false, true] {
+            let shade = dark ? "dark" : "light", box = CGRect(x: 20, y: 20, width: 220, height: 84), size = CGSize(width: 260, height: 150)
+            for (name, style) in styles {
+                let look = style.look(dark: dark)
+                var solid = 0, seen: Set<String> = [], own: Set<String> = []
+                for kind in [BubbleArt.Kind.thought(box, side: .bottom, at: 130), .speech(box, side: .leading, at: 60)] {
+                    let r = ImageRenderer(content: BubbleArtView(kind: kind, style: style).frame(width: size.width, height: size.height).environment(\.colorScheme, dark ? .dark : .light))
+                    r.scale = 2
+                    guard let i = r.cgImage, let art = BubbleArt.draw(kind, size: size, look: look) else { continue }
+                    let n = names(i, every: 3); solid += n.solid; seen.formUnion(n.colors)
+                    own.formUnion(names(art, every: 1).colors)
                 }
+                // A gradient's colors can come back one step off after a trip through the renderer.
+                func near(_ a: String) -> Bool { own.contains(a) || own.contains { b in zip(a.split(separator: " "), b.split(separator: " ")).allSatisfy { abs(Int($0)! - Int($1)!) <= 1 } } }
+                expect("bubble art is sharp: \(name), \(shade)", solid > 5000 && seen.count >= 3 && (look.fill.count == 1 ? seen.count <= own.count && own.count <= 4 : seen.allSatisfy(near)))
+                let worst = [look.ink, look.softInk, look.warning].map { BubbleStyle.worst($0, on: look.fill) }.min()!
+                expect(String(format: "bubble text is easy to read: \(name), \(shade), %.1f to 1", worst), worst >= 4.5)
             }
-            expect(String(format: "bubble text is easy to read in \(dark ? "dark" : "light"), %.1f to 1", worst), worst >= 4.5)
+        }
+        // What's picked in Settings is saved, and reaches the bubbles.
+        do {
+            expect("bubbles start out in Code Cat's colors", BubbleStyle(store) == .preset(.codeCat))
+            store.set("gradient", forKey: BubbleStyle.key); store.set(0x112233, forKey: BubbleStyle.from); store.set(0xAABBCC, forKey: BubbleStyle.to)
+            BubblePaint.shared.load(store)
+            expect("one's own gradient is remembered", BubblePaint.shared.style == .gradient(0x112233, 0xAABBCC))
+            store.set("color", forKey: BubbleStyle.key); store.set(0x445566, forKey: BubbleStyle.one)
+            expect("so is one's own color", BubbleStyle(store) == .color(0x445566))
+            store.set("no such style", forKey: BubbleStyle.key)
+            expect("an unknown style falls back to Code Cat's", BubbleStyle(store) == .preset(.codeCat))
+            // Pictures of the Pet page with each kind.
+            for (n, dark) in [("codeCat", false), ("white", false), ("gradient", false), ("color", true), ("codeCat", true), ("banner", false), ("banner", true)] {
+                if n != "banner" { store.set(n, forKey: BubbleStyle.key) }
+                showSettings(tab: (n == "banner" ? SettingsView.Page.general : .pet).rawValue)
+                settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                try? await Task.sleep(for: .milliseconds(500))
+                if let id = settings.windowNumber {
+                    let p = Process(); p.executableURL = URL(filePath: "/usr/sbin/screencapture")
+                    p.arguments = ["-x", "-o", "-l", "\(id)", URL(filePath: dir).appending(path: "bubbles-\(n)-\(dark ? "dark" : "light").png").path]
+                    try? p.run(); while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
+                }
+                expect("Settings paints the bubbles \(n)", BubblePaint.shared.style == BubbleStyle(store))
+                settings.close()
+            }
+            let bare = (menu().items + menu().items.filter { $0.title != "Where Should I Sit?" && $0.title != "Choose Pet" }.compactMap(\.submenu).flatMap(\.items))
+                .filter { !$0.isSeparatorItem && $0.image == nil }.map(\.title)
+            expect("everything in her menu has an icon\(bare.isEmpty ? "" : ", but not \(bare)")", bare.isEmpty)
+            for k in [BubbleStyle.key, BubbleStyle.one, BubbleStyle.from, BubbleStyle.to] { store.removeObject(forKey: k) }
+            BubblePaint.shared.load(store)
         }
         bubble.close(); bubble.panel.appearance = nil; m.answer = ""; scale = was.0; move(feet: was.1)
     }

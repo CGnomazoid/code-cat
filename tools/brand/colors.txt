@@ -1,0 +1,8 @@
+Code Cat brand colors
+Blue         #347CFF   top left
+Violet       #B07CF6   top middle
+Pink         #FFCEBE   where blue meets gold
+Gold         #FFB83E   bottom left
+Orange       #FF882C   right side
+Deep orange  #EE4C1E   bottom right
+Ink          #20160F   text

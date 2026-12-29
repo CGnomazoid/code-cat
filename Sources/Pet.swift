@@ -211,6 +211,7 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.layer?.addSublayer(sprite)
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         sprites.paint(Hand(store))
+        BubblePaint.shared.load(store)
         cat.setAccessibilityLabel(sprites.name)
         store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "menuBar": false, "thoughts": true, "perch": true, "hideFullScreen": true, FullScreen.key: FullScreen.defaultSkip, "autoSend": true])
         DesktopApp.settings = store
@@ -997,7 +998,7 @@ final class Pet: NSObject, NSWindowDelegate {
             m.addItem(.separator())
             add("Support the Developer…", #selector(supportDeveloper), to: m)
             add("Quit Code Cat", #selector(quit), to: m)
-            return
+            return dress(m)
         }
         if fromMenuBar {
             add("Come Sit Up Here", #selector(sitUpTop), to: m)
@@ -1054,7 +1055,28 @@ final class Pet: NSObject, NSWindowDelegate {
         add("Support the Developer…", #selector(supportDeveloper), to: m)
         add("Hide in Menu Bar", #selector(tuckAway), to: m)
         add("Quit Code Cat", #selector(quit), to: m)
+        dress(m)
     }
+
+    /// A small icon beside each thing in her menu. Assistants get their own.
+    private func dress(_ m: NSMenu) {
+        let looks: [Selector: String] = [
+            #selector(sitUpTop): "arrow.up.to.line", #selector(showFromMenuBar): "cat", #selector(askForThought): "ellipsis.bubble", #selector(talkToPet): "text.bubble", #selector(listenToMusic): "music.note",
+            #selector(throwYarn): "tennisball", #selector(giveTreat): "fish", #selector(putToyAway): "tray.and.arrow.down",
+            #selector(openWelcome): "sparkles", #selector(addPet): "plus", #selector(sharePet): "square.and.arrow.up", #selector(writeThoughts): "pencil.line",
+            #selector(openPhone): "iphone", #selector(showPets): "folder", #selector(showWaiting): "terminal", #selector(checkForUpdates): "arrow.down.circle",
+            #selector(unloadLocalModel): "eject", #selector(openAdvanced): "wand.and.sparkles", #selector(openSettings): "gearshape",
+            #selector(supportDeveloper): "heart", #selector(tuckAway): "menubar.arrow.up.rectangle", #selector(quit): "power"]
+        let folders = ["Play With Me": "pawprint", "Where Should I Sit?": "macwindow", "Assistant": "bubble.left", "Choose Pet": "cat"]
+        for i in m.items where i.image == nil {
+            if let b = (i.representedObject as? String).flatMap(Brain.init(rawValue:)), i.action == #selector(chooseBrain(_:)) {
+                i.image = (BrainArt.image(b)?.copy() as? NSImage) ?? NSImage(systemSymbolName: b.icon, accessibilityDescription: nil)
+                i.image?.size = NSSize(width: 16, height: 16)
+            } else if let s = i.action.flatMap({ looks[$0] }) ?? folders[i.title] { i.image = NSImage(systemSymbolName: s, accessibilityDescription: nil) }
+            if let more = i.submenu, i.title != "Where Should I Sit?" { dress(more) }
+        }
+    }
+
     /// Support for whoever makes Code Cat. Only from the menu and Settings, never a pop-up.
     /// Frees the memory Ollama's model is using. It loads again the next time she's asked.
     @objc func unloadLocalModel() {

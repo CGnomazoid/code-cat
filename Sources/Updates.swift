@@ -647,8 +647,8 @@ struct UpdateSettings: View {
                 if updates.step == .ready, !updates.asked { Button("Switch Now") { updates.asked = true } }
                 else if updates.isBusy { ProgressView().controlSize(.small) }
                 else if updates.newer != nil {
-                    if updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) }.buttonStyle(.borderedProminent) }
-                    else { Button("Update Now", action: update).buttonStyle(.borderedProminent) }
+                    if updates.obstacle != nil { Button("Get It…") { NSWorkspace.shared.open(Release.page) }.mainButton() }
+                    else { Button("Update Now", action: update).mainButton() }
                 } else { Button("Check for Updates") { Task { await updates.check() } } }
             }
             if let r = updates.latest, !r.notes.isEmpty {

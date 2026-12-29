@@ -24,6 +24,7 @@ struct BubbleView: View {
     let model: BubbleText
     @State private var height: CGFloat = 20
     @State private var copied = false
+    @Environment(\.colorScheme) private var scheme
 
     private var words: AttributedString {
         if let p = model.problem { return AttributedString(p) }
@@ -31,6 +32,7 @@ struct BubbleView: View {
     }
 
     var body: some View {
+        let look = BubblePaint.shared.style.look(dark: scheme == .dark)
         VStack(alignment: .leading, spacing: 8) {
             if model.busy && model.answer.isEmpty {
                 PixelDots().frame(height: 20, alignment: .bottom).accessibilityLabel("Thinking")
@@ -38,7 +40,7 @@ struct BubbleView: View {
                 ScrollView {
                     Text(words)
                         .font(.system(size: 13.5, design: .rounded))
-                        .foregroundStyle(model.problem == nil ? BubbleArt.ink : BubbleArt.warning)
+                        .foregroundStyle(Palette.color(model.problem == nil ? look.ink : look.warning))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -64,7 +66,7 @@ struct BubbleView: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
             .font(.system(size: 11, weight: .bold, design: .rounded))
-            .foregroundStyle(BubbleArt.softInk)
+            .foregroundStyle(Palette.color(look.softInk))
             .frame(height: 14)
         }
         .padding(.init(top: 14, leading: 16, bottom: 12, trailing: 16))

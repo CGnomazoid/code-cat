@@ -108,6 +108,8 @@ It only adds Code Cat's own files and lines, and running it twice won't add them
 
 About once a day she checks GitHub for a new version and tells you in a speech bubble; click **Update Now** and she's back in a few seconds, right where she was. You can turn on automatic updates or turn the check off in **Settings › Updates**. Your Mac may ask for any extras' permissions again after an update.
 
+Her thoughts and answers come in bubbles you can color: **Settings > Pet > Bubbles** has presets, plain white, any color of your own, or a gradient between two.
+
 To put her away for a while without quitting, right-click her and choose **Hide in Menu Bar**. She hops into the cat in your menu bar; click it and choose **Show** to bring her back.
 
 To remove her, turn off **Open at login**, quit Code Cat, and drag it to the Trash.

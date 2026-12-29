@@ -77,9 +77,8 @@ final class Bar: NSView, NSTextFieldDelegate {
     private let dividers = [NSView(), NSView(), NSView(), NSView()]
     private let who = NSTextField(labelWithString: "") // who gets the message, once it covers the hint
     private lazy var tab = NSButton(title: "", target: self, action: #selector(tapSwitch))
-    private let coral = NSColor(srgbRed: 0.85, green: 0.46, blue: 0.34, alpha: 1)
     /// The color of whoever gets the message: the Send button, and the mic while it listens.
-    var accent = NSColor(srgbRed: 0.75, green: 0.31, blue: 0.15, alpha: 1) {
+    var accent = NSColor(srgbRed: 0xD2 / 255, green: 0x43 / 255, blue: 0x0F / 255, alpha: 1) {
         didSet { refreshSend(); if listening { mic.contentTintColor = accent } }
     }
 
