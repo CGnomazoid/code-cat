@@ -10,7 +10,7 @@ the entitlements in `CodeCat.entitlements`, and notarized by Apple. The ticket i
 | `make-dmg.sh` | Builds with a secure timestamp. If the app is Developer ID signed: notarizes and staples the app, builds the disk image, signs it, notarizes and staples it. `CODECAT_NOTARIZE=0` skips notarizing for a quick local test. |
 | `tools/notarize.sh` | Signs in to Apple's notary service (API key, keychain profile, or Apple ID) and waits for the answer. On a rejection it prints Apple's log. |
 | `release.sh` | Refuses to publish a Developer ID release that isn't notarized; checks the signature, the staples and Gatekeeper before publishing. |
-| `.github/workflows/release.yml` | Same, on GitHub, from the secrets below. Stops if the certificate is Developer ID but the notary secrets are missing. |
+| `.github/workflows/release.yml` | Same, on GitHub, from the secrets below. Stops, publishing nothing, if the Developer ID certificate or the notary secrets are missing. Forks can release without them, ad hoc. |
 
 Building from source needs none of this. Without a certificate the app is signed ad hoc and works the same;
 macOS just asks for permissions again after each build. The app never needs any permission to run.
@@ -21,7 +21,7 @@ A new or renewed membership can take a while to activate before Apple lets you m
 
 ### 1. The Developer ID Application certificate
 
-- If you had one before, it may still be valid (they last 5 years). In **Keychain Access › My Certificates**,
+- If you had one before, it may still be valid (they last up to 5 years; check the expiry date). In **Keychain Access › My Certificates**,
   look for **Developer ID Application: …** that isn't expired and has a private key under it.
 - Otherwise: **Xcode › Settings › Accounts**, pick your team, **Manage Certificates…**, **+**,
   **Developer ID Application**. (Or make a CSR in Keychain Access and create it at developer.apple.com.)
@@ -69,8 +69,8 @@ gh secret set APPLE_API_ISSUER_ID -R CGnomazoid/code-cat
 
 Instead of the three `APPLE_API_*` secrets, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` work too.
 
-Set these before the next merge to `main`. With the old self-signed certificate still in `MACOS_CERTIFICATE`,
-the release goes out as before (not notarized) with a warning in the run.
+Set these before the next merge to `main`. Until they're all there, and `MACOS_CERTIFICATE` holds the Developer ID
+certificate rather than the old self-signed one, the release stops with an error and nothing is published.
 
 ## Good to know
 
@@ -81,5 +81,6 @@ the release goes out as before (not notarized) with a warning in the run.
   updater only accepts a new version signed by the same team.
 - **The certificate shows the account's name.** Anyone can see the name on a Developer ID certificate with
   `codesign -dv`. The scripts and workflow never print or store it; they pick the certificate by fingerprint.
-- **Renewing.** Developer ID certificates last 5 years, and already-signed releases keep working after one
+- **Renewing.** The current Developer ID certificate expires on January 28, 2028. They can last up to 5 years, but
+  Apple sets the date, so check it. Already-signed releases keep working after one
   expires (the secure timestamp proves when they were signed). Make a new one, then redo steps 1 and 4.

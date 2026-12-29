@@ -62,15 +62,21 @@ jobs:
       # The Developer ID Application certificate, so Apple can notarize the release and updates keep the
       # permissions people gave the last version. Two repository secrets: MACOS_CERTIFICATE (the .p12, base64)
       # and MACOS_CERTIFICATE_PWD. It goes into a throwaway keychain that the last step deletes.
-      # Without the secrets (a fork), builds are ad hoc and not notarized. An old self-signed "Code Cat Signing"
-      # certificate still works there too, but that release isn't notarized. See SIGNING.md.
+      # In this project's own repository, anything but a valid Developer ID certificate stops the release: Macs would
+      # block it, and copies already signed with Developer ID would refuse the update. In a fork, builds without the
+      # secrets are ad hoc, and a self-signed "Code Cat Signing" certificate works too; neither is notarized. See SIGNING.md.
       - name: Load the signing certificate
         if: env.VERSION
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
         run: |
+          official=""; [[ "$GITHUB_REPOSITORY" == CGnomazoid/code-cat ]] && official=1
           if [[ -z "$MACOS_CERTIFICATE" || -z "$MACOS_CERTIFICATE_PWD" ]]; then
+            if [[ -n "$official" ]]; then
+              echo "::error::Nothing was released: the MACOS_CERTIFICATE or MACOS_CERTIFICATE_PWD secret is missing or misspelled. Releases here have to be signed with Developer ID and notarized (SIGNING.md)."
+              exit 1
+            fi
             echo "::warning::No signing certificate in this repository's secrets, so this release is signed ad hoc, isn't notarized, and updates will ask for permissions again."
             echo "CODECAT_SIGN_ID=-" >> "$GITHUB_ENV"
             echo "SIGNED_AS=adhoc" >> "$GITHUB_ENV"
@@ -103,7 +109,11 @@ jobs:
             exit 0
           fi
           if security find-identity -p codesigning "$keychain" | grep -qF '"Code Cat Signing"'; then
-            echo "::warning::MACOS_CERTIFICATE still holds the old self-signed Code Cat Signing certificate, so this release isn't notarized. Replace it with your Developer ID Application .p12 (SIGNING.md)."
+            if [[ -n "$official" ]]; then
+              echo "::error::Nothing was released: MACOS_CERTIFICATE still holds the old self-signed Code Cat Signing certificate. Replace it with your Developer ID Application .p12 (SIGNING.md)."
+              exit 1
+            fi
+            echo "::warning::This release is signed with a self-signed certificate, so it isn't notarized and Macs will block it the first time."
             echo "CODECAT_SIGN_ID=Code Cat Signing" >> "$GITHUB_ENV"
             echo "SIGNED_AS=selfsigned" >> "$GITHUB_ENV"
             exit 0
