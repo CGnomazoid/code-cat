@@ -1,6 +1,6 @@
 # Code Cat
 
-A pet that lives on your Mac, purrs when you stroke it, and knows Claude.
+A pet that lives on your Mac, purrs when you pet it, and knows Claude.
 
 **[Download for Mac](https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg)** · [Website](https://cgnomazoid.github.io/code-cat/) · [Buy her treats](https://buymeacoffee.com/code_cat)
 
