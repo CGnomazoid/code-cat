@@ -6,7 +6,7 @@ import FoundationModels
 /// - Checks (disk space, battery, memory, network address, uptime, macOS version, what's busy) only read, need no
 ///   permission and are always there. They run fixed programs with fixed arguments: the model never writes a command.
 /// - Actions (open an app or a part of System Settings, show a folder, dark or light mode, volume, Music, a shortcut) are off until
-///   "Do things on your Mac" is on in Settings > Advanced, and she asks before every one. The model only picks from
+///   "Do things on your Mac" is on in Settings > Advanced. They just run, except a shortcut, which can do anything, so she asks first. The model only picks from
 ///   this list; it can't run a script or a command of its own. Dark and light mode (System Events) and Music each need
 ///   Automation, which the Mac asks for the first time. Shortcuts run with the built-in `shortcuts` command, and only
 ///   ones already in their list. Nothing here deletes, sends or buys, unless a shortcut of theirs does.
@@ -86,6 +86,7 @@ enum MacActions {
     /// What she'll do, worked out before she asks, so the question says exactly what will happen.
     struct Plan: Sendable {
         let says: String   // "Open Safari"
+        var asks = false   // only shortcuts, since a shortcut can do anything
         let run: @MainActor @Sendable () -> String
     }
 
@@ -147,7 +148,7 @@ enum MacActions {
             let want = d.lowercased()
             guard !want.isEmpty, let name = all.first(where: { $0.lowercased() == want }) ?? all.first(where: { $0.lowercased().contains(want) })
                     ?? all.first(where: { want.contains($0.lowercased()) && $0.count > 3 }) else { return nil }
-            return Plan(says: "Run your shortcut “\(name)”") {
+            return Plan(says: "Run your shortcut “\(name)”", asks: true) {
                 Task.detached { _ = await run("/usr/bin/shortcuts", ["run", name], seconds: 60) }
                 return "Started the shortcut “\(name)”."
             }
@@ -320,7 +321,7 @@ struct MacActionTool: Tool {
     let gate: ActionGate
     let log: LookupLog
     let name = "macAction"
-    static let about = "Does one thing on this Mac after the person says yes: open an app, a website or part of System Settings, show a folder, Dark or Light Mode, volume, control Music, or run one of their shortcuts (which can set Home scenes)."
+    static let about = "Does one thing on this Mac: open an app, a website or part of System Settings, show a folder, Dark or Light Mode, volume, control Music, or run one of their shortcuts (which can set Home scenes)."
     var description: String { Self.about }
     @Generable enum Action { case openApp, openWebsite, openSettings, showFolder, darkMode, lightMode, setVolume, mute, playMusic, pauseMusic, nextTrack, previousTrack, runShortcut }
     @Generable struct Arguments {
@@ -352,7 +353,11 @@ struct MacActionTool: Tool {
             }
             return "Couldn't find \"\(arguments.detail)\" to do that with. Ask them what they meant."
         }
-        guard await gate.confirm(plan.says) else { return "They said not now, so nothing was done. Don't try again unless they ask." }
+        if plan.asks {
+            guard await gate.confirm(plan.says) else { return "They said not now, so nothing was done. Don't try again unless they ask." }
+        } else {
+            log.onLooking(plan.says + "…")
+        }
         return await plan.run()
     }
 }
@@ -370,7 +375,7 @@ extension MacActions {
                                        (.darkMode, ""), (.lightMode, ""), (.setVolume, "30"), (.setVolume, "loud"), (.mute, ""),
                                        (.playMusic, ""), (.playMusic, "Bohemian Rhapsody"), (.pauseMusic, ""), (.nextTrack, ""), (.previousTrack, "")]
             + (await shortcuts()).prefix(3).map { (.runShortcut, $0) } + [(.runShortcut, "no such shortcut")]
-        for (k, d) in tries { print("plan \(k.rawValue)(\(d)): \(await plan(k, d)?.says ?? "no plan")") }
+        for (k, d) in tries { let p = await plan(k, d); print("plan \(k.rawValue)(\(d)): \(p.map { $0.says + ($0.asks ? "  [asks first]" : "") } ?? "no plan")") }
         print("\nNo action was run. Turn on Do things on your Mac in Settings > Advanced, then ask your pet, like \"open Safari\".")
     }
 }
