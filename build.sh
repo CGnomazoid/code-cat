@@ -8,6 +8,7 @@ source tools/progress.sh
 # Put together in a hidden folder and moved into place once it's whole. Finder keeps the icon it first sees,
 # and an app that's still empty while it compiles has a blank one.
 DONE="${OUT:+$OUT/}Code Cat.app"
+mkdir -p "${OUT:-.}"  # make-dmg.sh asks for a folder that isn't there yet
 STAGE=$(mktemp -d "${OUT:-.}/.building.XXXXXX"); SRC=$(mktemp -d); trap 'rm -rf "$SRC" "$STAGE"' EXIT
 APP="$STAGE/Code Cat.app"
 A="$APP/Contents"
