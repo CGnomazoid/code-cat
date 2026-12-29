@@ -204,7 +204,7 @@ final class Chat {
     /// What she can check and do on the Mac. Actions are only offered with Do things on your Mac switched on.
     private static func macGuide(canAct: Bool) -> String {
         let check = "Use checkMac for disk space, battery, memory, network address, uptime, macOS version or busy apps."
-        return canAct ? check + " Use macAction to open an app or part of System Settings, show a folder, switch Dark or Light Mode, or set the volume; they're asked first. Only say it's done if the tool says so."
+        return canAct ? check + " Use macAction to open an app or part of System Settings, show a folder, switch Dark or Light Mode, set the volume, control Music, or run one of their shortcuts (Home scenes are shortcuts); they're asked first. Only say it's done if the tool says so."
             : check + " You can't open apps or change settings here. If asked, say they can turn on Do things on your Mac in Settings > Advanced."
     }
 

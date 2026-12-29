@@ -325,7 +325,7 @@ private struct AdvancedSettings: View {
                 Text("Works in Safari, Chrome, Arc, Edge and Brave. Firefox only shares the page you're on with Accessibility, so it's left out. Your Mac asks once for each browser. \(g.She) only gets the page's address, and \(g.hers) phone opens that site's home page, signed out. Private and incognito windows are skipped in Chrome, Edge and Brave. In the Apple TV app and other streaming apps, \(g.she) watches along even with this off, since that needs no permission.")
             }
             feature(.actions, $macActions) {} footer: {
-                Text("Right-click \(g.her) and choose Talk to, then ask, like \"open Safari\" or \"turn on Dark Mode\". \(g.She) picks from a short list, shows what \(g.she)'ll do and waits for Do It. Nothing is deleted, sent or bought. Checks like disk space and battery work even with this off.")
+                Text("Right-click \(g.her) and choose Talk to, then ask, like \"open Safari\", \"play my Focus playlist\" or \"run Movie Night\". \(g.She) picks from a short list, shows what \(g.she)'ll do and waits for Do It. Shortcuts must already be in your Shortcuts app. Nothing is deleted, sent or bought, unless one of your shortcuts does that. Checks like disk space and battery work even with this off.")
             }
             Section {
                 ButtonRow("Welcome guide") {
