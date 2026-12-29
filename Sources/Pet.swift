@@ -80,6 +80,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var brain = Brain.claude
     /// "Talk to Aster": her own answers, from Apple's built-in model, while her text box or answer is open.
     var talkingToPet = false
+    lazy var petChats = PetChats(file: store === UserDefaults.standard ? PetChats.home
+        : FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(getpid()).json")) // the checks never touch yours
     var lookingShown = false  // her bubble says "Searching…" until the answer starts
 
     // The window is wide and mostly empty so the text box can slide sideways near a screen edge.
@@ -249,7 +251,15 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.registerForDraggedTypes([.fileURL])
         cat.onPetFiles = { [weak self] in self?.meet($0) }
         cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
-        bar.onCompose = { [weak self] in self?.compose() }
+        bar.onCompose = { [weak self] in
+            guard let self else { return }
+            if self.talkingToPet { self.closeBubble() } // the pencil always writes to the assistant
+            self.compose()
+        }
+        bar.onPet = { [weak self] in
+            guard let self else { return }
+            if self.talkingToPet, self.bubble.isOpen { self.compose() } else { self.talkToPet() } // her answer is open: a follow-up
+        }
         bar.onSettings = { [weak self] in self?.setBar(.handle); self?.openSettings() }
         bar.onResize = { [weak self] in self?.layoutBar(animated: false) }
         bar.onScreenshot = { [weak self] in self?.takeScreenshot() }
@@ -286,6 +296,10 @@ final class Pet: NSObject, NSWindowDelegate {
             guard let self else { return }
             if self.bubble.model.busy, !self.bubble.model.answer.isEmpty { self.stopAnswer() } else { self.closeBubble() }
         }
+        bubble.model.newChat = { [weak self] in self?.newPetChat() }
+        bubble.model.openChat = { [weak self] in self?.openPetChat($0) }
+        bubble.model.deleteChat = { [weak self] in self?.petChats.delete($0); self?.newPetChat() }
+        bubble.model.deleteChats = { [weak self] in self?.deletePetChats() }
         panel.orderFrontRegardless()
         play(.wave)
 
@@ -340,11 +354,14 @@ final class Pet: NSObject, NSWindowDelegate {
     func setBar(_ m: Bar.Mode) {
         guard m != bar.mode else { return }
         let wasComposing = bar.mode == .compose
+        if m == .buttons { bar.petName = sprites.name }
         bar.apply(m)
         layoutBar(animated: true)
         hoverLost = nil
         if wasComposing {
-            if talkingToPet, !bubble.isOpen { endPetTalk() } // her answer may still be open for a follow-up
+            // Her answer may still be open for a follow-up. With nothing asked yet, her bubble goes along with the box.
+            if talkingToPet, bubble.isOpen, chat == nil { closeBubble() }
+            if talkingToPet, !bubble.isOpen { endPetTalk() }
             dictation.stop() // never listen while the box is closed
             panel.makeFirstResponder(nil)
             // Give the keyboard back to whichever app had it.
@@ -355,7 +372,7 @@ final class Pet: NSObject, NSWindowDelegate {
     // MARK: Talking
 
     func compose() {
-        bar.canSwitch = Brain.allCases.contains { $0 != brain && $0.isSetUp(store) } // apps come and go
+        bar.canSwitch = !talkingToPet && Brain.allCases.contains { $0 != brain && $0.isSetUp(store) } // apps come and go
         if dozing { wake() }
         setBar(.compose)
         panel.makeKeyAndOrderFront(nil)
@@ -365,7 +382,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func send(_ text: String) {
-        guard !talkingToPet, let app = brain.app else { return ask(text) }
+        guard !talkingToPet, let app = brain.app else { return SlashCommand(text).map(run) ?? ask(text) }
         // Without the newer Siri app: the words go on the clipboard and Siri opens, as it does on every Mac.
         if brain == .siri, !app.isInstalled {
             setBar(.handle)
@@ -510,6 +527,12 @@ final class Pet: NSObject, NSWindowDelegate {
         bar.picture = nil
         let who = talkingToPet ? Brain.apple : brain
         if chat?.brain != who || chat?.asPet != talkingToPet { chat = Chat(brain: who, store: store, asPet: talkingToPet) }
+        let turns = talkingToPet ? petChats.current(for: sprites.name)?.turns ?? [] : []
+        chat?.earlier = turns
+        if talkingToPet {
+            showPetChat(turns)
+            bubble.model.asked = .init(asked: text, answer: "", picture: picture != nil)
+        }
         bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.offers = []; bubble.model.busy = true
         bubble.open()
         play(.paw, loop: true)
@@ -526,6 +549,7 @@ final class Pet: NSObject, NSWindowDelegate {
         }, onEnd: { [weak self] problem in
             guard let self else { return }
             self.bubble.model.busy = false
+            if problem == nil { self.keepAnswer() }
             if problem == nil, let log = self.chat?.log { self.bubble.model.offers = Self.lookupOffers(log) }
             if let problem {
                 self.bubble.model.problem = Self.plain(problem)
@@ -549,6 +573,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Closing the bubble ends the conversation.
     /// Stop, partway through an answer: what's there stays, and so does the chat.
     func stopAnswer() {
+        if !lookingShown { keepAnswer() }
         chat?.stop(at: lookingShown ? "" : bubble.model.answer) // a "Searching…" line isn't part of her answer
         bubble.model.busy = false
         if anim == .paw, loops { sit() }
@@ -558,6 +583,7 @@ final class Pet: NSObject, NSWindowDelegate {
         chat?.cancel()
         chat = nil
         bubble.close()
+        bubble.model.isPetChat = false; bubble.model.past = []; bubble.model.asked = nil; bubble.model.chatID = nil
         if anim == .paw, loops { sit() }
         if talkingToPet, bar.mode != .compose { endPetTalk() }
     }
@@ -575,7 +601,7 @@ final class Pet: NSObject, NSWindowDelegate {
         return offers
     }
 
-    /// Right-click > Talk to Aster: her text box, answered by her, whatever assistant is picked in Settings.
+    /// Her speech bubble button, or right-click > Talk to Aster: her text box, answered by her, whatever assistant is picked in Settings.
     @objc func talkToPet() {
         switch SystemLanguageModel.default.availability {
         case .available: break
@@ -591,11 +617,64 @@ final class Pet: NSObject, NSWindowDelegate {
             return say("Talking with me needs Apple Intelligence, which this Mac doesn't have. You can still ask another assistant from my text box.", offers: [
                 .init(title: "Choose an Assistant") { [weak self] in self?.showSettings(tab: 1) }])
         }
+        startPetTalk()
+    }
+
+    /// Her text box, with the conversation you were having above it, or a hello when the next question starts a new one.
+    func startPetTalk(hello: String = "Hi! What's on your mind?") {
         closeBubble()
         talkingToPet = true
         bar.askWho = sprites.name
+        let c = petChats.current(for: sprites.name)
+        if c != nil || !petChats.all.isEmpty { // the very first time there's nothing to show yet
+            showPetChat(c?.turns ?? [])
+            bubble.model.answer = c == nil ? hello : ""
+            bubble.model.problem = nil; bubble.model.busy = false; bubble.model.offers = []
+            bubble.open()
+        }
         layoutBar(animated: false)
         compose()
+    }
+
+    private func showPetChat(_ turns: [PetChat.Turn]) {
+        bubble.model.isPetChat = true
+        bubble.model.past = turns
+        bubble.model.asked = nil
+        bubble.model.chatID = petChats.current(for: sprites.name)?.id
+        bubble.model.saved = petChats.all
+    }
+
+    /// Saves the answer in her bubble with its question, when it's one of hers.
+    private func keepAnswer() {
+        guard talkingToPet, var turn = bubble.model.asked, !bubble.model.answer.isEmpty else { return }
+        turn.answer = bubble.model.answer
+        petChats.add(turn, to: sprites.name)
+        bubble.model.saved = petChats.all
+    }
+
+    func newPetChat() { petChats.startNew(); startPetTalk(hello: "Fresh start! What's on your mind?") }
+
+    func openPetChat(_ id: UUID) { petChats.open(id, with: sprites.name); startPetTalk() }
+
+    func deletePetChats() {
+        let a = NSAlert()
+        a.messageText = "Delete all chats with your pet?"
+        a.informativeText = "They're only on this Mac, so this can't be undone."
+        a.addButton(withTitle: "Delete").hasDestructiveAction = true
+        a.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        petChats.deleteAll()
+        closeBubble()
+    }
+
+    /// /new, /clear and /exit, typed in her text box.
+    func run(_ c: SlashCommand) {
+        bar.setText("")
+        switch c {
+        case .new: if talkingToPet { newPetChat() } else { closeBubble() } // the box stays open
+        case .exit: setBar(.handle); closeBubble()
+        }
     }
 
     func endPetTalk() {
@@ -610,6 +689,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     /// Tab in the text box: the next one you've set up. What's typed stays. With only one, Tab does nothing.
     func switchBrain(_ step: Int) {
+        guard !talkingToPet else { return } // only she answers here
         let all = Brain.allCases.filter { $0 == brain || $0.isSetUp(store) }
         guard all.count > 1, let i = all.firstIndex(of: brain) else { return }
         store.set(all[(i + step + all.count) % all.count].rawValue, forKey: "brain")

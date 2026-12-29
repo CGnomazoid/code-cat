@@ -54,6 +54,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     private(set) var mode = Mode.handle
     var onCompose: () -> Void = {}
     var onVoice: () -> Void = {}
+    var onPet: () -> Void = {}
     var onDictate: () -> Void = {}
     var onScreenshot: () -> Void = {}
     var onSettings: () -> Void = {}
@@ -66,6 +67,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     let field = NSTextField()
     private lazy var write = IconButton("square.and.pencil", "Write", size: 15, tall: 16, target: self, action: #selector(tapCompose))
     private lazy var voice = IconButton("waveform", "Talk", size: 15, tall: 16, target: self, action: #selector(tapVoice))
+    private lazy var pet = IconButton("text.bubble", "Talk to your pet", size: 15, tall: 16, target: self, action: #selector(tapPet))
     // Fitted to their drawn shape, so they sit in the middle of their circles; symbols carry extra room below.
     private lazy var send = IconButton("arrow.up", "Send", size: 12, tall: 12, target: self, action: #selector(tapSend))
     private lazy var dictate = IconButton("mic", "Dictate", size: 15, tall: 16, target: self, action: #selector(tapDictate))
@@ -74,7 +76,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     private lazy var gear = IconButton("gearshape", "Settings", size: 15, tall: 16, target: self, action: #selector(tapSettings))
     private let thumb = NSImageView()
     private lazy var drop = IconButton("xmark.circle.fill", "Remove picture", size: 11, target: self, action: #selector(tapDrop))
-    private let dividers = [NSView(), NSView(), NSView(), NSView()]
+    private let dividers = [NSView(), NSView(), NSView(), NSView(), NSView()]
     private let who = NSTextField(labelWithString: "") // who gets the message, once it covers the hint
     private lazy var tab = NSButton(title: "", target: self, action: #selector(tapSwitch))
     /// The color of whoever gets the message: the Send button, and the mic while it listens.
@@ -103,6 +105,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     var askWho = "Claude" { didSet { if !listening { setHint("Ask \(askWho)") }; layoutText() } }
     /// Shows the Tab hint when there's someone else to switch to.
     var canSwitch = false { didSet { layoutText() } }
+    var petName = "your pet" { didSet { pet.toolTip = "Talk to \(petName)"; pet.setAccessibilityLabel(pet.toolTip) } }
     var hasVoice = true { didSet { if hasVoice != oldValue { apply(mode) } } }
 
     /// A screenshot waiting to go with the message.
@@ -176,7 +179,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         tab.toolTip = "Press Tab to ask someone else"
         tab.setAccessibilityLabel("Ask someone else")
 
-        ([write, dictate, shoot, voice, gear, mic, thumb, drop, field, who, tab, send] + dividers).forEach(addSubview)
+        ([write, dictate, shoot, voice, pet, gear, mic, thumb, drop, field, who, tab, send] + dividers).forEach(addSubview)
         apply(.handle)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -184,7 +187,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     func size(_ m: Mode) -> CGSize {
         switch m {
         case .handle: return CGSize(width: 24, height: 6)
-        case .buttons: return CGSize(width: hasVoice ? 192 : 155, height: 38)
+        case .buttons: return CGSize(width: hasVoice ? 229 : 192, height: 38)
         case .compose: return CGSize(width: picture == nil ? 330 : 374, height: 40)
         }
     }
@@ -200,9 +203,10 @@ final class Bar: NSView, NSTextFieldDelegate {
         voice.isHidden = m != .buttons || !hasVoice
         dictate.isHidden = m != .buttons
         shoot.isHidden = m != .buttons
+        pet.isHidden = m != .buttons
         gear.isHidden = m != .buttons
         dividers.forEach { $0.isHidden = m != .buttons }
-        dividers[3].isHidden = voice.isHidden
+        dividers[4].isHidden = voice.isHidden
         mic.isHidden = m != .compose
         field.isHidden = m != .compose
         send.isHidden = m != .compose
@@ -210,7 +214,8 @@ final class Bar: NSView, NSTextFieldDelegate {
         dictate.frame = NSRect(x: 41, y: 0, width: 36, height: 38)
         shoot.frame = NSRect(x: 78, y: 0, width: 36, height: 38)
         voice.frame = NSRect(x: 115, y: 0, width: 36, height: 38)
-        gear.frame = NSRect(x: hasVoice ? 152 : 115, y: 0, width: 36, height: 38)
+        pet.frame = NSRect(x: hasVoice ? 152 : 115, y: 0, width: 36, height: 38)
+        gear.frame = NSRect(x: hasVoice ? 189 : 152, y: 0, width: 36, height: 38)
         for (i, d) in dividers.enumerated() { d.frame = NSRect(x: 40 + 37 * CGFloat(i), y: 10, width: 1, height: 18) }
         mic.frame = NSRect(x: 7, y: 5, width: 30, height: 30)
         refreshSend()
@@ -278,6 +283,7 @@ final class Bar: NSView, NSTextFieldDelegate {
 
     @objc private func tapCompose() { onCompose() }
     @objc private func tapVoice() { onVoice() }
+    @objc private func tapPet() { onPet() }
     @objc private func tapDictate() { onDictate() }
     @objc private func tapSwitch() { onSwitch(1) }
     @objc private func tapScreenshot() { onScreenshot() }

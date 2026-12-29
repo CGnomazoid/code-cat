@@ -88,7 +88,7 @@ enum Brain: String, CaseIterable, Identifiable {
     static func current(_ store: UserDefaults) -> Brain { store.string(forKey: "brain").flatMap(Brain.init) ?? .claude }
 }
 
-/// A conversation that happens in her bubble, kept only while the bubble is open.
+/// A conversation that happens in her bubble, kept only while the bubble is open. Ones with the pet herself are saved by `PetChats`.
 @MainActor
 final class Chat {
     private var history: [[String: Any]] = []
@@ -98,6 +98,8 @@ final class Chat {
     private(set) var brain: Brain
     /// "Talk to Aster": always her, in character, whatever the assistant setting says.
     let asPet: Bool
+    /// What was said before in this conversation, for starting Apple's model where it left off.
+    var earlier: [PetChat.Turn] = []
     /// What the lookups found for the latest answer: its sources, and whether a Mac help button belongs under it.
     let log = LookupLog()
     private(set) var lastAnswer = ""
@@ -159,7 +161,11 @@ final class Chat {
         let tools: [any Tool] = Lookups.isOn(store) ? [MacHelpTool(log: log), LookUpTool(log: log), NewsTool(log: log), WebSearchTool(log: log), ReadPageTool(log: log)] : []
         for attempt in 0..<2 {
             // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.
-            if apple == nil || attempt > 0 { apple = LanguageModelSession(tools: tools, instructions: instructions) }
+            if apple == nil || attempt > 0 {
+                let before = attempt == 0 ? Self.recent(earlier) : []
+                apple = before.isEmpty ? LanguageModelSession(tools: tools, instructions: instructions)
+                    : LanguageModelSession(tools: tools, transcript: Self.transcript(before, instructions, tools))
+            }
             do { return try await stream(apple!, text, picture, onText) }
             catch let e as LanguageModelSession.GenerationError {
                 switch e {
@@ -177,6 +183,18 @@ final class Chat {
             }
         }
         throw PetProblem(errorDescription: "The model didn't say anything back.")
+    }
+
+    /// The latest turns that fit comfortably in the model's small memory.
+    static func recent(_ turns: [PetChat.Turn]) -> [PetChat.Turn] {
+        var room = 4000
+        return Array(turns.suffix(8).reversed().prefix { room -= $0.asked.count + $0.answer.count; return room >= 0 }.reversed())
+    }
+
+    private static func transcript(_ turns: [PetChat.Turn], _ instructions: String, _ tools: [any Tool]) -> Transcript {
+        func text(_ s: String) -> [Transcript.Segment] { [.text(.init(content: s))] }
+        return Transcript(entries: [.instructions(.init(segments: text(instructions), toolDefinitions: tools.map { Transcript.ToolDefinition(tool: $0) }))]
+            + turns.flatMap { [Transcript.Entry.prompt(.init(segments: text($0.asked))), .response(.init(assetIDs: [], segments: text($0.answer)))] })
     }
 
     private func stream(_ session: LanguageModelSession, _ text: String, _ picture: CGImage?, _ onText: (String) -> Void) async throws -> String {
