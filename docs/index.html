@@ -7,8 +7,15 @@
 <meta name="description" content="A free desktop pet for your Mac. She purrs when you pet her, stays out of your way, and hands your questions to Claude, ChatGPT or Siri.">
 <meta property="og:title" content="Code Cat">
 <meta property="og:description" content="A pet that lives on your Mac, purrs when you stroke it, and knows Claude.">
-<meta property="og:image" content="site/icon.png">
-<meta name="theme-color" content="#f7e6d2">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cgnomazoid.github.io/code-cat/">
+<meta property="og:image" content="https://cgnomazoid.github.io/code-cat/site/link-preview-1200x630.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Aster, a striped kitten, leaping off a window after the pointer">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffb27a" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#6b3550" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" href="site/favicon.png">
 <link rel="apple-touch-icon" href="site/apple-touch-icon.png">
 <link rel="stylesheet" href="site/style.css">
@@ -16,7 +23,8 @@
 </head>
 <body>
 
-<header class="hero">
+<header>
+<div class="masthead">
   <h1>Code Cat</h1>
   <p class="pitch">A pet that lives on your Mac, purrs when you stroke it, and knows Claude.</p>
   <a class="download" href="https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg" download>
@@ -24,6 +32,8 @@
     Download for Mac
   </a>
   <p class="meta">Free &middot; Apple silicon (M1 or later) &middot; macOS 26 or later</p>
+</div>
+<div class="hero">
   <p class="meta"><a href="https://github.com/CGnomazoid/code-cat">Source code on GitHub</a> &middot; <a href="#first-open">Opening it the first time</a> &middot; <a href="#treats">Buy her treats</a></p>
 
   <p class="brains-label" id="brains-label">Who should she talk to?</p>
@@ -56,6 +66,7 @@
   </div>
   <p class="sr" aria-live="polite" id="said"></p>
   <p class="meta small">Everything here is pretend. The app does it for real on your desktop.</p>
+</div>
 </header>
 
 <main>

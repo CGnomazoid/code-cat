@@ -51,10 +51,9 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
 /* Hero */
 .hero {
   text-align: center;
-  padding: 4rem 1.25rem 3.5rem;
+  padding: 2rem 1.25rem 3.5rem;
   background: radial-gradient(ellipse at 30% 0%, var(--peach), transparent 60%), radial-gradient(ellipse at 80% 10%, var(--peach2), transparent 55%), var(--bg);
 }
-.hero h1 { font-size: clamp(2.6rem, 7vw, 3.8rem); margin: .4rem 0 .3rem; letter-spacing: -.02em; }
 .pitch { font-size: 1.25rem; color: var(--muted); max-width: 30rem; margin: 0 auto 1.8rem; }
 .meta { color: var(--muted); font-size: .92rem; margin: .5rem 0 0; }
 
@@ -442,12 +441,6 @@ footer p { margin: .3rem 0; }
 .desk .puff.zzz { position: absolute; z-index: 1000; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 
 /* ---------- Polish: depth, motion as you scroll, livelier type ---------- */
-.hero h1 {
-  font-size: clamp(3rem, 8.5vw, 5rem);
-  letter-spacing: -.035em;
-  background: linear-gradient(100deg, var(--ink) 30%, color-mix(in srgb, var(--fill) 80%, var(--ink)) 70%, var(--ink));
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
 .pitch { font-size: clamp(1.1rem, 2.4vw, 1.35rem); }
 h2 { font-size: clamp(1.6rem, 3.6vw, 2.2rem); letter-spacing: -.02em; }
 section { padding: 3.6rem 0; }
@@ -503,3 +496,34 @@ main.doc h1 { font-size: 2rem; margin: .3rem 0 .4rem; }
 main.doc section { padding: 1.6rem 0; }
 main.doc ul { padding-left: 1.2rem; }
 main.doc li { margin: .35rem 0; }
+
+/* The brand header: Aster leaping after the pointer. The art leaves room at the top for the words, and it stays the same
+   for every assistant, so its colors are fixed (brand ink #20160f) instead of following the picker. */
+.masthead {
+  --brand-ink: #20160f;
+  min-height: max(820px, 52vw);
+  padding: 2rem 1.25rem 0;
+  text-align: center;
+  color: var(--brand-ink);
+  background: #ff9a4a url(header-desktop.webp) center bottom / cover no-repeat;
+}
+.masthead h1 { font-size: clamp(3rem, 6vw, 4.4rem); line-height: 1.05; letter-spacing: -.035em; margin: 0 0 .4rem; }
+.masthead .pitch { max-width: 44rem; margin-bottom: 1.1rem; }
+.masthead .pitch, .masthead .meta { color: inherit; }
+.masthead .download { background: var(--brand-ink); box-shadow: 0 6px 18px rgba(32, 22, 15, .3); }
+.masthead .download:hover { background: #3a2a1f; }
+.masthead .download:focus-visible { outline-color: var(--brand-ink); }
+@media (max-width: 640px) {
+  .masthead { min-height: max(700px, 147vw); background-image: url(header-mobile.webp); }
+}
+/* Dark mode header. Delete this block to go back to the light header everywhere. */
+@media (prefers-color-scheme: dark) {
+  .masthead { color: #fff; background-color: #8f3d1c; background-image: url(header-desktop-dark.webp); }
+  .masthead .download { background: #fff; color: var(--brand-ink); }
+  .masthead .download:hover { background: #ffe9dc; }
+  .masthead .download:focus-visible { outline-color: #fff; }
+}
+@media (prefers-color-scheme: dark) and (max-width: 640px) {
+  .masthead { background-image: url(header-mobile-dark.webp); }
+}
+main.doc .home { display: inline-flex; align-items: center; gap: .6rem; font-weight: 600; }
