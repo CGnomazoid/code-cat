@@ -285,6 +285,7 @@ private struct AdvancedSettings: View {
     @AppStorage("advDictation") private var dictation = false
     @AppStorage("beat") private var beat = false
     @AppStorage("advBrowse") private var browse = false
+    @AppStorage("advActions") private var macActions = false
     @AppStorage("autoSend") private var autoSend = true
     @AppStorage("music") private var music = true
     @AppStorage("brain") private var brain = Brain.claude
@@ -323,6 +324,9 @@ private struct AdvancedSettings: View {
             } footer: {
                 Text("Works in Safari, Chrome, Arc, Edge and Brave. Firefox only shares the page you're on with Accessibility, so it's left out. Your Mac asks once for each browser. \(g.She) only gets the page's address, and \(g.hers) phone opens that site's home page, signed out. Private and incognito windows are skipped in Chrome, Edge and Brave. In the Apple TV app and other streaming apps, \(g.she) watches along even with this off, since that needs no permission.")
             }
+            feature(.actions, $macActions) {} footer: {
+                Text("Right-click \(g.her) and choose Talk to, then ask, like \"open Safari\", \"play my Focus playlist\" or \"run Movie Night\". \(g.She) picks from a short list, shows what \(g.she)'ll do and waits for Do It. Shortcuts must already be in your Shortcuts app. Nothing is deleted, sent or bought, unless one of your shortcuts does that. Checks like disk space and battery work even with this off.")
+            }
             Section {
                 ButtonRow("Welcome guide") {
                     Button("Start Over…") { askToRestart = true }
@@ -338,7 +342,7 @@ private struct AdvancedSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [press, screen, dictation, beat, browse, autoSend]) { actions.toggled() }
+        .onChange(of: [press, screen, dictation, beat, browse, macActions, autoSend]) { actions.toggled() }
         .task(id: brain) {
             while !Task.isCancelled {
                 let now = Set(Advanced.Feature.allCases.filter { $0 == .press ? app.trusted : Advanced.allowed($0) })
@@ -354,7 +358,7 @@ private struct AdvancedSettings: View {
                 Text(f.title)
                 Text("\(f.about) Needs \(f.permission).")
             }
-            if on.wrappedValue, f != .music, f != .browse {
+            if on.wrappedValue, ![.music, .browse, .actions].contains(f) {
                 ButtonRow(f == .press ? "Accessibility for \(app.name)" : f.permission) {
                     if allowed.contains(f) { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     else { Button("Allow…") { allow(f) } }
@@ -372,7 +376,7 @@ private struct AdvancedSettings: View {
             // The Mac asks only once. After a no, it's the switch in System Settings.
             if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { actions.turnOn(.dictation) }
             else { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) }
-        case .music, .browse: break
+        case .music, .browse, .actions: break
         }
     }
 }

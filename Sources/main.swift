@@ -7,6 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
         Reset.onLaunch(args) // after a reset from the Developer page, before any setting is read
+        if args.contains("--check-actions") {
+            Task { await MacActions.selfCheck(); exit(0) }
+            return
+        }
         if let i = args.firstIndex(of: "--check-lookups") {
             Task { await Lookups.selfCheck(Array(args.dropFirst(i + 1))); exit(0) }
             return

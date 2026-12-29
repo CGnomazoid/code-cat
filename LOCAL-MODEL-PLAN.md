@@ -89,7 +89,11 @@ hides `<think>` blocks if it turns on.
 - Should the iPhone app ever get this? Probably not: Apple's model is there already and
   phone memory is tight.
 
-## Later: Aster as a light computer-use helper (idea, not planned yet)
+## Later: Aster as a light computer-use helper
+
+A first, small version is on the `aster-actions` branch (`Sources/Actions.swift`): read-only checks that need no
+permission, and a short allow-list of actions behind Do things on your Mac in Settings > Advanced, each asked first.
+The rest of this section is still ideas.
 
 Colin's idea: she helps people use their Mac, not just answers.
 
