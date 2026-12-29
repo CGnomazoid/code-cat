@@ -98,10 +98,21 @@ def thoughts(pet):
     return open(path, encoding="utf-8").read() if os.path.exists(path) else None
 
 
+# What each pet is, for when you talk to it (pet.json "species" and "description").
+KINDS = {
+    "Maple": {"species": "fox", "description": "a quick, curious little red fox"},
+    "Sprocket": {"species": "robot", "description": "a cheerful little robot who loves tidy code"},
+    "Pinch": {"species": "crab", "description": "a coral crab who walks sideways and waves his claws"},
+    "Mochi": {"species": "axolotl", "description": "a smiley pink axolotl who's always calm"},
+    "Pip": {"species": "duckling", "description": "a fluffy yellow duckling, small and brave"},
+}
+
+
 def codepet(pet, png, text):
     """The same layout Code Cat writes when someone shares a pet: one folder with pet.json, the sheet and its thoughts."""
     d = pet.name
     card = {"displayName": pet.name, "spritesheetPath": "spritesheet.png", "gender": pet.gender}
+    card.update(KINDS.get(pet.name, {}))
     if text:
         card["thoughtsPath"] = "thoughts.txt"
     how = (f"{pet.name} is a pet for Code Cat, a free Mac app: https://github.com/CGnomazoid/code-cat\n\n"

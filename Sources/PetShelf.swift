@@ -64,7 +64,44 @@ enum PetShelf {
     }
 
     /// A pet that was read and checked but not saved yet. `thoughts` is its own thoughts file, still unchecked, if it came with one.
-    struct Found { let name: String; let picture: Data; var thoughts: String? = nil; var gender: Gender? = nil }
+    struct Found { let name: String; let picture: Data; var thoughts: String? = nil; var gender: Gender? = nil; var kind: Kind? = nil }
+
+    /// What a pet is, for talking to it: "hamster", and maybe a line like "a sleepy hamster who loves sunflower seeds".
+    struct Kind: Equatable { var species: String?; var about: String? }
+
+    /// Kept by sheet path, like names and genders. "" is Aster.
+    private static let kindsKey = "petKinds"
+
+    /// What the current pet is: what they told it, else its pet.json, else nothing known. Aster is a cat.
+    static func kind(_ path: String?, in store: UserDefaults) -> Kind {
+        if let saved = store.dictionary(forKey: kindsKey)?[path ?? ""] as? [String: String] {
+            return Kind(species: saved["species"], about: saved["about"])
+        }
+        guard let path, !path.isEmpty else { return Kind(species: "cat", about: "a small, warm, clever tabby kitten") }
+        let k = cardKind(URL(fileURLWithPath: current(path)).deletingLastPathComponent())
+        return Kind(species: k?.species.map { String(short($0).prefix(40)) }, about: k?.about.map { String(short($0).prefix(200)) })
+    }
+    static func setKind(_ k: Kind, _ path: String?, in store: UserDefaults) {
+        var all = store.dictionary(forKey: kindsKey) ?? [:]
+        var d: [String: String] = [:]
+        if let s = k.species.map(short), !s.isEmpty { d["species"] = String(s.prefix(40)) }
+        if let a = k.about.map(short), !a.isEmpty { d["about"] = String(a.prefix(200)) }
+        all[path ?? ""] = d.isEmpty ? nil : d
+        store.set(all, forKey: kindsKey)
+    }
+    /// One plain line from someone else's file: no hidden characters, no line breaks.
+    private static func short(_ s: String) -> String {
+        let spaced = s.unicodeScalars.map { CharacterSet.whitespacesAndNewlines.contains($0) ? " " : Character($0) }
+        let clean = String(spaced).unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && !(UInt32(0x202A)...0x202E).contains($0.value) && !(UInt32(0x2066)...0x2069).contains($0.value) }
+        return String(String.UnicodeScalarView(clean)).split(separator: " ").joined(separator: " ")
+    }
+
+    /// The kind its pet.json gives, for a pet that comes in a folder.
+    static func cardKind(_ dir: URL) -> Kind? {
+        guard let card = (try? read(dir.appending(path: "pet.json"), limit: PetFile.biggestCard)).flatMap({ try? JSONDecoder().decode(Card.self, from: $0) }),
+              card.species != nil || card.description != nil else { return nil }
+        return Kind(species: card.species, about: card.description)
+    }
 
     /// Reads a pet file, a sprite sheet, a zipped pet, or the folder a Mac makes when it unzips one. Saves nothing.
     static func look(in place: URL) throws -> Found {
@@ -72,7 +109,8 @@ enum PetShelf {
         let found: Found
         if isFolder(file) {
             guard let e = ([file] + contents(file)).lazy.compactMap(package).first else { throw PetProblem(errorDescription: "There's no pet sprite sheet in that folder") }
-            found = Found(name: e.name, picture: try read(e.sheet), thoughts: OwnThoughts.smallText(e.sheet.deletingLastPathComponent().appending(path: "thoughts.txt")))
+            found = Found(name: e.name, picture: try read(e.sheet), thoughts: OwnThoughts.smallText(e.sheet.deletingLastPathComponent().appending(path: "thoughts.txt")),
+                          kind: cardKind(e.sheet.deletingLastPathComponent()))
         } else if ending == PetFile.ending || ending == "zip" {
             let what = ending == "zip" ? "zip" : "pet file"
             guard let a = PetFile.Archive(try read(file)) else { throw PetProblem(errorDescription: "That \(what) is damaged or isn't really a \(what)") }
@@ -82,7 +120,7 @@ enum PetShelf {
         guard PetFile.kind(found.picture) != nil else { throw PetProblem(errorDescription: "A pet's picture has to be a PNG or WebP") }
         let name = safe(found.name)
         _ = try Sprites(picture: found.picture, name: name)
-        return Found(name: name, picture: found.picture, thoughts: found.thoughts, gender: found.gender)
+        return Found(name: name, picture: found.picture, thoughts: found.thoughts, gender: found.gender, kind: found.kind)
     }
 
     static func add(_ file: URL) throws -> Entry { try keep(look(in: file)) }
@@ -92,7 +130,8 @@ enum PetShelf {
         _ = try open(e)
         let own = OwnThoughts.load(for: e.sheet.path)
         let dir = fileName(name), card = try JSONSerialization.data(withJSONObject: ["displayName": name, "spritesheetPath": "spritesheet.png"].merging(own == nil ? [:] : ["thoughtsPath": "thoughts.txt"]) { a, _ in a }
-                                                                    .merging(gender.map { ["gender": $0.rawValue] } ?? [:]) { a, _ in a },
+                                                                    .merging(gender.map { ["gender": $0.rawValue] } ?? [:]) { a, _ in a }
+                                                                    .merging(["species": kind(e.sheet.path, in: DesktopApp.settings).species, "description": kind(e.sheet.path, in: DesktopApp.settings).about].compactMapValues { $0 }) { a, _ in a },
                                                                     options: [.prettyPrinted, .sortedKeys])
         let how = """
             \(name) is a pet for Code Cat, a free Mac app: https://github.com/CGnomazoid/code-cat
@@ -122,7 +161,7 @@ enum PetShelf {
                 let t = [card?.thoughtsPath, "thoughts.txt"].compactMap { $0 }.first { PetFile.isInside($0) }
                     .flatMap { a.read(d + ($0.hasPrefix("./") ? String($0.dropFirst(2)) : $0), limit: OwnThoughts.biggest) }
                 return Found(name: card?.title ?? (d.isEmpty ? title : String(d.dropLast())), picture: p, thoughts: t.map { String(decoding: $0, as: UTF8.self) },
-                             gender: card?.gender.flatMap(Gender.init))
+                             gender: card?.gender.flatMap(Gender.init), kind: Kind(species: card?.species, about: card?.description))
             }
         }
         return nil
@@ -144,6 +183,8 @@ enum PetShelf {
     /// What pet.json says. Anything else in it is ignored.
     fileprivate struct Card: Decodable {
         var displayName: String?, name: String?, spritesheetPath: String?, thoughtsPath: String?, gender: String?
+        /// What kind of creature it is ("hamster"), and a line about it, for when you talk to it. ChatGPT's pets say "description".
+        var species: String?, description: String?
         var title: String? { displayName ?? name }
     }
 
@@ -168,6 +209,7 @@ enum PetShelf {
         if let t = f.thoughts.map({ OwnThoughts.read($0).thoughts }), !t.isEmpty { try OwnThoughts.save(t, for: e.sheet.path) }
         // A she or a he from the file, unless they've already chosen for this pet.
         if let g = f.gender, !Gender.isSet(e.sheet.path, in: DesktopApp.settings) { Gender.set(g, e.sheet.path, in: DesktopApp.settings) }
+        if let k = f.kind, k.species != nil || k.about != nil { setKind(k, e.sheet.path, in: DesktopApp.settings) }
         return e
     }
 

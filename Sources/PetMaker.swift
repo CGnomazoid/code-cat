@@ -40,6 +40,8 @@ enum PetMaker {
         - No clothes or accessories unless they're in the photo.
         - Make the idle animation a slow blink, sitting and facing me, with both eyes fully closed in the third frame.
 
+        In pet.json, also add "species" (what kind of animal it is, in a word or two, like hamster) and "description" (one short line about its look and personality).
+
         THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Save that block as thoughts.txt, next to pet.json."))
 
         \(handOff)
@@ -82,7 +84,7 @@ enum PetMaker {
 
         THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Save that block as thoughts.txt."))
 
-        ITS CARD: pet.json with exactly these keys: {"displayName": "\(name.isEmpty ? "the name you picked" : String(name.prefix(40)))", "spritesheetPath": "spritesheet.png", "thoughtsPath": "thoughts.txt", "gender": "\(gender.rawValue)"}
+        ITS CARD: pet.json with exactly these keys: {"displayName": "\(name.isEmpty ? "the name you picked" : String(name.prefix(40)))", "spritesheetPath": "spritesheet.png", "thoughtsPath": "thoughts.txt", "gender": "\(gender.rawValue)", "species": "what kind of animal it is, in a word or two, like hamster", "description": "one short line about its look and personality"}
 
         \(handOff)
         """
