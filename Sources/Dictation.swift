@@ -8,6 +8,7 @@ final class Dictation {
     var onText: (String) -> Void = { _ in }
     var onStop: (Error?) -> Void = { _ in }
     /// The microphone is on: what's said from now on counts.
+    var onLevel: ((CGFloat) -> Void)?
     var onReady: () -> Void = {}
     /// The engine thinks the speaker finished a turn (optional, used by voice mode).
     var onEndOfTurn: () -> Void = {}
@@ -176,7 +177,19 @@ final class Dictation {
         guard mic.sampleRate > 0, let convert = Self.converter(from: mic, to: format) else {
             throw Problem(errorDescription: "No microphone found")
         }
-        e.inputNode.installTap(onBus: 0, bufferSize: 4096, format: mic) { @Sendable buffer, _ in
+        let session = activeSession
+        let meter = onLevel != nil
+        e.inputNode.installTap(onBus: 0, bufferSize: 4096, format: mic) { @Sendable [weak self] buffer, _ in
+            if meter, let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
+                let count = Int(buffer.frameLength)
+                var power: Float = 0
+                for index in 0..<count { power += samples[index] * samples[index] }
+                let level = CGFloat(min(1, sqrt(power / Float(count)) * 9))
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.activeSession == session else { return }
+                    self.onLevel?(level)
+                }
+            }
             if let b = convert(buffer) { consume(b) }
         }
         engine = e

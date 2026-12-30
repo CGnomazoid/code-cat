@@ -93,7 +93,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     // The window is wide and mostly empty so the text box can slide sideways near a screen edge.
     let windowWidth: CGFloat = 700
-    let barSpace: CGFloat = 46
+    private(set) var barSpace: CGFloat = 46
     var scale: CGFloat
     var catSize: CGSize { CGSize(width: 96 * scale, height: 104 * scale) }
     /// How far below a window's top edge her picture ends when she sits on it, so her paws are on the edge and her tail hangs over.
@@ -258,9 +258,21 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.registerForDraggedTypes([.fileURL])
         cat.onPetFiles = { [weak self] in self?.meet($0) }
         cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
+        bar.onAssistant = { [weak self] in
+            guard let self else { return }
+            self.setBar(self.bar.mode == .assistant ? .buttons : .assistant)
+        }
+        bar.onPetVoice = { [weak self] in
+            guard let self else { return }
+            self.bar.onPet()
+            if self.talkingToPet && self.bar.mode == .compose { self.toggleVoiceMode() }
+        }
+        bar.onAssistantAction = { [weak self] in
+            if self?.talkingToPet == true { self?.closeBubble() }
+        }
         bar.onCompose = { [weak self] in
             guard let self else { return }
-            if self.talkingToPet { self.closeBubble() } // the pencil always writes to the assistant
+            self.bar.onAssistantAction()
             self.compose()
         }
         bar.onPet = { [weak self] in
@@ -357,6 +369,13 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func layoutBar(animated: Bool) {
         let s = bar.size(bar.mode), a = screenArea
+        let room = max(46, s.height + 6)
+        if room != barSpace {
+            let position = feet
+            barSpace = room
+            place(feet: position)
+            return
+        }
         let mid = min(max(feet.x, a.minX + s.width / 2 + 8), a.maxX - s.width / 2 - 8)
         let r = NSRect(x: mid - s.width / 2 - panel.frame.minX, y: barSpace - 4 - s.height, width: s.width, height: s.height)
         if animated {
@@ -367,7 +386,7 @@ final class Pet: NSObject, NSWindowDelegate {
     func setBar(_ m: Bar.Mode) {
         guard m != bar.mode else { return }
         let wasComposing = bar.mode == .compose
-        if m == .buttons { bar.petName = sprites.name }
+        if m == .buttons { bar.petName = sprites.name; bar.showAssistant(brain) }
         bar.apply(m)
         layoutBar(animated: true)
         hoverLost = nil
@@ -750,6 +769,7 @@ final class Pet: NSObject, NSWindowDelegate {
         AccessGuide.dismiss() // it may be about the last app
         talkingToPet = false
         refreshAskWho()
+        bar.showAssistant(brain)
         bar.hasVoice = brain.hasVoice
         let fill = Palette(brain, dark: true).fill // the same color as this assistant's buttons everywhere else
         bar.accent = NSColor(srgbRed: Double(fill >> 16 & 255) / 255, green: Double(fill >> 8 & 255) / 255, blue: Double(fill & 255) / 255, alpha: 1)
@@ -833,6 +853,7 @@ final class Pet: NSObject, NSWindowDelegate {
         bar.statusHint = nil
         bar.setText("")
         let choice = DictationEngine.selected(store)
+        dictation.onLevel = { [weak self] level in self?.bar.meter(level) }
         dictation.onText = { [weak self] heard in
             guard let self, self.voiceMode, self.voiceModeSession == session else { return }
             self.bar.setText(heard)
@@ -918,6 +939,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func startListening(file: URL? = nil) {
+        dictation.onLevel = nil
         let before = bar.field.stringValue.trimmingCharacters(in: .whitespaces)
         dictation.onText = { [weak self] heard in self?.bar.setText(before.isEmpty ? heard : before + " " + heard) }
         dictation.onEndOfTurn = {}
@@ -1098,6 +1120,13 @@ final class Pet: NSObject, NSWindowDelegate {
         updateRunning(t)
         updateRoaming(t, mouse: mouse)
 
+        // During a voice conversation, keep her attention on you through both turns.
+        let inConversation = talkingToPet && voiceMode && !carried && run == nil
+        if inConversation {
+            glance = nil
+            if scene != nil || dozing || (anim != nil && anim != .idle) { sit() }
+        }
+
         if let a = anim {
             guard t >= nextFrame else { return }
             frame += 1
@@ -1120,7 +1149,7 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         if dozing { return }
         if let w = watch, t > w.until { watch = nil }
-        let target = sprites.hasGaze ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 && !isDancing ? mouse : nil) : nil
+        let target = sprites.hasGaze && !inConversation ? bar.caretOnScreen ?? watch?.point ?? (t - mouseMoved < 2.5 && !isDancing ? mouse : nil) : nil
         if target != nil || isDancing { glance = nil } // something real to watch
         if let want = target.map({ direction(to: $0) }) ?? glanceDirection(t) {
             guard t >= nextGaze, want != gaze else { return }
@@ -1156,12 +1185,13 @@ final class Pet: NSObject, NSWindowDelegate {
             show(next)
         } else if gaze != nil || eyesShut || turnStep > 0 {
             faceForward()
-        } else if isDancing {
+        } else if isDancing && !inConversation {
             dance(t)
         } else if groove.shown != nil {
             groove.shown = nil
             sit()
         } else if t >= nextFidget {
+            if inConversation { return play(.idle) } // a slow blink and a small ear movement
             if !waiting.isEmpty { return play(.waiting, times: 2) }
             if secondsAway() > 300 { return fallAsleep() }
             if isCalm { return play(.idle) }
@@ -1193,7 +1223,7 @@ final class Pet: NSObject, NSWindowDelegate {
             anim = nil; scene = nil; dozing = false; gaze = nil; glance = nil
             beat = 0; nextBeat = t + 0.28
             eyesClosed = false; nextEyes = t + 0.4; nextPose = 0
-            if bar.mode == .buttons { setBar(.handle) }
+            if bar.mode == .buttons || bar.mode == .assistant { setBar(.handle) }
         }
         var changed = starting
         let want = Petting.pose(at: spot, extras: sprites.hasMorePetting)
@@ -1229,7 +1259,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
         if bar.mode == .handle, onCat || onBar, pose == nil, run == nil, NSEvent.pressedMouseButtons == 0 {
             setBar(.buttons)
-        } else if bar.mode == .buttons {
+        } else if bar.mode == .buttons || bar.mode == .assistant {
             if onCat || onBar { hoverLost = nil }
             else if let h = hoverLost { if t - h > 0.4 { setBar(.handle) } }
             else { hoverLost = t }
