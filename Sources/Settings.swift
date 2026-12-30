@@ -607,8 +607,8 @@ private struct PetSettings: View {
             Section {
                 TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
                 LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
-                VoicePicker(store: store, pet: chosen, voices: actions.voices).id(chosen)
                 if hasHand { HandPicker(changed: actions.handChanged) }
+                VoicePicker(store: store, pet: chosen, voices: actions.voices).id(chosen)
             }
             BubbleSettings()
             Section("Pets") { row(nil); ForEach(builtIn, id: \.sheet) { row($0) } }
