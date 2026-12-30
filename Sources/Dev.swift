@@ -74,12 +74,39 @@ struct DevActions {
     var facts: () -> String
 }
 
+/// Every window the app has, for tracking down one that shows where it shouldn't, like a white bar after a display change.
+@MainActor
+enum WindowList {
+    static func describe() -> String {
+        let screens = NSScreen.screens.enumerated().map { i, s in
+            "screen \(i) \(s.localizedName): \(NSStringFromRect(s.frame)), scale \(s.backingScaleFactor)"
+        }
+        let windows = NSApp.windows.map { w in
+            let name = w.title.isEmpty ? String(describing: type(of: w)) : "\(type(of: w)) \"\(w.title)\""
+            let on = w.screen.flatMap { s in NSScreen.screens.firstIndex(of: s) }.map { "screen \($0)" } ?? "no screen"
+            let shown = w.isVisible ? "shown" : "hidden"
+            let solid = w.isOpaque ? "OPAQUE" : "clear"
+            return "\(name): \(NSStringFromRect(w.frame)), \(on), \(shown), level \(w.level.rawValue), \(solid), alpha \(w.alphaValue)"
+        }
+        return (screens + windows).joined(separator: "\n")
+    }
+
+    /// Writes the list to the log when the displays change, and calls out any window that would show as a solid block.
+    static func logScreenChange() {
+        record.notice("displays changed:\n\(describe(), privacy: .public)")
+        for w in NSApp.windows where w.isVisible && w.isOpaque && !w.styleMask.contains(.titled) {
+            record.error("solid borderless window on screen: \(String(describing: type(of: w)), privacy: .public) \(NSStringFromRect(w.frame), privacy: .public)")
+        }
+    }
+}
+
 struct DevSettings: View {
     let actions: DevActions
     private enum Ask: String, Identifiable { case signUp, all, permissions; var id: String { rawValue } }
     @State private var ask: Ask?
     @State private var phone = "real"
     @State private var copied = false
+    @State private var copiedWindows = false
     private let pages: [(String, WelcomePage)] = [("First page", .name), ("Second page", .start), ("Bring a pet", .have), ("Make a pet", .make), ("Website", .website), ("Allow the screen", .see)]
 
     var body: some View {
@@ -129,6 +156,13 @@ struct DevSettings: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(actions.facts(), forType: .string)
                         copied = true
+                    }
+                }
+                row("Windows", "Every window \(g.she) has, with where it is and whether it's see-through. Paste it in when a window shows up where it shouldn't.") {
+                    Button(copiedWindows ? "Copied" : "Copy Window List") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(WindowList.describe(), forType: .string)
+                        copiedWindows = true
                     }
                 }
             }

@@ -141,6 +141,7 @@ final class PagePicture {
     /// `then` gets the picture, or nil. A newer request replaces one that hasn't finished, and that one gets nil.
     func take(_ url: URL, then: @escaping (CGImage?) -> Void) {
         let web = self.web ?? make()
+        show()
         let id = UUID()
         job = id
         waiting?(nil)
@@ -159,6 +160,7 @@ final class PagePicture {
                     guard self.job == id else { return }
                     self.waiting = nil
                     web.loadHTMLString("", baseURL: nil) // stops the page, and anything it was doing
+                    self.window?.orderOut(nil)
                     let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
                     if picture == nil { record.notice("browse along: no picture of \(url.host ?? "", privacy: .public)") }
                     then(picture.flatMap { PhoneScreen.isBlank($0) ? nil : $0 })
@@ -175,17 +177,48 @@ final class PagePicture {
         c.allowsAirPlayForMediaPlayback = false
         let w = WKWebView(frame: CGRect(origin: .zero, size: Self.size), configuration: c)
         w.customUserAgent = Self.mobile
-        let win = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: Self.size), styleMask: .borderless, backing: .buffered, defer: false)
+        let win = OffScreenWindow(contentRect: CGRect(origin: Self.parking, size: Self.size), styleMask: .borderless, backing: .buffered, defer: false)
         win.isReleasedWhenClosed = false
         win.ignoresMouseEvents = true
+        win.isOpaque = false
+        win.backgroundColor = .clear
+        win.hasShadow = false
         win.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle, .stationary]
         win.title = "Code Cat phone"
         win.contentView = w
-        win.orderFrontRegardless()
+        // When a display comes or goes, macOS pulls windows that are off every screen back onto one. This one is 390 by 1100
+        // and white with nothing loaded, so it showed as a tall white bar down the left of the screen. Send it back off.
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.park() }
+        }
         web = w
         window = win
         return w
     }
+
+    /// Far past every screen there is now. Fixed numbers could one day land on a big arrangement of displays.
+    private static var parking: CGPoint {
+        let all = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
+        return all.isNull ? CGPoint(x: -20_000, y: -20_000) : CGPoint(x: all.minX - size.width - 10_000, y: all.minY - size.height - 10_000)
+    }
+
+    /// Off the screen, and out of the window list unless a picture is being taken, so even if macOS moves it, nobody sees it.
+    private func park() {
+        guard let window else { return }
+        window.setFrameOrigin(Self.parking)
+        if waiting == nil { window.orderOut(nil) }
+    }
+
+    private func show() {
+        guard let window else { return }
+        window.setFrameOrigin(Self.parking)
+        window.orderFrontRegardless()
+    }
+}
+
+/// Keeps the frame it's given. A normal window gets nudged back onto a screen.
+private final class OffScreenWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// Her phone with something on its glass: phone-blank.png, with a page or the string toy drawn in its screen.
