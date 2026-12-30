@@ -63,6 +63,12 @@ final class Pet: NSObject, NSWindowDelegate {
     let sprite = CALayer()
     let bar = Bar()
     let dictation = Dictation()
+    let speaker = VoiceSpeaker()
+    var voiceMode = false
+    var speakVoiceReplies = true
+    private var voiceModeSession: UUID?
+    private var voiceTurnTimer: Timer?
+    private var dictationAttempt: UUID?
     /// Settings for one run of the checks, so two at once don't get in each other's way. In the temporary folder, which the Mac empties.
     static let checkStore: UserDefaults = {
         let place = FileManager.default.temporaryDirectory.appending(path: "codecat-settings-\(getpid())").path
@@ -265,17 +271,23 @@ final class Pet: NSObject, NSWindowDelegate {
         bar.onResize = { [weak self] in self?.layoutBar(animated: false) }
         bar.onScreenshot = { [weak self] in self?.takeScreenshot() }
         bar.onVoice = { [weak self] in self?.talk() }
-        bar.onSend = { [weak self] in self?.send($0) }
+        bar.onSend = { [weak self] in
+            guard let self else { return }
+            self.endVoiceMode()
+            self.send($0)
+        }
         bar.onCancel = { [weak self] in self?.setBar(.handle) }
         bar.onDictate = { [weak self] in self?.dictate() }
+        bar.onVoiceMode = { [weak self] in self?.toggleVoiceMode() }
         bar.onType = { [weak self] in
-            self?.dictation.stop() // typing takes over from dictation
+            self?.endVoiceMode() // typing takes over from dictation and voice mode
             if self?.loops == false { self?.anim = nil }
         }
         dictation.onStop = { [weak self] problem in
             guard let self else { return }
             self.bar.listening = false
             if let problem {
+                if self.voiceMode { self.endVoiceMode() }
                 record.error("dictation: \(problem.localizedDescription, privacy: .public)")
                 self.bar.setHint(problem.localizedDescription)
                 self.play(.sad)
@@ -363,7 +375,7 @@ final class Pet: NSObject, NSWindowDelegate {
             // Her answer may still be open for a follow-up. With nothing asked yet, her bubble goes along with the box.
             if talkingToPet, bubble.isOpen, chat == nil { closeBubble() }
             if talkingToPet, !bubble.isOpen { endPetTalk() }
-            dictation.stop() // never listen while the box is closed
+            endVoiceMode() // never listen while the box is closed
             panel.makeFirstResponder(nil)
             // Give the keyboard back to whichever app had it.
             if panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
@@ -383,6 +395,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func send(_ text: String) {
+        stopDictation()
         guard !talkingToPet, let app = brain.app else { return SlashCommand(text).map(run) ?? ask(text) }
         // Without the newer Siri app: the words go on the clipboard and Siri opens, as it does on every Mac.
         if brain == .siri, !app.isInstalled {
@@ -521,8 +534,8 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     /// Asks a model that answers in her bubble. The text box stays open for a follow-up.
-    func ask(_ text: String) {
-        dictation.stop()
+    func ask(_ text: String, onFinished: ((String?, Error?) -> Void)? = nil) {
+        stopDictation()
         bar.setText("")
         let picture = bar.picture
         bar.picture = nil
@@ -562,6 +575,7 @@ final class Pet: NSObject, NSWindowDelegate {
                 if self.bar.mode == .compose, self.bar.field.stringValue.isEmpty { self.bar.setText(text); self.bar.picture = picture } // give the question back
                 self.play(.sad)
             }
+            onFinished?(problem == nil ? self.bubble.model.answer : nil, problem)
         })
     }
 
@@ -579,6 +593,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Closing the bubble ends the conversation.
     /// Stop, partway through an answer: what's there stays, and so does the chat.
     func stopAnswer() {
+        endVoiceMode()
         pendingAction?(false)
         if !lookingShown { keepAnswer() }
         chat?.stop(at: lookingShown ? "" : bubble.model.answer) // a "Searching…" line isn't part of her answer
@@ -742,18 +757,151 @@ final class Pet: NSObject, NSWindowDelegate {
         closeBubble()
     }
 
+    func stopDictation() {
+        dictationAttempt = nil
+        dictation.stop()
+        bar.listening = false
+    }
+
     func dictate() {
-        if dictation.listening { return dictation.stop() }
+        if voiceMode {
+            endVoiceMode()
+            return
+        }
+        if dictation.listening { return dictation.finish() }
         guard Advanced.isOn(.dictation, store) else { return systemDictation() }
+        let attempt = UUID()
+        dictationAttempt = attempt
         Task {
             // Ask first: the permission window takes the keyboard, which would close the box.
             guard await Dictation.microphoneAllowed() else {
+                guard dictationAttempt == attempt else { return }
+                dictationAttempt = nil
                 play(.sad)
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
                 return
             }
+            guard dictationAttempt == attempt else { return }
+            dictationAttempt = nil
             compose()
             startListening()
+        }
+    }
+
+    func toggleVoiceMode() {
+        if voiceMode {
+            endVoiceMode()
+            return
+        }
+        stopDictation()
+        let attempt = UUID()
+        dictationAttempt = attempt
+        Task {
+            guard await Dictation.microphoneAllowed() else {
+                guard dictationAttempt == attempt else { return }
+                dictationAttempt = nil
+                play(.sad)
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+                return
+            }
+            guard dictationAttempt == attempt else { return }
+            dictationAttempt = nil
+            compose()
+            voiceMode = true
+            voiceModeSession = UUID()
+            bar.voiceMode = true
+            if speakVoiceReplies { speaker.prepare() }
+            startVoiceListening()
+        }
+    }
+
+    func endVoiceMode() {
+        voiceTurnTimer?.invalidate()
+        voiceTurnTimer = nil
+        voiceModeSession = nil
+        speaker.stop()
+        if voiceMode { voiceMode = false }
+        if bar.voiceMode { bar.voiceMode = false }
+        bar.statusHint = nil
+        stopDictation()
+    }
+
+    func startVoiceListening(file: URL? = nil) {
+        guard voiceMode, bar.mode == .compose, let session = voiceModeSession else { return }
+        voiceTurnTimer?.invalidate()
+        voiceTurnTimer = nil
+        bar.statusHint = nil
+        bar.setText("")
+        let choice = DictationEngine.selected(store)
+        dictation.onText = { [weak self] heard in
+            guard let self, self.voiceMode, self.voiceModeSession == session else { return }
+            self.bar.setText(heard)
+            let trimmed = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                self.scheduleVoiceTurnCommit(after: 1.6, session: session)
+            }
+        }
+        dictation.onEndOfTurn = { [weak self] in
+            guard let self, self.voiceMode, self.voiceModeSession == session else { return }
+            let trimmed = self.bar.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                self.scheduleVoiceTurnCommit(after: choice == .tiny ? 0.5 : 0.9, session: session)
+            }
+        }
+        bar.micIsOn = false
+        bar.listening = true
+        dictation.onReady = { [weak self] in
+            guard let self, self.voiceMode, self.voiceModeSession == session else { return }
+            self.bar.micIsOn = true
+        }
+        dictation.onTranscribing = { [weak self] in
+            guard let self, self.voiceMode, self.voiceModeSession == session else { return }
+            self.bar.transcribing()
+        }
+        dictation.start(file: file, choice: choice,
+                        vocabulary: store.string(forKey: "tinyVocabulary") ?? "")
+    }
+
+    private func scheduleVoiceTurnCommit(after delay: TimeInterval, session: UUID) {
+        voiceTurnTimer?.invalidate()
+        let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.voiceMode, self.voiceModeSession == session else { return }
+                self.commitVoiceTurn()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        voiceTurnTimer = t
+    }
+
+    private func commitVoiceTurn() {
+        voiceTurnTimer?.invalidate()
+        voiceTurnTimer = nil
+        guard voiceMode, let session = voiceModeSession else { return }
+        let text = bar.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        stopDictation()
+        if !talkingToPet && brain.app != nil {
+            endVoiceMode()
+            send(text)
+            return
+        }
+        bar.statusHint = "Thinking…"
+        ask(text) { [weak self] answer, problem in
+            guard let self, self.voiceMode, self.bar.mode == .compose, self.voiceModeSession == session else { return }
+            if problem != nil {
+                self.endVoiceMode()
+                return
+            }
+            if self.speakVoiceReplies, let answer, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                self.bar.statusHint = "Speaking…"
+                self.speaker.speak(answer, pet: self.store.string(forKey: "pet")) { [weak self] in
+                    guard let self, self.voiceMode, self.bar.mode == .compose, self.voiceModeSession == session else { return }
+                    self.startVoiceListening()
+                }
+            } else {
+                self.startVoiceListening()
+            }
         }
     }
 
@@ -772,10 +920,14 @@ final class Pet: NSObject, NSWindowDelegate {
     func startListening(file: URL? = nil) {
         let before = bar.field.stringValue.trimmingCharacters(in: .whitespaces)
         dictation.onText = { [weak self] heard in self?.bar.setText(before.isEmpty ? heard : before + " " + heard) }
+        dictation.onEndOfTurn = {}
+        bar.statusHint = nil
         bar.micIsOn = false
         bar.listening = true
         dictation.onReady = { [weak self] in self?.bar.micIsOn = true }
-        dictation.start(file: file)
+        dictation.onTranscribing = { [weak self] in self?.bar.transcribing() }
+        dictation.start(file: file, choice: DictationEngine.selected(store),
+                        vocabulary: store.string(forKey: "tinyVocabulary") ?? "")
     }
 
     func talk() {

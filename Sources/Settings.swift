@@ -310,7 +310,9 @@ private struct AdvancedSettings: View {
             feature(.screen, $screen) {} footer: {
                 Text("Without it, the screenshot button lets you click a window or a screen to send. If you just allowed it, quit and open Code Cat again.")
             }
-            feature(.dictation, $dictation) {} footer: { EmptyView() }
+            feature(.dictation, $dictation) {
+                if dictation { SpeechOptions() }
+            } footer: { EmptyView() }
             feature(.music, $beat) {} footer: {
                 if !music { Text("Works while Bob along when music plays is on, in General.") }
             }
@@ -377,6 +379,57 @@ private struct AdvancedSettings: View {
             if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { actions.turnOn(.dictation) }
             else { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) }
         case .music, .browse, .actions: break
+        }
+    }
+}
+
+private struct SpeechOptions: View {
+    @AppStorage(DictationEngine.key) private var selection = DictationEngine.apple
+    @AppStorage("tinyVocabulary") private var vocabulary = ""
+    private let setup = DictationSetup.shared
+
+    var body: some View {
+        let _ = setup.version
+        let tinySizeMB = Int((Double(DictationEngine.tinyDownloadBytes) / 1_000_000).rounded())
+        Picker("Speech recognition", selection: $selection) {
+            Text(DictationEngine.apple.title).tag(DictationEngine.apple)
+            let suffix = DictationEngine.tiny.installed ? "" : " (\(tinySizeMB) MB)"
+            Text(DictationEngine.tiny.title + suffix).tag(DictationEngine.tiny)
+        }
+        .onAppear {
+            if selection == .tiny && !DictationEngine.tiny.installed { setup.start(.tiny) }
+        }
+        .onChange(of: selection) {
+            if selection == .tiny {
+                setup.start(.tiny)
+            } else {
+                setup.cancel()
+                Task { await LocalSpeech.shared.release() }
+            }
+        }
+        if selection == .tiny {
+            if setup.loading {
+                HStack {
+                    ProgressView(setup.status)
+                    Spacer()
+                    Button("Cancel") {
+                        setup.cancel()
+                        selection = .apple
+                    }
+                }
+            } else if let problem = setup.error {
+                Text(problem).foregroundStyle(.secondary)
+                Button("Retry Download") { setup.start(.tiny) }
+            } else if DictationEngine.tiny.installed {
+                ButtonRow("Model") {
+                    Button("Remove TinyASR Model…") { setup.removeTinyModel() }
+                }
+            }
+            TextField("Vocabulary", text: $vocabulary, prompt: Text("Code Cat, SwiftUI, GitHub"))
+            Text("Live English dictation on this Mac. Downloads once when selected. Tap again to finish.")
+                .font(.caption).foregroundStyle(.secondary)
+            Link("TinyASR details and license", destination: URL(string: "https://github.com/dkaraush/tinyasr")!)
+                .font(.caption)
         }
     }
 }
