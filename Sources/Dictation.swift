@@ -213,8 +213,11 @@ final class Dictation {
 
 /// Speaks replies aloud during hands-free voice mode.
 @MainActor
-final class VoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate {
+final class VoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     private let synth = AVSpeechSynthesizer()
+    private let voices = CharacterVoices()
+    private var rendering: Task<Void, Never>?
+    private var player: AVAudioPlayer?
     private var activeUtterance: ObjectIdentifier?
     private var onDone: (() -> Void)?
 
@@ -223,20 +226,45 @@ final class VoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         synth.delegate = self
     }
 
-    func speak(_ text: String, onDone: @escaping () -> Void) {
+    func prepare() {
+        voices.prepare()
+    }
+
+    func speak(_ text: String, pet: String?, onDone: @escaping () -> Void) {
         stop()
         let cleaned = Self.plainSpeech(text)
         guard !cleaned.isEmpty else {
             onDone()
             return
         }
+        self.onDone = onDone
+        let voice = CharacterVoices.voice(for: pet)
+        rendering = Task { [weak self, voices] in
+            let audio = await voices.render(cleaned, voice: voice)
+            guard !Task.isCancelled, let self else { return }
+            self.rendering = nil
+            if let audio, let player = try? AVAudioPlayer(data: audio) {
+                player.delegate = self
+                if player.play() {
+                    self.player = player
+                    return
+                }
+            }
+            self.speakWithApple(cleaned)
+        }
+    }
+
+    private func speakWithApple(_ cleaned: String) {
         let utterance = AVSpeechUtterance(string: cleaned)
         activeUtterance = ObjectIdentifier(utterance)
-        self.onDone = onDone
         synth.speak(utterance)
     }
 
     func stop() {
+        rendering?.cancel()
+        rendering = nil
+        player?.stop()
+        player = nil
         activeUtterance = nil
         onDone = nil
         if synth.isSpeaking || synth.isPaused {
@@ -244,8 +272,25 @@ final class VoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let id = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.player, ObjectIdentifier(current) == id else { return }
+            self.finish()
+        }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        audioPlayerDidFinishPlaying(player, successfully: false)
+    }
+
     private func finish(_ utterance: AVSpeechUtterance) {
         guard activeUtterance == ObjectIdentifier(utterance) else { return }
+        finish()
+    }
+
+    private func finish() {
+        player = nil
         let callback = onDone
         activeUtterance = nil
         onDone = nil

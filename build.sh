@@ -15,10 +15,15 @@ A="$APP/Contents"
 mkdir -p "$A/MacOS" "$A/Resources"
 step "Compiling Code Cat"
 run ./tools/tinyasr/tinyasr.sh "$A" "$SRC"
+fluid="$HOME/Library/Caches/Code Cat/FluidAudio/07346bf506b60968f88054d58d21e2e0fd66417a"
+run bash tools/fluidaudio.sh "$fluid" "$A"
+objects="$fluid/.build-tts/release"
 # Compiled from a copy, so saving a file mid-build is harmless.
 cp Sources/*.swift "$SRC/"
 run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 \
   -I "$SRC" "$SRC/libtinyasr.a" -import-objc-header "$SRC/tinyasr.h" \
+  -I "$objects" -I "$fluid/Sources/FastClusterWrapper/include" -I "$fluid/Sources/MachTaskSelfWrapper/include" \
+  "$objects"/*.o -lc++ \
   "$SRC"/*.swift -o "$A/MacOS/CodeCat"
 step "Copying art and pets"
 copy_resources() {

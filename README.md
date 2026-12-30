@@ -148,6 +148,8 @@ Build with `./build.sh`. In **Settings › Advanced**, enable **Dictate in her t
 
 In the text box, tap the **mic** button to dictate (tap again to finish; typing, sending or closing cancels). Tap the **waveform** button next to it to start **Voice mode**, which listens hands-free, auto-sends after a pause (using TinyASR's end-of-turn detection when active), speaks replies aloud for in-bubble assistants (Apple Intelligence, Ollama, Another server, or Talk to your pet), and keeps listening for your next turn. Audio stays in memory on this Mac. TinyASR's optional Vocabulary field helps with names and technical terms, and you can remove its downloaded model from Settings at any time.
 
+Voice mode uses [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) through [FluidAudio](https://github.com/FluidInference/FluidAudio) for English replies. Each bundled pet has its own voice. Added pets get a consistent voice based on their sprite sheet path. The first voice session downloads the model and voice files from Hugging Face. While the model loads or if synthesis fails, Code Cat uses macOS speech. Once cached, speech runs locally. Building requires Swift 6.2 or later.
+
 To compare the same English recording across both engines, run this from the checkout after building.
 
 ```bash

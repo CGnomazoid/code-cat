@@ -810,6 +810,7 @@ final class Pet: NSObject, NSWindowDelegate {
             voiceMode = true
             voiceModeSession = UUID()
             bar.voiceMode = true
+            if speakVoiceReplies { speaker.prepare() }
             startVoiceListening()
         }
     }
@@ -894,7 +895,7 @@ final class Pet: NSObject, NSWindowDelegate {
             }
             if self.speakVoiceReplies, let answer, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 self.bar.statusHint = "Speaking…"
-                self.speaker.speak(answer) { [weak self] in
+                self.speaker.speak(answer, pet: self.store.string(forKey: "pet")) { [weak self] in
                     guard let self, self.voiceMode, self.bar.mode == .compose, self.voiceModeSession == session else { return }
                     self.startVoiceListening()
                 }
