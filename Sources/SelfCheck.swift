@@ -17,12 +17,33 @@ extension Pet {
             v.layer?.render(in: c)
             try? big.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name).png"))
         }
+        let defaultVoice = CharacterVoices.voice(for: nil, in: store)
+        CharacterVoices.save("af_nova", for: "test-pet", in: store)
+        expect("voice selection belongs to one pet", CharacterVoices.voice(for: "test-pet", in: store) == "af_nova"
+            && CharacterVoices.voice(for: nil, in: store) == defaultVoice)
+        store.removeObject(forKey: "petVoices")
         func bare(_ m: Bar.Mode) { bar.apply(m); layoutBar(animated: false) }
         sit(); bare(.handle); shot("1-handle")
         bare(.buttons); show(sprites.frame(.idle, 2)); shot("2-buttons")
+        bar.onAssistant(); layoutBar(animated: false)
+        expect("assistant opens its actions", bar.mode == .assistant)
+        shot("2-assistant")
         let hadVoice = bar.hasVoice
         bar.hasVoice = !hadVoice; layoutBar(animated: false); shot("2-buttons-\(hadVoice ? "no-voice" : "voice")")
         bar.hasVoice = hadVoice; layoutBar(animated: false)
+        bar.onAssistant(); layoutBar(animated: false)
+        expect("assistant returns to pet actions", bar.mode == .buttons)
+        bare(.compose)
+        sit()
+        bar.voiceMode = true
+        bar.listening = true
+        bar.setText("What should we do today?")
+        for index in 0..<55 { bar.meter(abs(sin(CGFloat(index) * 0.4)) * 0.8) }
+        shot("2-voice")
+        bar.listening = false
+        bar.voiceMode = false
+        bar.setText("")
+        bare(.handle)
         for (n, s) in ["The cat's", "The cat's eyes follow", "The cat's eyes follow the cursor right"].enumerated() {
             bar.field.stringValue = s
             bar.apply(.handle); compose(); layoutBar(animated: false)
@@ -32,10 +53,32 @@ extension Pet {
             shot("\(n + 3)-typing")
         }
         if let audio {
+            let useTiny = ProcessInfo.processInfo.environment["CHECK_TINYASR"] == "1"
+            if useTiny {
+                do { try await DictationEngine.tiny.prepare() }
+                catch { print("FAIL TinyASR", error.localizedDescription); exit(1) }
+            }
+            store.set((useTiny ? DictationEngine.tiny : .apple).rawValue, forKey: DictationEngine.key)
             bar.setText("")
             startListening(file: URL(fileURLWithPath: audio))
+            var updates = 0
+            var failure: Error?
+            let render = dictation.onText, stopped = dictation.onStop
+            dictation.onText = { updates += 1; render($0) }
+            dictation.onStop = { failure = $0; stopped($0) }
             while dictation.listening { try? await Task.sleep(for: .milliseconds(50)) }
+            dictation.onStop = stopped
+            dictation.onText = render
             print("heard", bar.field.stringValue)
+            if useTiny, let failure { print("FAIL TinyASR", failure.localizedDescription); exit(1) }
+            if useTiny, ProcessInfo.processInfo.environment["CHECK_STREAMING"] == "1", updates < 2 {
+                print("FAIL TinyASR produced no partial transcript")
+                exit(1)
+            }
+            if useTiny && bar.field.stringValue.isEmpty {
+                print("FAIL TinyASR", bar.field.placeholderAttributedString?.string ?? "")
+                exit(1)
+            }
             shot("6-dictated")
         }
         // Two minutes of sitting alone, with the mouse still.
@@ -407,6 +450,19 @@ extension Pet {
             bar.micIsOn = false; bar.listening = true; let early = bar.field.placeholderAttributedString?.string
             bar.micIsOn = true; let on = bar.field.placeholderAttributedString?.string; bar.listening = false
             expect("only says Listening once the microphone is on", early == "Getting ready…" && on == "Listening…")
+            bar.micIsOn = true; bar.listening = true; bar.askWho = "Claude"
+            let savedBrain = brain; brain = .apple; bar.askWho = "Apple Intelligence"
+            send("/new")
+            let afterSlashHint = bar.field.placeholderAttributedString?.string
+            expect("clears Listening hint after sending a slash command", !bar.listening && afterSlashHint == "Ask Apple Intelligence")
+            brain = savedBrain
+            bar.voiceMode = true; bar.statusHint = "Thinking…"
+            let thinkingHint = bar.field.placeholderAttributedString?.string
+            bar.voiceMode = false
+            let afterVoiceHint = bar.field.placeholderAttributedString?.string
+            expect("voice mode shows Thinking and restores Ask hint when ended", thinkingHint == "Thinking…" && afterVoiceHint == "Ask \(bar.askWho)")
+            expect("only Apple Speech and TinyASR are available, defaulting to Apple", DictationEngine.allCases == [.apple, .tiny] && DictationEngine.selected(UserDefaults(suiteName: "codecat-default-check-\(getpid())")!) == .apple)
+            expect("plainSpeech strips markdown", VoiceSpeaker.plainSpeech("**Hello** `world` [link](https://example.com)") == "Hello world link")
             sit()
         }
         do { // Full screen: she steps out, except over the apps you pick.
@@ -898,8 +954,10 @@ extension Pet {
             }
             // Settings wears the same colors.
             welcome.close()
-            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true)] {
+            let dictation = store.object(forKey: "advDictation")
+            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true), (9, .claude, true)] {
                 store.set(b.rawValue, forKey: "brain"); brainChanged()
+                if tab == SettingsView.Page.voice.rawValue { store.set(true, forKey: "advDictation") }
                 showSettings(tab: tab)
                 settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 try? await Task.sleep(for: .milliseconds(700))
@@ -918,6 +976,7 @@ extension Pet {
             }
             store.set(first, forKey: "brain"); brainChanged()
             await checkHand(into: dir)
+            store.set(dictation, forKey: "advDictation")
             let kept = ["welcomed", "scale", "purr", "hand"].map { ($0, store.object(forKey: $0)) }
             store.set(2.0, forKey: "scale"); store.set(true, forKey: "welcomed"); store.set("x", forKey: "pet"); store.set(false, forKey: "purr"); store.set("dark", forKey: "hand")
             forgetSignUp()
@@ -1065,6 +1124,7 @@ extension Pet {
             testClock = nil
             expect("lives happily as the pet", anim == nil || !loops)
         } catch { print("FAIL", error.localizedDescription) }
+        welcome.close() // The guide blocks browsing while it is open.
         checkDemos(into: dir)
         checkBrowsing(into: dir)
         let odd = PetMaker.prompt(name: "Mo\nchi & \"Co\"", details: "50% fluff + 1 tooth? #1", style: "Pixel art")
@@ -1849,6 +1909,7 @@ extension Pet {
                 await picture(of: settings.content?.superview, dir + "/update-settings-\(name).png")
                 settings.close()
             }
+            stopRunning() // Finish the trip back from Settings before testing other interruptions.
             // By herself.
             store.set(true, forKey: "autoUpdate"); u.nextLook = 0
             welcome.close(); bar.apply(.compose); bar.setText("dear") // a draft, since the box closes when another window comes forward
@@ -1910,5 +1971,45 @@ extension Pet {
         guard let v = view, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return print("FAIL no picture for", path) }
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+    }
+}
+
+extension Dictation {
+    /// Feed identical audio as fast as possible, without opening a microphone or sending text.
+    static func compare(file: URL, names: [String]) async -> Bool {
+        let choices = names.isEmpty ? DictationEngine.allCases : names.compactMap(DictationEngine.init(rawValue:))
+        guard names.isEmpty || choices.count == names.count else {
+            print("Choose from", DictationEngine.allCases.map(\.rawValue).joined(separator: ", "))
+            return false
+        }
+        guard FileManager.default.isReadableFile(atPath: file.path) else { print("Cannot read", file.path); return false }
+        var ok = true
+        for choice in choices {
+            await LocalSpeech.shared.release()
+            print("Preparing", choice.title)
+            do { try await choice.prepare() }
+            catch { print("FAIL", error.localizedDescription); ok = false; continue }
+            for pass in 1...2 {
+                let test = Dictation()
+                var text = ""
+                var first: Int?
+                var error: Error?
+                let start = ProcessInfo.processInfo.systemUptime
+                func elapsed() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+                test.onText = { words in
+                    text = words
+                    if first == nil && !words.isEmpty { first = elapsed() }
+                }
+                await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                    test.onStop = { error = $0; done.resume() }
+                    test.start(file: file, choice: choice)
+                }
+                if let error { print("FAIL", error.localizedDescription); ok = false; break }
+                if text.isEmpty { print("FAIL empty transcript"); ok = false; break }
+                print("\(choice.title) pass \(pass)  first text \(first ?? 0) ms  total \(elapsed()) ms")
+                print(text)
+            }
+        }
+        return ok
     }
 }

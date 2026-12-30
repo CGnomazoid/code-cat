@@ -14,9 +14,17 @@ APP="$STAGE/Code Cat.app"
 A="$APP/Contents"
 mkdir -p "$A/MacOS" "$A/Resources"
 step "Compiling Code Cat"
+run ./tools/tinyasr/tinyasr.sh "$A" "$SRC"
+fluid="$HOME/Library/Caches/Code Cat/FluidAudio/07346bf506b60968f88054d58d21e2e0fd66417a"
+run bash tools/fluidaudio.sh "$fluid" "$A"
+objects="$fluid/.build-tts/release"
 # Compiled from a copy, so saving a file mid-build is harmless.
 cp Sources/*.swift "$SRC/"
-run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
+run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 \
+  -I "$SRC" "$SRC/libtinyasr.a" -import-objc-header "$SRC/tinyasr.h" \
+  -I "$objects" -I "$fluid/Sources/FastClusterWrapper/include" -I "$fluid/Sources/MachTaskSelfWrapper/include" \
+  "$objects"/*.o -lc++ \
+  "$SRC"/*.swift -o "$A/MacOS/CodeCat"
 step "Copying art and pets"
 copy_resources() {
   cp -R Resources/* "$A/Resources/"  # -R for the assistant-icons folder
@@ -56,8 +64,12 @@ cat > "$A/Info.plist" <<'P'
 <key>NSAudioCaptureUsageDescription</key><string>Code Cat listens to your music app only to follow the beat and how loud it gets, so your pet can bob along. Nothing is recorded.</string>
 <key>NSMicrophoneUsageDescription</key><string>Code Cat listens only while you dictate. Your speech is turned into text on this Mac.</string>
 <key>NSAppleEventsUsageDescription</key><string>Code Cat asks your music app to shuffle only when you press Demo next to Bob along when music plays. With Browse along with you on, it asks your browser only for the address of the page in front, so your pet can browse the same site on its phone. With Do things on your Mac on, it asks System Events to switch Dark or Light Mode, and Music to play, pause or skip, only when you say yes.</string>
+<key>NSAppleMusicUsageDescription</key><string>With Do things on your Mac on, Code Cat plays songs from Apple Music when you ask your pet for one that isn't in your library.</string>
 </dict></plist>
 P
+# MusicKit only works under a bundle ID registered with the MusicKit App Service (see MUSICKIT.md).
+# Try it with: BUNDLE_ID=com.cgnomazoid.codecat ./build.sh   (a different ID starts with fresh settings)
+[[ -n "$BUNDLE_ID" ]] && run plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$A/Info.plist"
 # Releases set VERSION and BUILD. Builds made here take the newest release's number (build 1), so Settings
 # shows the real version and only offers an update when there's a newer one.
 [[ -z "$VERSION" ]] && GIT_TERMINAL_PROMPT=0 git fetch -q --tags origin 2>/dev/null || true  # release tags live on main

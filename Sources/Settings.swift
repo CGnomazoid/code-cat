@@ -10,6 +10,7 @@ struct SettingsActions {
     var resize: (Double) -> Void
     var toggled: () -> Void
     var usePet: (PetShelf.Entry?) -> Void
+    let voices: CharacterVoices
     var petName: () -> String
     var rename: (String) -> Void
     var gender: () -> Gender
@@ -41,7 +42,7 @@ struct SettingsView: View {
     /// The sidebar's pages, in sidebar order. The numbers are the tabs that showSettings(tab:) opens, so they never change:
     /// Updates came later and got the next free one.
     enum Page: Int, CaseIterable, Hashable {
-        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, advanced = 4, feedback = 7, support = 8, developer = 5
+        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, voice = 9, advanced = 4, feedback = 7, support = 8, developer = 5
 
         var name: String {
             switch self {
@@ -50,6 +51,7 @@ struct SettingsView: View {
             case .pet: "Pet"
             case .agents: "Coding Agents"
             case .updates: "Updates"
+            case .voice: "Voice Mode"
             case .advanced: "Advanced"
             case .feedback: "Feedback"
             case .support: "Support the Developer"
@@ -64,6 +66,7 @@ struct SettingsView: View {
             case .pet: "cat"
             case .agents: "terminal"
             case .updates: "arrow.triangle.2.circlepath"
+            case .voice: "waveform"
             case .advanced: "switch.2"
             case .feedback: "exclamationmark.bubble"
             case .support: "heart"
@@ -79,6 +82,7 @@ struct SettingsView: View {
             case .pet: (0xF0701E, 0xDB5512)
             case .agents: (0x4A3A30, 0x20160F)
             case .updates: (0x9A66EC, 0x7A48D2)
+            case .voice: (0x30B9BB, 0x168D9C)
             case .advanced: (0xB65FD0, 0x9545B2)
             case .feedback: (0xD9882B, 0xBF6C12)
             case .support: (0xEE4C1E, 0xCF3A10)
@@ -109,6 +113,7 @@ struct SettingsView: View {
                 case .pet: PetSettings(store: store, actions: actions)
                 case .agents: CodeSettings()
                 case .updates: Form { UpdateSettings(updates: actions.updates, update: actions.update) }.formStyle(.grouped)
+                case .voice: VoiceSettings(actions: actions)
                 case .advanced: AdvancedSettings(actions: actions)
                 case .feedback: FeedbackSettings(store: store)
                 case .support: SupportSettings(actions: actions)
@@ -282,7 +287,6 @@ private struct AdvancedSettings: View {
     let actions: SettingsActions
     @AppStorage("advPress") private var press = false
     @AppStorage("advScreen") private var screen = false
-    @AppStorage("advDictation") private var dictation = false
     @AppStorage("beat") private var beat = false
     @AppStorage("advBrowse") private var browse = false
     @AppStorage("advActions") private var macActions = false
@@ -310,7 +314,6 @@ private struct AdvancedSettings: View {
             feature(.screen, $screen) {} footer: {
                 Text("Without it, the screenshot button lets you click a window or a screen to send. If you just allowed it, quit and open Code Cat again.")
             }
-            feature(.dictation, $dictation) {} footer: { EmptyView() }
             feature(.music, $beat) {} footer: {
                 if !music { Text("Works while Bob along when music plays is on, in General.") }
             }
@@ -342,7 +345,7 @@ private struct AdvancedSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [press, screen, dictation, beat, browse, macActions, autoSend]) { actions.toggled() }
+        .onChange(of: [press, screen, beat, browse, macActions, autoSend]) { actions.toggled() }
         .task(id: brain) {
             while !Task.isCancelled {
                 let now = Set(Advanced.Feature.allCases.filter { $0 == .press ? app.trusted : Advanced.allowed($0) })
@@ -372,11 +375,103 @@ private struct AdvancedSettings: View {
         switch f {
         case .press: actions.allowAccess()
         case .screen: actions.allowScreen()
-        case .dictation:
-            // The Mac asks only once. After a no, it's the switch in System Settings.
-            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { actions.turnOn(.dictation) }
-            else { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) }
-        case .music, .browse, .actions: break
+        case .dictation, .music, .browse, .actions: break
+        }
+    }
+}
+
+private struct VoiceSettings: View {
+    let actions: SettingsActions
+    @AppStorage("advDictation") private var dictation = false
+    @State private var allowed = Advanced.allowed(.dictation)
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: Binding(get: { dictation }, set: {
+                    if $0 { actions.turnOn(.dictation) } else { dictation = false }
+                })) {
+                    Text(Advanced.Feature.dictation.title)
+                    Text(Advanced.Feature.dictation.about)
+                }
+                if dictation {
+                    ButtonRow("Microphone") {
+                        if allowed {
+                            Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else {
+                            Button("Allow…") {
+                                if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+                                    actions.turnOn(.dictation)
+                                } else {
+                                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+                                }
+                            }
+                        }
+                    }
+                    SpeechOptions()
+                }
+            } footer: {
+                Text("Voice Mode downloads Kokoro for your pet’s voice on first use. Your Mac reads replies while it’s loading.")
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: dictation) { actions.toggled() }
+        .task {
+            while !Task.isCancelled {
+                allowed = Advanced.allowed(.dictation)
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+}
+
+private struct SpeechOptions: View {
+    @AppStorage(DictationEngine.key) private var selection = DictationEngine.apple
+    @AppStorage("tinyVocabulary") private var vocabulary = ""
+    private let setup = DictationSetup.shared
+
+    var body: some View {
+        let _ = setup.version
+        let tinySizeMB = Int((Double(DictationEngine.tinyDownloadBytes) / 1_000_000).rounded())
+        Picker("Speech recognition", selection: $selection) {
+            Text(DictationEngine.apple.title).tag(DictationEngine.apple)
+            let suffix = DictationEngine.tiny.installed ? "" : " (\(tinySizeMB) MB)"
+            Text(DictationEngine.tiny.title + suffix).tag(DictationEngine.tiny)
+        }
+        .onAppear {
+            if selection == .tiny && !DictationEngine.tiny.installed { setup.start(.tiny) }
+        }
+        .onChange(of: selection) {
+            if selection == .tiny {
+                setup.start(.tiny)
+            } else {
+                setup.cancel()
+                Task { await LocalSpeech.shared.release() }
+            }
+        }
+        if selection == .tiny {
+            if setup.loading {
+                HStack {
+                    ProgressView(setup.status)
+                    Spacer()
+                    Button("Cancel") {
+                        setup.cancel()
+                        selection = .apple
+                    }
+                }
+            } else if let problem = setup.error {
+                Text(problem).foregroundStyle(.secondary)
+                Button("Retry Download") { setup.start(.tiny) }
+            } else if DictationEngine.tiny.installed {
+                ButtonRow("Model") {
+                    Button("Remove TinyASR Model…") { setup.removeTinyModel() }
+                }
+            }
+            TextField("Vocabulary", text: $vocabulary, prompt: Text("Code Cat, SwiftUI, GitHub"))
+            Text("Live English dictation on this Mac. Downloads once when selected. Tap again to finish.")
+                .font(.caption).foregroundStyle(.secondary)
+            Link("TinyASR details and license", destination: URL(string: "https://github.com/dkaraush/tinyasr")!)
+                .font(.caption)
         }
     }
 }
@@ -476,6 +571,66 @@ private struct BrainSettings: View {
     }
 }
 
+private struct VoicePicker: View {
+    let store: UserDefaults
+    let pet: String?
+    let voices: CharacterVoices
+    @State private var pending = ""
+    @State private var confirm = false
+    @State private var downloading = false
+    @State private var failed = false
+    @State private var selected: String
+
+    init(store: UserDefaults, pet: String?, voices: CharacterVoices) {
+        self.store = store
+        self.pet = pet
+        self.voices = voices
+        _selected = State(initialValue: CharacterVoices.voice(for: pet, in: store))
+    }
+
+    var body: some View {
+        Picker("Voice", selection: Binding(get: { selected }, set: choose)) {
+            ForEach(CharacterVoices.choices, id: \.self) { voice in
+                Text(CharacterVoices.name(voice)).tag(voice)
+            }
+        }
+        .disabled(downloading)
+        .onAppear { selected = CharacterVoices.voice(for: pet, in: store) }
+        .alert("Download the voice model?", isPresented: $confirm) {
+            Button("Download") { download() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Code Cat will download Kokoro and the selected voice from Hugging Face. Speech runs on your Mac.")
+        }
+        .alert("Couldn't load the voice", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check your connection and try again. Your pet's previous voice is still selected.")
+        }
+        if downloading {
+            ProgressView("Preparing " + CharacterVoices.name(pending) + "…").controlSize(.small)
+        }
+    }
+
+    private func choose(_ voice: String) {
+        guard voice != selected else { return }
+        pending = voice
+        if voices.prepared.contains(voice) { download() }
+        else { confirm = true }
+    }
+
+    private func download() {
+        downloading = true
+        let voice = pending
+        Task {
+            defer { downloading = false }
+            guard await voices.prepare(voice) else { failed = true; return }
+            CharacterVoices.save(voice, for: pet, in: store)
+            selected = voice
+        }
+    }
+}
+
 private struct PetSettings: View {
     let store: UserDefaults
     @State private var name = ""
@@ -494,6 +649,7 @@ private struct PetSettings: View {
                 TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
                 LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
                 if hasHand { HandPicker(changed: actions.handChanged) }
+                VoicePicker(store: store, pet: chosen, voices: actions.voices).id(chosen)
             }
             BubbleSettings()
             Section("Pets") { row(nil); ForEach(builtIn, id: \.sheet) { row($0) } }

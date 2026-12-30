@@ -128,7 +128,7 @@ If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee
 
 ## For developers
 
-It's all Swift with no dependencies. You need a Mac with an Apple chip on macOS 26 or later, and Xcode or its command line tools.
+The app is written in Swift and bundles a local speech engine. You need a Mac with an Apple chip on macOS 26 or later, and Xcode or its command line tools.
 
 ```bash
 git clone https://github.com/CGnomazoid/code-cat.git
@@ -136,6 +136,31 @@ cd code-cat
 git checkout nightly        # where new work lands; main is the release
 ./make-dmg.sh               # builds, signs and packages Code Cat.dmg (./build.sh just builds the app)
 ```
+
+### On-device dictation and voice mode
+
+Build with `./build.sh`. In **Settings › Advanced**, enable **Dictate in her text box** and choose **Speech recognition**. **Apple Speech** is the default. Switching to **[TinyASR](https://github.com/dkaraush/tinyasr)** downloads its models once (~35 MB), verifies their SHA-256 checksums and saves them in `~/Library/Application Support/Code Cat/TinyASR/` (nothing extra is bundled inside the app).
+
+| Engine | When text appears | Model download |
+| --- | --- | --- |
+| Apple Speech | Live, in your system language when supported | Managed by macOS |
+| [TinyASR](https://github.com/dkaraush/tinyasr) | Live English with a second pass for corrections | 35 MB on demand |
+
+In the text box, tap the **mic** button to dictate (tap again to finish; typing, sending or closing cancels). Tap the **waveform** button next to it to start **Voice mode**, which listens hands-free, auto-sends after a pause (using TinyASR's end-of-turn detection when active), speaks replies aloud for in-bubble assistants (Apple Intelligence, Ollama, Another server, or Talk to your pet), and keeps listening for your next turn. Audio stays in memory on this Mac. TinyASR's optional Vocabulary field helps with names and technical terms, and you can remove its downloaded model from Settings at any time.
+
+Voice mode uses [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) through [FluidAudio](https://github.com/FluidInference/FluidAudio) for English replies. Each bundled pet has its own voice. Added pets get a consistent voice based on their sprite sheet path. The first voice session downloads the model and voice files from Hugging Face. While the model loads or if synthesis fails, Code Cat uses macOS speech. Once cached, speech runs locally. Building requires Swift 6.2 or later.
+
+To compare the same English recording across both engines, run this from the checkout after building.
+
+```bash
+"Code Cat.app/Contents/MacOS/CodeCat" --compare-dictation /path/to/english.wav
+```
+
+Append `apple` or `tiny` to test only one engine. Each runs twice with no custom vocabulary. The command prints the transcript, time to first text and total milliseconds. It feeds the file as fast as possible. The second run helps separate model startup from processing time. Use the mic to judge live lag. The command leaves your selected engine unchanged.
+
+The first Apple Silicon build builds TinyASR with a private, checksum-verified Rust toolchain cached under `~/Library/Caches/Code Cat/`. No system Rust installation is required.
+
+### Releases
 
 Work goes to `nightly`; merging into `main` builds, signs and publishes a release. Changes that only touch the website (`docs/`), docs or `tools/` don't make a release. Builds from anything but `main` get a Developer page in Settings with a reset button. To publish a release from your Mac instead, run `./release.sh`: it asks for the version, title and notes, builds a signed, notarized DMG from `main`, checks it and publishes it (needs `gh` signed in, the Developer ID certificate in your keychain and a notary profile; see [SIGNING.md](SIGNING.md)).
 
@@ -169,7 +194,7 @@ A `.codepet` is a zip holding `spritesheet.png` or `.webp` (or a `pet.json` with
 
 - Voice finds its button by its English name, so it won't work if Claude or ChatGPT is in another language, and an app update could break it or the paste.
 - She also looks over when you open Notification Center yourself.
-- Dictation only works in languages Apple supports. Apple Intelligence reads screenshots only on macOS 27 or later.
+- Available dictation languages depend on the selected engine. Apple Intelligence reads screenshots only on macOS 27 or later.
 
 </details>
 

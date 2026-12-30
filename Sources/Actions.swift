@@ -87,7 +87,7 @@ enum MacActions {
     struct Plan: Sendable {
         let says: String   // "Open Safari"
         var asks = false   // only shortcuts, since a shortcut can do anything
-        let run: @MainActor @Sendable () -> String
+        let run: @MainActor @Sendable () async -> String
     }
 
     @MainActor static func plan(_ kind: Kind, _ detail: String) async -> Plan? {
@@ -136,13 +136,22 @@ enum MacActions {
             guard !d.isEmpty else {
                 return Plan(says: "Play Music") { appleScript("tell application \"Music\" to play") ? "Music is playing." : musicTrouble }
             }
-            return Plan(says: "Play “\(d)” in Music") { playInMusic(d) }
+            return Plan(says: "Play “\(d)”") { await playInMusic(d) }
         case .pauseMusic:
-            return Plan(says: "Pause Music") { appleScript("tell application \"Music\" to pause") ? "Paused." : musicTrouble }
+            return Plan(says: "Pause the music") {
+                if CatalogMusic.isPlaying { CatalogMusic.pause(); return "Paused." }
+                return appleScript("tell application \"Music\" to pause") ? "Paused." : musicTrouble
+            }
         case .nextTrack:
-            return Plan(says: "Skip to the next song") { appleScript("tell application \"Music\" to next track") ? "Skipped." : musicTrouble }
+            return Plan(says: "Skip to the next song") {
+                if CatalogMusic.isPlaying { return await CatalogMusic.next() ? "Skipped." : "That was the last one." }
+                return appleScript("tell application \"Music\" to next track") ? "Skipped." : musicTrouble
+            }
         case .previousTrack:
-            return Plan(says: "Go back a song") { appleScript("tell application \"Music\" to previous track") ? "Went back." : musicTrouble }
+            return Plan(says: "Go back a song") {
+                if CatalogMusic.isPlaying { return await CatalogMusic.previous() ? "Went back." : "That was the first one." }
+                return appleScript("tell application \"Music\" to previous track") ? "Went back." : musicTrouble
+            }
         case .runShortcut:
             let all = await shortcuts()
             let want = d.lowercased()
@@ -157,8 +166,9 @@ enum MacActions {
 
     static let musicTrouble = "Music didn't answer. The Mac may need Code Cat allowed for Music in System Settings > Privacy & Security > Automation."
 
-    /// A song, then a playlist, then an artist from their library. Anything else opens a search in Music for them to press play.
-    @MainActor static func playInMusic(_ what: String) -> String {
+    /// Their library first (a song, playlist or artist, in the Music app). Then Apple Music's catalog with MusicKit. Without
+    /// MusicKit, the exact song opens in Music for them to press play, and only as a last resort a search.
+    @MainActor static func playInMusic(_ what: String) async -> String {
         let q = what.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         let script = """
         tell application "Music"
@@ -183,8 +193,10 @@ enum MacActions {
         """
         var problem: NSDictionary?
         let said = NSAppleScript(source: script)?.executeAndReturnError(&problem).stringValue ?? ""
+        if problem == nil, !said.isEmpty { return said }
+        if let played = await CatalogMusic.play(what) { return played }
+        if let opened = await CatalogMusic.openInMusic(what) { return opened }
         if problem != nil { return musicTrouble }
-        if !said.isEmpty { return said }
         var c = URLComponents(string: "music://music.apple.com/search")!
         c.queryItems = [.init(name: "term", value: what)]
         guard let u = c.url, NSWorkspace.shared.open(u) else { return "It isn't in their library, and Music's search didn't open." }
@@ -376,6 +388,7 @@ extension MacActions {
                                        (.playMusic, ""), (.playMusic, "Bohemian Rhapsody"), (.pauseMusic, ""), (.nextTrack, ""), (.previousTrack, "")]
             + (await shortcuts()).prefix(3).map { (.runShortcut, $0) } + [(.runShortcut, "no such shortcut")]
         for (k, d) in tries { let p = await plan(k, d); print("plan \(k.rawValue)(\(d)): \(p.map { $0.says + ($0.asks ? "  [asks first]" : "") } ?? "no plan")") }
+        print("\n== Apple Music\n\(await CatalogMusic.check("My Only Vice"))")
         print("\nNo action was run. Turn on Do things on your Mac in Settings > Advanced, then ask your pet, like \"open Safari\".")
     }
 }

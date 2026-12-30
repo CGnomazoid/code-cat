@@ -1,16 +1,22 @@
 import AVFoundation
 import Speech
 
-/// Speech to text with Apple's on-device engine. Nothing is recorded or uploaded.
+/// On-device speech to text. All engines consume the microphone stream in memory.
 @MainActor
 final class Dictation {
     /// Everything heard so far, replaced as the engine refines it.
     var onText: (String) -> Void = { _ in }
     var onStop: (Error?) -> Void = { _ in }
     /// The microphone is on: what's said from now on counts.
+    var onLevel: ((CGFloat) -> Void)?
     var onReady: () -> Void = {}
+    /// The engine thinks the speaker finished a turn (optional, used by voice mode).
+    var onEndOfTurn: () -> Void = {}
+    var onTranscribing: () -> Void = {}
     private(set) var listening = false
 
+    private var activeSession: UUID?
+    private var recording: AsyncStream<[Float]>.Continuation?
     private var engine: AVAudioEngine?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var job: Task<Void, Never>?
@@ -20,43 +26,88 @@ final class Dictation {
     static func microphoneAllowed() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
 
     /// `file` stands in for the microphone in the self-check.
-    func start(file: URL? = nil) {
+    func start(file: URL? = nil, choice: DictationEngine = .apple, vocabulary: String = "") {
         guard !listening else { return }
         listening = true
+        let session = UUID()
+        activeSession = session
         job = Task { [weak self] in
             var problem: Error?
-            do { try await self?.run(file: file) } catch { problem = error }
-            guard !Task.isCancelled else { return }
+            do {
+                try Task.checkCancellation()
+                if choice == .tiny {
+                    try await self?.runLocal(session: session, file: file, vocabulary: vocabulary)
+                } else {
+                    try await self?.run(session: session, file: file)
+                }
+            } catch { problem = error }
+            guard !Task.isCancelled, self?.activeSession == session else { return }
             self?.stop(problem)
         }
     }
 
-    func stop(_ problem: Error? = nil) {
-        guard listening else { return }
-        listening = false
-        job?.cancel(); job = nil
-        input?.finish(); input = nil
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop(); engine = nil
-        onStop(problem)
+    // A mic tap flushes the final words. Typing, sending or closing cancels pending updates.
+    func finish() {
+        guard let recording else { return stop() }
+        stopMicrophone()
+        recording.finish()
+        self.recording = nil
+        onTranscribing()
     }
 
-    private func run(file: URL?) async throws {
+    private func stopMicrophone() {
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        engine = nil
+    }
+
+    func stop(_ problem: Error? = nil) {
+        let wasListening = listening
+        activeSession = nil
+        listening = false
+        job?.cancel()
+        job = nil
+        input?.finish()
+        input = nil
+        recording?.finish()
+        recording = nil
+        stopMicrophone()
+        if wasListening { onStop(problem) }
+    }
+
+    private func isCurrent(_ session: UUID) -> Bool {
+        !Task.isCancelled && activeSession == session
+    }
+
+    private func run(session: UUID, file: URL?) async throws {
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) else {
             throw Problem(errorDescription: "Dictation doesn't support this language")
         }
         let ears = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
         // First use only: macOS may need to fetch its own speech model.
-        if let install = try await AssetInventory.assetInstallationRequest(supporting: [ears]) { try await install.downloadAndInstall() }
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [ears]) {
+            try await install.downloadAndInstall()
+        }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [ears]) else {
             throw Problem(errorDescription: "No usable audio format")
         }
-        try Task.checkCancellation()
+        guard isCurrent(session) else { return }
 
         let analyzer = SpeechAnalyzer(modules: [ears])
         let (stream, feed) = AsyncStream<AnalyzerInput>.makeStream()
         input = feed
-        if let file { try Self.play(file, as: format, into: feed) } else { try listen(as: format, into: feed) }
+        let consume: @Sendable (AVAudioPCMBuffer) -> Void = { feed.yield(AnalyzerInput(buffer: $0)) }
+        if let file {
+            try Self.play(file, as: format, consume: consume)
+            feed.finish()
+        } else {
+            try listen(as: format, consume: consume)
+        }
+        guard isCurrent(session) else {
+            stopMicrophone()
+            feed.finish()
+            return
+        }
         onReady()
         try await analyzer.start(inputSequence: stream)
         if file != nil { try await analyzer.finalizeAndFinishThroughEndOfInput() }
@@ -64,39 +115,96 @@ final class Dictation {
         do {
             var settled = ""
             for try await r in ears.results {
-                try Task.checkCancellation()
+                guard isCurrent(session) else {
+                    await analyzer.cancelAndFinishNow()
+                    return
+                }
                 let words = String(r.text.characters)
-                onText((settled + words).trimmingCharacters(in: .whitespacesAndNewlines))
-                if r.isFinal { settled += words }
+                let combined = (settled + words).trimmingCharacters(in: .whitespacesAndNewlines)
+                onText(combined)
+                if r.isFinal {
+                    settled += words
+                    if !combined.isEmpty { onEndOfTurn() }
+                }
             }
-            try Task.checkCancellation()
+            guard isCurrent(session) else { return }
         } catch {
             await analyzer.cancelAndFinishNow()
             throw error
         }
     }
 
-    private func listen(as format: AVAudioFormat, into feed: AsyncStream<AnalyzerInput>.Continuation) throws {
+    private func runLocal(session: UUID, file: URL?, vocabulary: String) async throws {
+        guard DictationEngine.tiny.installed else {
+            throw Problem(errorDescription: "Download TinyASR in Settings > Voice Mode")
+        }
+        let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+        let (stream, feed) = AsyncStream<[Float]>.makeStream()
+        let consume: @Sendable (AVAudioPCMBuffer) -> Void = { buffer in
+            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            feed.yield(Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength))))
+        }
+        if let file {
+            try Self.play(file, as: format, consume: consume)
+            feed.finish()
+        } else {
+            recording = feed
+            try listen(as: format, consume: consume)
+            guard isCurrent(session) else {
+                stopMicrophone()
+                feed.finish()
+                return
+            }
+            onReady()
+        }
+        try await LocalSpeech.shared.transcribe(
+            stream: stream,
+            vocabulary: vocabulary,
+            update: { [weak self] words in
+                guard let self, self.isCurrent(session) else { return }
+                self.onText(words)
+            },
+            endOfTurn: { [weak self] in
+                guard let self, self.isCurrent(session) else { return }
+                self.onEndOfTurn()
+            }
+        )
+    }
+
+    private func listen(as format: AVAudioFormat, consume: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
         let e = AVAudioEngine()
         let mic = e.inputNode.outputFormat(forBus: 0)
         guard mic.sampleRate > 0, let convert = Self.converter(from: mic, to: format) else {
             throw Problem(errorDescription: "No microphone found")
         }
-        e.inputNode.installTap(onBus: 0, bufferSize: 4096, format: mic) { @Sendable buffer, _ in
-            if let b = convert(buffer) { feed.yield(AnalyzerInput(buffer: b)) }
+        let session = activeSession
+        let meter = onLevel != nil
+        e.inputNode.installTap(onBus: 0, bufferSize: 4096, format: mic) { @Sendable [weak self] buffer, _ in
+            if meter, let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
+                let count = Int(buffer.frameLength)
+                var power: Float = 0
+                for index in 0..<count { power += samples[index] * samples[index] }
+                let level = CGFloat(min(1, sqrt(power / Float(count)) * 9))
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.activeSession == session else { return }
+                    self.onLevel?(level)
+                }
+            }
+            if let b = convert(buffer) { consume(b) }
         }
         engine = e
         try e.start()
     }
 
-    private static func play(_ file: URL, as format: AVAudioFormat, into feed: AsyncStream<AnalyzerInput>.Continuation) throws {
+    private static func play(_ file: URL, as format: AVAudioFormat, consume: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
         let f = try AVAudioFile(forReading: file)
-        guard let convert = converter(from: f.processingFormat, to: format) else { throw Problem(errorDescription: "Can't convert file") }
+        guard let convert = converter(from: f.processingFormat, to: format) else {
+            throw Problem(errorDescription: "Can't convert file")
+        }
         while f.framePosition < f.length, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 4096) {
             try f.read(into: b)
-            if let c = convert(b) { feed.yield(AnalyzerInput(buffer: c)) }
+            if let c = convert(b) { consume(c) }
         }
-        feed.finish()
     }
 
     nonisolated private static func converter(from: AVAudioFormat, to: AVAudioFormat) -> (@Sendable (AVAudioPCMBuffer) -> AVAudioPCMBuffer?)? {
@@ -113,5 +221,106 @@ final class Dictation {
             }
             return err == nil && out.frameLength > 0 ? out : nil
         }
+    }
+}
+
+/// Speaks replies aloud during hands-free voice mode.
+@MainActor
+final class VoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    private let synth = AVSpeechSynthesizer()
+    let voices = CharacterVoices()
+    private var rendering: Task<Void, Never>?
+    private var player: AVAudioPlayer?
+    private var activeUtterance: ObjectIdentifier?
+    private var onDone: (() -> Void)?
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    func speak(_ text: String, voice: String, onDone: @escaping () -> Void) {
+        stop()
+        let cleaned = Self.plainSpeech(text)
+        guard !cleaned.isEmpty else {
+            onDone()
+            return
+        }
+        self.onDone = onDone
+        rendering = Task { [weak self, voices] in
+            let audio = await voices.render(cleaned, voice: voice)
+            guard !Task.isCancelled, let self else { return }
+            self.rendering = nil
+            if let audio, let player = try? AVAudioPlayer(data: audio) {
+                player.delegate = self
+                if player.play() {
+                    self.player = player
+                    return
+                }
+            }
+            self.speakWithApple(cleaned)
+        }
+    }
+
+    private func speakWithApple(_ cleaned: String) {
+        let utterance = AVSpeechUtterance(string: cleaned)
+        activeUtterance = ObjectIdentifier(utterance)
+        synth.speak(utterance)
+    }
+
+    func stop() {
+        rendering?.cancel()
+        rendering = nil
+        player?.stop()
+        player = nil
+        activeUtterance = nil
+        onDone = nil
+        if synth.isSpeaking || synth.isPaused {
+            synth.stopSpeaking(at: .immediate)
+        }
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let id = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.player, ObjectIdentifier(current) == id else { return }
+            self.finish()
+        }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        audioPlayerDidFinishPlaying(player, successfully: false)
+    }
+
+    private func finish(_ utterance: AVSpeechUtterance) {
+        guard activeUtterance == ObjectIdentifier(utterance) else { return }
+        finish()
+    }
+
+    private func finish() {
+        player = nil
+        let callback = onDone
+        activeUtterance = nil
+        onDone = nil
+        callback?()
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in self?.finish(utterance) }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in self?.finish(utterance) }
+    }
+
+    /// Strips basic Markdown so spoken replies sound natural.
+    static func plainSpeech(_ text: String) -> String {
+        var s = text
+        s = s.replacingOccurrences(of: #"```[\s\S]*?```"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]+\)"#, with: "$1", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"(?m)^\s*#{1,6}\s*"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"[*_`~]"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
