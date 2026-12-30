@@ -10,6 +10,7 @@ struct SettingsActions {
     var resize: (Double) -> Void
     var toggled: () -> Void
     var usePet: (PetShelf.Entry?) -> Void
+    let voices: CharacterVoices
     var petName: () -> String
     var rename: (String) -> Void
     var gender: () -> Gender
@@ -529,6 +530,66 @@ private struct BrainSettings: View {
     }
 }
 
+private struct VoicePicker: View {
+    let store: UserDefaults
+    let pet: String?
+    let voices: CharacterVoices
+    @State private var pending = ""
+    @State private var confirm = false
+    @State private var downloading = false
+    @State private var failed = false
+    @State private var selected: String
+
+    init(store: UserDefaults, pet: String?, voices: CharacterVoices) {
+        self.store = store
+        self.pet = pet
+        self.voices = voices
+        _selected = State(initialValue: CharacterVoices.voice(for: pet, in: store))
+    }
+
+    var body: some View {
+        Picker("Voice", selection: Binding(get: { selected }, set: choose)) {
+            ForEach(CharacterVoices.choices, id: \.self) { voice in
+                Text(CharacterVoices.name(voice)).tag(voice)
+            }
+        }
+        .disabled(downloading)
+        .onAppear { selected = CharacterVoices.voice(for: pet, in: store) }
+        .alert("Download the voice model?", isPresented: $confirm) {
+            Button("Download") { download() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Code Cat will download Kokoro and the selected voice from Hugging Face. Speech runs on your Mac.")
+        }
+        .alert("Couldn't load the voice", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check your connection and try again. Your pet's previous voice is still selected.")
+        }
+        if downloading {
+            ProgressView("Preparing " + CharacterVoices.name(pending) + "…").controlSize(.small)
+        }
+    }
+
+    private func choose(_ voice: String) {
+        guard voice != selected else { return }
+        pending = voice
+        if voices.prepared.contains(voice) { download() }
+        else { confirm = true }
+    }
+
+    private func download() {
+        downloading = true
+        let voice = pending
+        Task {
+            defer { downloading = false }
+            guard await voices.prepare(voice) else { failed = true; return }
+            CharacterVoices.save(voice, for: pet, in: store)
+            selected = voice
+        }
+    }
+}
+
 private struct PetSettings: View {
     let store: UserDefaults
     @State private var name = ""
@@ -546,6 +607,7 @@ private struct PetSettings: View {
             Section {
                 TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
                 LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
+                VoicePicker(store: store, pet: chosen, voices: actions.voices).id(chosen)
                 if hasHand { HandPicker(changed: actions.handChanged) }
             }
             BubbleSettings()

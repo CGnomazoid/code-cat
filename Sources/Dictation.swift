@@ -228,7 +228,7 @@ final class Dictation {
 @MainActor
 final class VoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     private let synth = AVSpeechSynthesizer()
-    private let voices = CharacterVoices()
+    let voices = CharacterVoices()
     private var rendering: Task<Void, Never>?
     private var player: AVAudioPlayer?
     private var activeUtterance: ObjectIdentifier?
@@ -239,11 +239,7 @@ final class VoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
         synth.delegate = self
     }
 
-    func prepare() {
-        voices.prepare()
-    }
-
-    func speak(_ text: String, pet: String?, onDone: @escaping () -> Void) {
+    func speak(_ text: String, voice: String, onDone: @escaping () -> Void) {
         stop()
         let cleaned = Self.plainSpeech(text)
         guard !cleaned.isEmpty else {
@@ -251,7 +247,6 @@ final class VoiceSpeaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDe
             return
         }
         self.onDone = onDone
-        let voice = CharacterVoices.voice(for: pet)
         rendering = Task { [weak self, voices] in
             let audio = await voices.render(cleaned, voice: voice)
             guard !Task.isCancelled, let self else { return }

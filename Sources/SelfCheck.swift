@@ -17,6 +17,11 @@ extension Pet {
             v.layer?.render(in: c)
             try? big.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name).png"))
         }
+        let defaultVoice = CharacterVoices.voice(for: nil, in: store)
+        CharacterVoices.save("af_nova", for: "test-pet", in: store)
+        expect("voice selection belongs to one pet", CharacterVoices.voice(for: "test-pet", in: store) == "af_nova"
+            && CharacterVoices.voice(for: nil, in: store) == defaultVoice)
+        store.removeObject(forKey: "petVoices")
         func bare(_ m: Bar.Mode) { bar.apply(m); layoutBar(animated: false) }
         sit(); bare(.handle); shot("1-handle")
         bare(.buttons); show(sprites.frame(.idle, 2)); shot("2-buttons")

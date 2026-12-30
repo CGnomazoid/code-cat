@@ -830,7 +830,10 @@ final class Pet: NSObject, NSWindowDelegate {
             voiceMode = true
             voiceModeSession = UUID()
             bar.voiceMode = true
-            if speakVoiceReplies { speaker.prepare() }
+            if speakVoiceReplies {
+                let voice = CharacterVoices.voice(for: store.string(forKey: "pet"), in: store)
+                Task { await speaker.voices.prepare(voice) }
+            }
             startVoiceListening()
         }
     }
@@ -916,7 +919,8 @@ final class Pet: NSObject, NSWindowDelegate {
             }
             if self.speakVoiceReplies, let answer, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 self.bar.statusHint = "Speaking…"
-                self.speaker.speak(answer, pet: self.store.string(forKey: "pet")) { [weak self] in
+                let voice = CharacterVoices.voice(for: self.store.string(forKey: "pet"), in: self.store)
+                self.speaker.speak(answer, voice: voice) { [weak self] in
                     guard let self, self.voiceMode, self.bar.mode == .compose, self.voiceModeSession == session else { return }
                     self.startVoiceListening()
                 }
@@ -1332,6 +1336,7 @@ final class Pet: NSObject, NSWindowDelegate {
         add("Make or Find Your Pet…", #selector(openWelcome), to: pets)
         add("Add Pet…", #selector(addPet), to: pets)
         if chosen != nil { add("Share \(sprites.name)…", #selector(sharePet), to: pets) }
+        add("Change Voice…", #selector(changeVoice), to: pets)
         add("Write New Thoughts…", #selector(writeThoughts), to: pets)
         if brain == .claude { add("Put on Your iPhone…", #selector(openPhone), to: pets) }
         add("Show Pets in Finder", #selector(showPets), to: pets)
@@ -1353,7 +1358,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// A small icon beside each thing in her menu. Assistants get their own.
     private func dress(_ m: NSMenu) {
         let looks: [Selector: String] = [
-            #selector(sitUpTop): "arrow.up.to.line", #selector(showFromMenuBar): "cat", #selector(askForThought): "ellipsis.bubble", #selector(talkToPet): "text.bubble", #selector(listenToMusic): "music.note",
+            #selector(sitUpTop): "arrow.up.to.line", #selector(showFromMenuBar): "cat", #selector(askForThought): "ellipsis.bubble", #selector(changeVoice): "waveform", #selector(talkToPet): "text.bubble", #selector(listenToMusic): "music.note",
             #selector(throwYarn): "tennisball", #selector(giveTreat): "fish", #selector(putToyAway): "tray.and.arrow.down",
             #selector(openWelcome): "sparkles", #selector(addPet): "plus", #selector(sharePet): "square.and.arrow.up", #selector(writeThoughts): "pencil.line",
             #selector(openPhone): "iphone", #selector(showPets): "folder", #selector(showWaiting): "terminal", #selector(checkForUpdates): "arrow.down.circle",
@@ -1529,6 +1534,7 @@ final class Pet: NSObject, NSWindowDelegate {
             resize: { [weak self] in self?.resize(to: $0) },
             toggled: { [weak self] in self?.updateMenuBar(); self?.nextFullScreenCheck = 0; self?.nextClaudeCheck = 0; self?.nextCallCheck = 0; self?.roaming.nextLook = 0 },
             usePet: { [weak self] in self?.usePet($0) },
+            voices: speaker.voices,
             petName: { [weak self] in self?.sprites.name ?? "" },
             rename: { [weak self] in self?.rename($0) },
             gender: { [weak self] in self.map { Gender.of($0.store.string(forKey: "pet"), in: $0.store) } ?? .unset },
@@ -1553,6 +1559,7 @@ final class Pet: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in self?.perchOnSettings() } // once the window is where it opens
     }
 
+    @objc func changeVoice() { showSettings(tab: 2) }
     @objc func choosePet(_ i: NSMenuItem) { usePet(i.representedObject as? PetShelf.Entry) }
     @objc func addPet() {
         let p = NSOpenPanel()
