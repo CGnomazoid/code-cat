@@ -283,6 +283,7 @@ private struct AdvancedSettings: View {
     @AppStorage("advPress") private var press = false
     @AppStorage("advScreen") private var screen = false
     @AppStorage("advDictation") private var dictation = false
+    private let whisperSetup = WhisperSetup.shared
     @AppStorage(WhisperBlood.key) private var whisper = false
     @AppStorage("beat") private var beat = false
     @AppStorage("advBrowse") private var browse = false
@@ -316,7 +317,16 @@ private struct AdvancedSettings: View {
                 if dictation {
                     Picker("Speech recognition", selection: $whisper) {
                         Text("Apple (live)").tag(false)
-                        Text("whisper.blood (English)").tag(true)
+                        Text(WhisperBlood.installed ? "whisper.blood (English)" : "whisper.blood (English, 148 MB)").tag(true)
+                    }
+                    .onChange(of: whisper, initial: true) {
+                        if whisper { whisperSetup.start() }
+                    }
+                    if whisper && whisperSetup.downloading {
+                        ProgressView("Downloading and verifying the English model…")
+                    } else if whisper, let problem = whisperSetup.problem {
+                        Text(problem).foregroundStyle(.secondary)
+                        Button("Retry Download") { whisperSetup.start() }
                     }
                 }
                 #endif
@@ -325,7 +335,7 @@ private struct AdvancedSettings: View {
                     if WhisperBlood.installed {
                         Text("Tap the mic again to transcribe. Audio is temporarily saved on this Mac and deleted afterward.")
                     } else {
-                        Text("Run tools/install-whisper-blood.sh from the Code Cat source folder, then reopen Settings.")
+                        Text("The model downloads once from Hugging Face. Dictation runs on this Mac.")
                     }
                 }
             }

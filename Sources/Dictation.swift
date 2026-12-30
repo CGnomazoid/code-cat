@@ -104,7 +104,7 @@ final class Dictation {
     }
 
     private func runWhisper(file: URL?) async throws {
-        guard WhisperBlood.installed else { throw Problem(errorDescription: "Install whisper.blood first") }
+        guard WhisperBlood.installed else { throw Problem(errorDescription: "Check Whisper in Advanced settings") }
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])

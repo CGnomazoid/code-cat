@@ -26,6 +26,10 @@ copy_resources() {
   find "$A/Resources/Pets" -name "How to add this pet.txt" -delete
 }
 run copy_resources
+if [[ $(uname -m) == arm64 ]]; then
+  say "Building whisper.blood"
+  run ./tools/build-whisper-blood.sh "$A"
+fi
 step "Writing the app's details"
 cat > "$A/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -121,6 +125,9 @@ fi
 # also requires; everyday builds skip it so they work offline.
 TS=--timestamp=none
 [[ -n "$CODECAT_DISTRIBUTE" && "$ID" != - ]] && TS=--timestamp
+if [[ -x "$A/Helpers/whisper_blood" ]]; then
+  run codesign --force --sign "$ID" --options runtime $TS "$A/Helpers/whisper_blood"
+fi
 run codesign --force --sign "$ID" --options runtime --entitlements CodeCat.entitlements $TS "$APP"
 say "Signed $KIND."
 rm -rf "$DONE" && mv "$APP" "$DONE" && touch "$DONE"

@@ -33,6 +33,10 @@ extension Pet {
         }
         if let audio {
             let whisper = ProcessInfo.processInfo.environment["CHECK_WHISPER_BLOOD"] == "1"
+            if whisper {
+                do { try await WhisperBlood.prepare() }
+                catch { print("FAIL whisper.blood", error.localizedDescription); exit(1) }
+            }
             store.set(whisper, forKey: WhisperBlood.key)
             bar.setText("")
             startListening(file: URL(fileURLWithPath: audio))

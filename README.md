@@ -128,7 +128,7 @@ If you'd like to chip in, you can [buy her some cat treats](https://buymeacoffee
 
 ## For developers
 
-It's all Swift with no dependencies. You need a Mac with an Apple chip on macOS 26 or later, and Xcode or its command line tools.
+The app is written in Swift and bundles a local speech engine. You need a Mac with an Apple chip on macOS 26 or later, and Xcode or its command line tools.
 
 ```bash
 git clone https://github.com/CGnomazoid/code-cat.git
@@ -139,9 +139,9 @@ git checkout nightly        # where new work lands; main is the release
 
 ### Optional offline English dictation
 
-On Apple Silicon, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22) and Xcode Command Line Tools. From this checkout, run `./tools/install-whisper-blood.sh`. It builds [whisper.blood](https://github.com/Heman10x-NGU/whisper.blood), checks Metal and verifies the 148 MB base.en model. Both files live in `~/Library/Application Support/Code Cat/whisper.blood/`. Ordinary app builds need neither download.
+Apple Silicon builds automatically fetch and verify [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22) and [whisper.blood](https://github.com/Heman10x-NGU/whisper.blood) on the first build. Archives are cached in `~/Library/Caches/Code Cat/whisper.blood/`. Only the signed engine and license notices ship with Code Cat. No system compiler installation is needed for Blood.
 
-In **Settings › Advanced**, turn on **Dictate in her text box** and select **whisper.blood (English)**. Tap the mic, speak, then tap again to transcribe. Text appears after processing. Typing, closing the box or tapping again during processing cancels. Code Cat removes the temporary WAV and transcript after completion or cancellation. Switch back to **Apple (live)** for progressive text.
+In **Settings › Advanced**, turn on **Dictate in her text box** and select **whisper.blood (English)**. Code Cat downloads the 148 MB base.en model from Hugging Face, verifies its SHA-256 checksum and saves it in `~/Library/Application Support/Code Cat/whisper.blood/`. After setup, dictation works offline. Tap the mic, speak, then tap again to transcribe. Text appears after processing. Typing, closing the box or tapping again during processing cancels. Code Cat removes the temporary WAV and transcript after completion or cancellation. Switch back to **Apple (live)** for progressive text.
 
 To test transcription from a file without microphone access, run `CHECK_WHISPER_BLOOD=1 ./build.sh check /tmp/code-cat-check /path/to/english.wav` with a spoken English clip. Check the printed `heard` line against the clip. The check fails on an empty result.
 
