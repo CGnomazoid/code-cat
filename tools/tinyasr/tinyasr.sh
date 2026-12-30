@@ -1,9 +1,14 @@
 #!/bin/bash
 # Build the dependency-free TinyASR static library. Keep Rust private to this
-# build cache. Only the linked code, model, VAD and notices ship in Code Cat.
+# build cache. Only the linked code and license notices ship in Code Cat;
+# TinyASR's speech models are downloaded on demand from Settings.
 set -euo pipefail
 contents=$1
 src=$2
+if [[ "$(uname -m)" != "arm64" ]]; then
+    echo "TinyASR currently builds for Apple Silicon (arm64) only." >&2
+    exit 1
+fi
 revision=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
 cache="$HOME/Library/Caches/Code Cat/TinyASR/$revision"
 mkdir -p "$cache"
@@ -21,7 +26,7 @@ fetch() {
 }
 while read -r hash file; do
     fetch "https://raw.githubusercontent.com/dkaraush/tinyasr/$revision/$file" "$hash" "$file"
-done < tools/parakeet/tinyasr.sha256
+done < tools/tinyasr/tinyasr.sha256
 
 lib="$cache/libtinyasr-1.101.0.a"
 if [[ ! -s "$lib" ]]; then
@@ -42,10 +47,7 @@ if [[ ! -s "$lib" ]]; then
 fi
 cp "$lib" "$src/libtinyasr.a"
 cp "$cache/include/tinyasr.h" "$src/"
-for file in en-ru-uk.tzf silero_vad.onnx; do
-    gzip -dc "$cache/models/$file.gz" > "$contents/Resources/$file"
-done
 {
     echo 'TinyASR by Telegram (https://github.com/dkaraush/tinyasr)'
-    cat "$cache/LICENSE" tools/parakeet/Silero-LICENSE
+    cat "$cache/LICENSE" tools/tinyasr/Silero-LICENSE
 } > "$contents/Resources/TinyASR-licenses.txt"

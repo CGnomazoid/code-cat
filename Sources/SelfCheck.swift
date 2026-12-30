@@ -32,12 +32,12 @@ extension Pet {
             shot("\(n + 3)-typing")
         }
         if let audio {
-            let parakeet = ProcessInfo.processInfo.environment["CHECK_PARAKEET"] == "1"
-            if parakeet {
-                do { try await DictationEngine.parakeet.prepare() }
-                catch { print("FAIL Parakeet", error.localizedDescription); exit(1) }
+            let useTiny = ProcessInfo.processInfo.environment["CHECK_TINYASR"] == "1"
+            if useTiny {
+                do { try await DictationEngine.tiny.prepare() }
+                catch { print("FAIL TinyASR", error.localizedDescription); exit(1) }
             }
-            store.set((parakeet ? DictationEngine.parakeet : .apple).rawValue, forKey: DictationEngine.key)
+            store.set((useTiny ? DictationEngine.tiny : .apple).rawValue, forKey: DictationEngine.key)
             bar.setText("")
             startListening(file: URL(fileURLWithPath: audio))
             var updates = 0
@@ -49,13 +49,13 @@ extension Pet {
             dictation.onStop = stopped
             dictation.onText = render
             print("heard", bar.field.stringValue)
-            if parakeet, let failure { print("FAIL Parakeet", failure.localizedDescription); exit(1) }
-            if parakeet, ProcessInfo.processInfo.environment["CHECK_STREAMING"] == "1", updates < 2 {
-                print("FAIL Parakeet produced no partial transcript")
+            if useTiny, let failure { print("FAIL TinyASR", failure.localizedDescription); exit(1) }
+            if useTiny, ProcessInfo.processInfo.environment["CHECK_STREAMING"] == "1", updates < 2 {
+                print("FAIL TinyASR produced no partial transcript")
                 exit(1)
             }
-            if parakeet && bar.field.stringValue.isEmpty {
-                print("FAIL Parakeet", bar.field.placeholderAttributedString?.string ?? "")
+            if useTiny && bar.field.stringValue.isEmpty {
+                print("FAIL TinyASR", bar.field.placeholderAttributedString?.string ?? "")
                 exit(1)
             }
             shot("6-dictated")
@@ -429,6 +429,19 @@ extension Pet {
             bar.micIsOn = false; bar.listening = true; let early = bar.field.placeholderAttributedString?.string
             bar.micIsOn = true; let on = bar.field.placeholderAttributedString?.string; bar.listening = false
             expect("only says Listening once the microphone is on", early == "Getting ready…" && on == "Listening…")
+            bar.micIsOn = true; bar.listening = true; bar.askWho = "Claude"
+            let savedBrain = brain; brain = .apple; bar.askWho = "Apple Intelligence"
+            send("/new")
+            let afterSlashHint = bar.field.placeholderAttributedString?.string
+            expect("clears Listening hint after sending a slash command", !bar.listening && afterSlashHint == "Ask Apple Intelligence")
+            brain = savedBrain
+            bar.voiceMode = true; bar.statusHint = "Thinking…"
+            let thinkingHint = bar.field.placeholderAttributedString?.string
+            bar.voiceMode = false
+            let afterVoiceHint = bar.field.placeholderAttributedString?.string
+            expect("voice mode shows Thinking and restores Ask hint when ended", thinkingHint == "Thinking…" && afterVoiceHint == "Ask \(bar.askWho)")
+            expect("only Apple Speech and TinyASR are available, defaulting to Apple", DictationEngine.allCases == [.apple, .tiny] && DictationEngine.selected(UserDefaults(suiteName: "codecat-default-check-\(getpid())")!) == .apple)
+            expect("plainSpeech strips markdown", VoiceSpeaker.plainSpeech("**Hello** `world` [link](https://example.com)") == "Hello world link")
             sit()
         }
         do { // Full screen: she steps out, except over the apps you pick.

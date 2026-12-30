@@ -384,39 +384,52 @@ private struct AdvancedSettings: View {
 }
 
 private struct SpeechOptions: View {
-    @AppStorage(DictationEngine.key) private var selection = DictationEngine.selected(.standard)
+    @AppStorage(DictationEngine.key) private var selection = DictationEngine.apple
     @AppStorage("tinyVocabulary") private var vocabulary = ""
     private let setup = DictationSetup.shared
 
     var body: some View {
+        let _ = setup.version
+        let tinySizeMB = Int((Double(DictationEngine.tinyDownloadBytes) / 1_000_000).rounded())
         Picker("Speech recognition", selection: $selection) {
-            ForEach(DictationEngine.allCases, id: \.self) { choice in
-                let size = choice.installed ? "" : " (\((choice.download?.size ?? 0) / 1_000_000) MB)"
-                Text(choice.title + size).tag(choice)
-            }
+            Text(DictationEngine.apple.title).tag(DictationEngine.apple)
+            let suffix = DictationEngine.tiny.installed ? "" : " (\(tinySizeMB) MB)"
+            Text(DictationEngine.tiny.title + suffix).tag(DictationEngine.tiny)
         }
-        .onAppear { setup.start(selection) }
+        .onAppear {
+            if selection == .tiny && !DictationEngine.tiny.installed { setup.start(.tiny) }
+        }
         .onChange(of: selection) {
-            setup.start(selection)
-            Task { await LocalSpeech.shared.release() }
-        }
-        if setup.loading.contains(selection) {
-            ProgressView("Downloading and verifying \(selection.title)…")
-        } else if let problem = setup.errors[selection] {
-            Text(problem).foregroundStyle(.secondary)
-            Button("Retry Download") { setup.start(selection) }
+            if selection == .tiny {
+                setup.start(.tiny)
+            } else {
+                setup.cancel()
+                Task { await LocalSpeech.shared.release() }
+            }
         }
         if selection == .tiny {
-            TextField("Vocabulary", text: $vocabulary, prompt: Text("Code Cat, SwiftUI, GitHub"))
-        }
-        if selection != .apple {
-            Text(selection.live ? "Live English dictation. Tap again to finish." :
-                    "Tap again to transcribe the recording on this Mac.")
-                .font(.caption).foregroundStyle(.secondary)
-            if let model = selection.download {
-                Link("Model details and license", destination: URL(string: "https://huggingface.co/handy-computer/\(model.name)-gguf")!)
-                    .font(.caption)
+            if setup.loading {
+                HStack {
+                    ProgressView(setup.status)
+                    Spacer()
+                    Button("Cancel") {
+                        setup.cancel()
+                        selection = .apple
+                    }
+                }
+            } else if let problem = setup.error {
+                Text(problem).foregroundStyle(.secondary)
+                Button("Retry Download") { setup.start(.tiny) }
+            } else if DictationEngine.tiny.installed {
+                ButtonRow("Model") {
+                    Button("Remove TinyASR Model…") { setup.removeTinyModel() }
+                }
             }
+            TextField("Vocabulary", text: $vocabulary, prompt: Text("Code Cat, SwiftUI, GitHub"))
+            Text("Live English dictation on this Mac. Downloads once when selected. Tap again to finish.")
+                .font(.caption).foregroundStyle(.secondary)
+            Link("TinyASR details and license", destination: URL(string: "https://github.com/dkaraush/tinyasr")!)
+                .font(.caption)
         }
     }
 }

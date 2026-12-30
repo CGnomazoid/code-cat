@@ -137,30 +137,26 @@ git checkout nightly        # where new work lands; main is the release
 ./make-dmg.sh               # builds, signs and packages Code Cat.dmg (./build.sh just builds the app)
 ```
 
-### Compare on-device dictation
+### On-device dictation and voice mode
 
-Build with `./build.sh`. In **Settings › Advanced**, enable **Dictate in her text box** and choose **Speech recognition**. Apple is the default on a fresh install. Existing Parakeet users keep their choice and downloaded model.
+Build with `./build.sh`. In **Settings › Advanced**, enable **Dictate in her text box** and choose **Speech recognition**. **Apple Speech** is the default. Switching to **[TinyASR](https://github.com/dkaraush/tinyasr)** downloads its models once (~35 MB), verifies their SHA-256 checksums and saves them in `~/Library/Application Support/Code Cat/TinyASR/` (nothing extra is bundled inside the app).
 
 | Engine | When text appears | Model download |
 | --- | --- | --- |
 | Apple Speech | Live, in your system language when supported | Managed by macOS |
-| [TinyASR](https://github.com/dkaraush/tinyasr) | Live English with a second pass for corrections | Included in the app |
-| [Parakeet Unified](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf) | Live English | 477 MB |
-| [Nemotron Speech](https://huggingface.co/handy-computer/nemotron-speech-streaming-en-0.6b-gguf) | Live English with cached processing | 730 MB |
-| [Parakeet Ultra](https://huggingface.co/handy-computer/parakeet-ultra-gguf) | After the second tap, multilingual | 740 MB |
-| [Whisper base.en](https://huggingface.co/handy-computer/whisper-base.en-gguf) | After the second tap, English | 85 MB |
+| [TinyASR](https://github.com/dkaraush/tinyasr) | Live English with a second pass for corrections | 35 MB on demand |
 
-Tap the mic to start, then tap again to finish. Typing or closing the box cancels pending updates. Audio stays in memory on this Mac. TinyASR's optional Vocabulary field helps with names and technical terms. The app keeps one local model ready between uses. Selecting a downloadable model fetches it once, verifies its SHA-256 checksum and saves it in `~/Library/Application Support/Code Cat/Parakeet/`.
+In the text box, tap the **mic** button to dictate (tap again to finish; typing, sending or closing cancels). Tap the **waveform** button next to it to start **Voice mode**, which listens hands-free, auto-sends after a pause (using TinyASR's end-of-turn detection when active), speaks replies aloud for in-bubble assistants (Apple Intelligence, Ollama, Another server, or Talk to your pet), and keeps listening for your next turn. Audio stays in memory on this Mac. TinyASR's optional Vocabulary field helps with names and technical terms, and you can remove its downloaded model from Settings at any time.
 
-To compare the same English recording across all six engines, run this from the checkout after building. The first comparison downloads any missing models (up to 2.03 GB plus macOS speech assets).
+To compare the same English recording across both engines, run this from the checkout after building.
 
 ```bash
 "Code Cat.app/Contents/MacOS/CodeCat" --compare-dictation /path/to/english.wav
 ```
 
-Append any subset of `apple tiny parakeet nemotron ultra whisper` to test only those engines. Each runs twice with no custom vocabulary. The command prints the transcript, time to first text and total milliseconds. It feeds the file as fast as possible. The second run helps separate model startup from processing time. Use the mic to judge live lag. The command leaves your selected engine unchanged.
+Append `apple` or `tiny` to test only one engine. Each runs twice with no custom vocabulary. The command prints the transcript, time to first text and total milliseconds. It feeds the file as fast as possible. The second run helps separate model startup from processing time. Use the mic to judge live lag. The command leaves your selected engine unchanged.
 
-The first Apple Silicon build fetches the [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0) framework and builds TinyASR with a private, checksum-verified Rust toolchain. Build downloads are cached under `~/Library/Caches/Code Cat/`. No system Rust or Blood installation is required.
+The first Apple Silicon build builds TinyASR with a private, checksum-verified Rust toolchain cached under `~/Library/Caches/Code Cat/`. No system Rust installation is required.
 
 ### Releases
 

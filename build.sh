@@ -14,12 +14,11 @@ APP="$STAGE/Code Cat.app"
 A="$APP/Contents"
 mkdir -p "$A/MacOS" "$A/Resources"
 step "Compiling Code Cat"
-run ./tools/parakeet/bundle.sh "$A"
-run ./tools/parakeet/tinyasr.sh "$A" "$SRC"
+run ./tools/tinyasr/tinyasr.sh "$A" "$SRC"
 # Compiled from a copy, so saving a file mid-build is harmless.
 cp Sources/*.swift "$SRC/"
-run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 -F "$A/Frameworks" -framework CTranscribe \
-  -I "$SRC" "$SRC/libtinyasr.a" -import-objc-header tools/parakeet/stream.h -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 \
+  -I "$SRC" "$SRC/libtinyasr.a" -import-objc-header "$SRC/tinyasr.h" \
   "$SRC"/*.swift -o "$A/MacOS/CodeCat"
 step "Copying art and pets"
 copy_resources() {
@@ -125,7 +124,6 @@ fi
 # also requires; everyday builds skip it so they work offline.
 TS=--timestamp=none
 [[ -n "$CODECAT_DISTRIBUTE" && "$ID" != - ]] && TS=--timestamp
-run codesign --force --sign "$ID" --options runtime $TS "$A/Frameworks/CTranscribe.framework"
 run codesign --force --sign "$ID" --options runtime --entitlements CodeCat.entitlements $TS "$APP"
 say "Signed $KIND."
 rm -rf "$DONE" && mv "$APP" "$DONE" && touch "$DONE"
