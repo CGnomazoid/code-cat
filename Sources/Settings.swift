@@ -283,8 +283,6 @@ private struct AdvancedSettings: View {
     @AppStorage("advPress") private var press = false
     @AppStorage("advScreen") private var screen = false
     @AppStorage("advDictation") private var dictation = false
-    private let parakeetSetup = ParakeetSetup.shared
-    @AppStorage(Parakeet.key) private var parakeet = false
     @AppStorage("beat") private var beat = false
     @AppStorage("advBrowse") private var browse = false
     @AppStorage("advActions") private var macActions = false
@@ -313,33 +311,8 @@ private struct AdvancedSettings: View {
                 Text("Without it, the screenshot button lets you click a window or a screen to send. If you just allowed it, quit and open Code Cat again.")
             }
             feature(.dictation, $dictation) {
-                #if arch(arm64)
-                if dictation {
-                    Picker("Speech recognition", selection: $parakeet) {
-                        Text("Apple (live)").tag(false)
-                        Text(Parakeet.installed ? "Parakeet (English)" : "Parakeet (English, 477 MB)").tag(true)
-                    }
-                    .onChange(of: parakeet, initial: true) {
-                        if parakeet { parakeetSetup.start() }
-                    }
-                    if parakeet && parakeetSetup.downloading {
-                        ProgressView("Downloading and verifying the English model…")
-                    } else if parakeet, let problem = parakeetSetup.problem {
-                        Text(problem).foregroundStyle(.secondary)
-                        Button("Retry Download") { parakeetSetup.start() }
-                    }
-                }
-                #endif
-            } footer: {
-                if dictation && parakeet {
-                    Link("NVIDIA Open Model License", destination: URL(string: "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/")!)
-                    if Parakeet.installed {
-                        Text("Words appear as you speak. Tap the mic again to finish. Audio stays in memory on this Mac.")
-                    } else {
-                        Text("The model downloads once from Hugging Face. Dictation runs on this Mac.")
-                    }
-                }
-            }
+                if dictation { SpeechOptions() }
+            } footer: { EmptyView() }
             feature(.music, $beat) {} footer: {
                 if !music { Text("Works while Bob along when music plays is on, in General.") }
             }
@@ -406,6 +379,44 @@ private struct AdvancedSettings: View {
             if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { actions.turnOn(.dictation) }
             else { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) }
         case .music, .browse, .actions: break
+        }
+    }
+}
+
+private struct SpeechOptions: View {
+    @AppStorage(DictationEngine.key) private var selection = DictationEngine.selected(.standard)
+    @AppStorage("tinyVocabulary") private var vocabulary = ""
+    private let setup = DictationSetup.shared
+
+    var body: some View {
+        Picker("Speech recognition", selection: $selection) {
+            ForEach(DictationEngine.allCases, id: \.self) { choice in
+                let size = choice.installed ? "" : " (\((choice.download?.size ?? 0) / 1_000_000) MB)"
+                Text(choice.title + size).tag(choice)
+            }
+        }
+        .onAppear { setup.start(selection) }
+        .onChange(of: selection) {
+            setup.start(selection)
+            Task { await LocalSpeech.shared.release() }
+        }
+        if setup.loading.contains(selection) {
+            ProgressView("Downloading and verifying \(selection.title)…")
+        } else if let problem = setup.errors[selection] {
+            Text(problem).foregroundStyle(.secondary)
+            Button("Retry Download") { setup.start(selection) }
+        }
+        if selection == .tiny {
+            TextField("Vocabulary", text: $vocabulary, prompt: Text("Code Cat, SwiftUI, GitHub"))
+        }
+        if selection != .apple {
+            Text(selection.live ? "Live English dictation. Tap again to finish." :
+                    "Tap again to transcribe the recording on this Mac.")
+                .font(.caption).foregroundStyle(.secondary)
+            if let model = selection.download {
+                Link("Model details and license", destination: URL(string: "https://huggingface.co/handy-computer/\(model.name)-gguf")!)
+                    .font(.caption)
+            }
         }
     }
 }

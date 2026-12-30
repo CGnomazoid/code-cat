@@ -34,10 +34,10 @@ extension Pet {
         if let audio {
             let parakeet = ProcessInfo.processInfo.environment["CHECK_PARAKEET"] == "1"
             if parakeet {
-                do { try await Parakeet.prepare() }
+                do { try await DictationEngine.parakeet.prepare() }
                 catch { print("FAIL Parakeet", error.localizedDescription); exit(1) }
             }
-            store.set(parakeet, forKey: Parakeet.key)
+            store.set((parakeet ? DictationEngine.parakeet : .apple).rawValue, forKey: DictationEngine.key)
             bar.setText("")
             startListening(file: URL(fileURLWithPath: audio))
             var updates = 0
@@ -1932,5 +1932,45 @@ extension Pet {
         guard let v = view, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return print("FAIL no picture for", path) }
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+    }
+}
+
+extension Dictation {
+    /// Feed identical audio as fast as possible, without opening a microphone or sending text.
+    static func compare(file: URL, names: [String]) async -> Bool {
+        let choices = names.isEmpty ? DictationEngine.allCases : names.compactMap(DictationEngine.init(rawValue:))
+        guard names.isEmpty || choices.count == names.count else {
+            print("Choose from", DictationEngine.allCases.map(\.rawValue).joined(separator: ", "))
+            return false
+        }
+        guard FileManager.default.isReadableFile(atPath: file.path) else { print("Cannot read", file.path); return false }
+        var ok = true
+        for choice in choices {
+            await LocalSpeech.shared.release()
+            print("Preparing", choice.title)
+            do { try await choice.prepare() }
+            catch { print("FAIL", error.localizedDescription); ok = false; continue }
+            for pass in 1...2 {
+                let test = Dictation()
+                var text = ""
+                var first: Int?
+                var error: Error?
+                let start = ProcessInfo.processInfo.systemUptime
+                func elapsed() -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+                test.onText = { words in
+                    text = words
+                    if first == nil && !words.isEmpty { first = elapsed() }
+                }
+                await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                    test.onStop = { error = $0; done.resume() }
+                    test.start(file: file, choice: choice)
+                }
+                if let error { print("FAIL", error.localizedDescription); ok = false; break }
+                if text.isEmpty { print("FAIL empty transcript"); ok = false; break }
+                print("\(choice.title) pass \(pass)  first text \(first ?? 0) ms  total \(elapsed()) ms")
+                print(text)
+            }
+        }
+        return ok
     }
 }

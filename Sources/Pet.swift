@@ -776,7 +776,8 @@ final class Pet: NSObject, NSWindowDelegate {
         bar.listening = true
         dictation.onReady = { [weak self] in self?.bar.micIsOn = true }
         dictation.onTranscribing = { [weak self] in self?.bar.transcribing() }
-        dictation.start(file: file, parakeet: store.bool(forKey: Parakeet.key))
+        dictation.start(file: file, choice: DictationEngine.selected(store),
+                        vocabulary: store.string(forKey: "tinyVocabulary") ?? "")
     }
 
     func talk() {

@@ -15,10 +15,11 @@ A="$APP/Contents"
 mkdir -p "$A/MacOS" "$A/Resources"
 step "Compiling Code Cat"
 run ./tools/parakeet/bundle.sh "$A"
+run ./tools/parakeet/tinyasr.sh "$A" "$SRC"
 # Compiled from a copy, so saving a file mid-build is harmless.
 cp Sources/*.swift "$SRC/"
 run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 -F "$A/Frameworks" -framework CTranscribe \
-  -import-objc-header tools/parakeet/stream.h -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+  -I "$SRC" "$SRC/libtinyasr.a" -import-objc-header tools/parakeet/stream.h -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   "$SRC"/*.swift -o "$A/MacOS/CodeCat"
 step "Copying art and pets"
 copy_resources() {

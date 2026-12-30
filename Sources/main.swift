@@ -7,6 +7,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
         Reset.onLaunch(args) // after a reset from the Developer page, before any setting is read
+        if let i = args.firstIndex(of: "--compare-dictation") {
+            guard i + 1 < args.count else { print("Provide an audio file"); exit(2) }
+            Task {
+                let ok = await Dictation.compare(file: URL(fileURLWithPath: args[i + 1]), names: Array(args.dropFirst(i + 2)))
+                exit(ok ? 0 : 1)
+            }
+            return
+        }
         if args.contains("--check-actions") {
             Task { await MacActions.selfCheck(); exit(0) }
             return

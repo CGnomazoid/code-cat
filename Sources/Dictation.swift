@@ -1,7 +1,7 @@
 import AVFoundation
 import Speech
 
-/// On-device speech to text. Both engines consume the microphone stream in memory.
+/// On-device speech to text. All engines consume the microphone stream in memory.
 @MainActor
 final class Dictation {
     /// Everything heard so far, replaced as the engine refines it.
@@ -22,14 +22,14 @@ final class Dictation {
     static func microphoneAllowed() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
 
     /// `file` stands in for the microphone in the self-check.
-    func start(file: URL? = nil, parakeet: Bool = false) {
+    func start(file: URL? = nil, choice: DictationEngine = .apple, vocabulary: String = "") {
         guard !listening else { return }
         listening = true
         job = Task { [weak self] in
             var problem: Error?
             do {
                 try Task.checkCancellation()
-                if parakeet { try await self?.runParakeet(file: file) }
+                if choice != .apple { try await self?.runLocal(choice, file: file, vocabulary: vocabulary) }
                 else { try await self?.run(file: file) }
             } catch { problem = error }
             guard !Task.isCancelled else { return }
@@ -100,8 +100,8 @@ final class Dictation {
         }
     }
 
-    private func runParakeet(file: URL?) async throws {
-        guard Parakeet.installed else { throw Problem(errorDescription: "Check Parakeet in Advanced settings") }
+    private func runLocal(_ choice: DictationEngine, file: URL?, vocabulary: String) async throws {
+        guard choice.installed else { throw Problem(errorDescription: "Check \(choice.title) in Advanced settings") }
         let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
         let (stream, feed) = AsyncStream<[Float]>.makeStream()
         let consume: @Sendable (AVAudioPCMBuffer) -> Void = { buffer in
@@ -116,7 +116,7 @@ final class Dictation {
             try listen(as: format, consume: consume)
             onReady()
         }
-        try await Parakeet.transcribe(stream) { [weak self] words in
+        try await LocalSpeech.shared.transcribe(choice, stream: stream, vocabulary: vocabulary) { [weak self] words in
             guard !Task.isCancelled else { return }
             self?.onText(words)
         }

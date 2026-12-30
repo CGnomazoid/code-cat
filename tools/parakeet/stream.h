@@ -1,4 +1,5 @@
 #pragma once
+#include "tinyasr.h"
 #ifdef __APPLE__
 #include <CTranscribe/parakeet.h>
 #else
@@ -33,4 +34,15 @@ static inline transcribe_status cat_step(struct transcribe_session *session,
     status = transcribe_stream_get_text(session, &text);
     if (status == TRANSCRIBE_OK) *snapshot = text.full_text;
     return status;
+}
+
+// Nemotron carries its attention cache forward. One frame of lookahead is 80 ms.
+static inline transcribe_status cat_nemotron_begin(struct transcribe_session *session) {
+    struct transcribe_parakeet_stream_ext window;
+    transcribe_parakeet_stream_ext_init(&window);
+    window.att_context_right = 1;
+    struct transcribe_stream_params params;
+    transcribe_stream_params_init(&params);
+    params.family = &window.ext;
+    return transcribe_stream_begin(session, NULL, &params);
 }
