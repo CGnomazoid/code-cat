@@ -118,7 +118,7 @@ textarea{width:100%;border-radius:12px;border:1.5px solid var(--line);background
 // fur/eyes: the hue window (degrees), saturation range, and top lightness of the pixels a coat or eye color recolors.
 const CELL = [192, 208];
 const PETS = {
-  aster: { name: 'Aster', sheet: 'sprites/aster.webp',
+  astra: { name: 'Astra', sheet: 'sprites/astra.webp',
     moves: { idle: [0, 7, .11], runRight: [1, 8, .08], runLeft: [2, 8, .08], wave: [3, 4, .15], jump: [4, 5, .10], sad: [5, 8, .15], waiting: [6, 6, .16], paw: [7, 6, .16], curious: [8, 6, .17] },
     gaze: [9, 10], fur: [12, 48, .04, .55, .8, 1], eyes: [45, 80, .15, 1, .85] },
   maple: { name: 'Maple', fur: [5, 40, .25, 1, .85] },
@@ -144,8 +144,9 @@ function sanitize(raw) {
     if (typeof raw.v === 'number' && raw.v > 1) notes.push('Made by a newer player, so some parts may be missing.');
     else throw new Error('Missing "v": 1.');
   }
-  let pet = typeof raw.pet === 'string' && PETS[raw.pet] ? raw.pet : 'aster';
-  if (raw.pet !== undefined && pet !== raw.pet) notes.push("Unknown pet, so Aster came instead.");
+  const asked = raw.pet === 'aster' ? 'astra' : raw.pet; // her id in older links
+  let pet = typeof asked === 'string' && PETS[asked] ? asked : 'astra';
+  if (asked !== undefined && pet !== asked) notes.push("Unknown pet, so Astra came instead.");
   const out = { v: 1, name: clean(raw.name ?? PETS[pet].name, 24) || PETS[pet].name, pet };
   if (isHex(raw.coat)) out.coat = raw.coat.toLowerCase();
   if (isHex(raw.eyes) && PETS[pet].eyes) out.eyes = raw.eyes.toLowerCase();
@@ -254,10 +255,10 @@ function frameAt(pet, canvs, move, i) {
 
 /* ---------- Presets ---------- */
 const PRESETS = [
-  { v: 1, name: 'Aster', pet: 'aster', personality: ['nosy', 'sleepy'], lines: ['What are we working on?', 'Is that a bug or a feature?', "I'll supervise.", 'Can I sit on the keyboard?'] },
-  { v: 1, name: 'Marmalade', pet: 'aster', coat: '#d9873f', eyes: '#c9a636', personality: ['playful', 'chatty'], lines: ['Snack time?', 'I knocked something over.', 'Play with me!'] },
-  { v: 1, name: 'Smoke', pet: 'aster', coat: '#8a8f97', eyes: '#d9a032', personality: ['shy'], lines: ['Is it quiet in here?', 'I like this spot.'] },
-  { v: 1, name: 'Midnight', pet: 'aster', coat: '#3a3840', eyes: '#e0b030', personality: ['bold'], lines: ['Dressed for the occasion.', 'I was never here.'] },
+  { v: 1, name: 'Astra', pet: 'astra', personality: ['nosy', 'sleepy'], lines: ['What are we working on?', 'Is that a bug or a feature?', "I'll supervise.", 'Can I sit on the keyboard?'] },
+  { v: 1, name: 'Marmalade', pet: 'astra', coat: '#d9873f', eyes: '#c9a636', personality: ['playful', 'chatty'], lines: ['Snack time?', 'I knocked something over.', 'Play with me!'] },
+  { v: 1, name: 'Smoke', pet: 'astra', coat: '#8a8f97', eyes: '#d9a032', personality: ['shy'], lines: ['Is it quiet in here?', 'I like this spot.'] },
+  { v: 1, name: 'Midnight', pet: 'astra', coat: '#3a3840', eyes: '#e0b030', personality: ['bold'], lines: ['Dressed for the occasion.', 'I was never here.'] },
   { v: 1, name: 'Maple', pet: 'maple', personality: ['nosy'], lines: ["What's that?", 'I heard a mouse.'] },
   { v: 1, name: 'Sprocket', pet: 'sprocket', personality: ['bold'], lines: ['Compliment received.', 'Running diagnostics.'] },
   { v: 1, name: 'Pinch', pet: 'pinch', personality: ['shy'], lines: ['Tidy code, please.', 'Click click.'] },
@@ -313,7 +314,7 @@ function syncControls() {
   $('f-coat').value = pet.coat || (a?.coat ? hsl2hex(...a.coat) : '#888888');
   $('f-eyes').disabled = !p.eyes;
   $('f-eyes').value = pet.eyes || (a?.eyes ? hsl2hex(...a.eyes) : '#888888');
-  $('eyenote').textContent = p.eyes ? '' : `Eye color only changes Aster's eyes for now.`;
+  $('eyenote').textContent = p.eyes ? '' : `Eye color only changes Astra's eyes for now.`;
   for (const v of PERS) { const el = $('p-' + v); el.checked = pet.personality.includes(v); el.disabled = !el.checked && pet.personality.length >= 3; }
   if (document.activeElement !== $('f-lines')) $('f-lines').value = pet.lines.join('\n');
 }
@@ -424,7 +425,7 @@ function frame() {
   if (t > talkAt) { if (pet.lines.length) say(pet.lines[Math.floor(Math.random() * pet.lines.length)], 3.8); else talkAt = t + 5; }
 }
 
-/* ---------- Start: a pet in the link wins, then a reload's state, then Aster ---------- */
+/* ---------- Start: a pet in the link wins, then a reload's state, then Astra ---------- */
 function boot(data) {
   const h = location.hash.match(/^#pet=([A-Za-z0-9_-]+)$/);
   if (h) { try { pet = readInput(h[1]).pet; } catch (err) { msgEl.className = 'msg bad'; msgEl.textContent = "The pet in this link couldn't be read: " + err.message; } }

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The skin tone of the hand that pets Aster. `drawn` leaves the art alone; the rest are the five emoji tones.
+/// The skin tone of the hand that pets Astra. `drawn` leaves the art alone; the rest are the five emoji tones.
 enum Hand: String, CaseIterable {
     case drawn, light, mediumLight, medium, mediumDark, dark
 

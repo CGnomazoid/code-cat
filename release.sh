@@ -155,10 +155,10 @@ CUR=$(git show "${SHA}:Resources/whats-new.txt" 2>/dev/null || true)
 SAYS=""
 if [[ -n $USE_DMG ]]; then
   SAYS=$CUR
-  say "  ${D}Aster says what's already in your DMG's build of main.${R}"
+  say "  ${D}Astra says what's already in your DMG's build of main.${R}"
 else
-say "  What should Aster say after people update? ${D}(one short line; leave empty and she just says she's updated)${R}"
-vared -p "  Aster says: " SAYS
+say "  What should Astra say after people update? ${D}(one short line; leave empty and she just says she's updated)${R}"
+vared -p "  Astra says: " SAYS
 fi
 SAYS_NEW=""; [[ "$SAYS" != "$CUR" ]] && SAYS_NEW=1
 
@@ -191,7 +191,7 @@ else
   say "  From      ${B}main${R} @ $(git rev-parse --short "$SHA") ${D}(not your current branch)${R}"
 fi
 [[ -n $SIGNED ]] && say "  Signed    ${GR}yes, Developer ID, notarized by Apple${R}" || say "  Signed    ${YE}no (ad hoc, not notarized)${R}"
-[[ -n $SAYS ]] && say "  Aster     \"All done! I'm version $VERSION now. $SAYS\"" || say "  Aster     \"All done! I'm version $VERSION now.\""
+[[ -n $SAYS ]] && say "  Astra     \"All done! I'm version $VERSION now. $SAYS\"" || say "  Astra     \"All done! I'm version $VERSION now.\""
 [[ -n $SAYS_NEW ]] && say "  ${YE}Commits that line to main first (Resources/whats-new.txt).${R}"
 [[ -n $EXISTS ]] && say "  ${YE}v$VERSION is already released: its Code Cat.dmg will be replaced.${R}"
 say "  Then      removes every older release (their tags stay)"
@@ -209,7 +209,7 @@ if [[ -n $SAYS_NEW ]]; then
   if [[ -n $SAYS ]]; then print -r -- "$SAYS" > "$T/src/Resources/whats-new.txt"; else : > "$T/src/Resources/whats-new.txt"; fi
   # [skip ci]: this Mac makes the release, so GitHub shouldn't make another one for this commit.
   git -C "$T/src" add Resources/whats-new.txt
-  git -C "$T/src" commit -q -m "What Aster says after updating to $VERSION [skip ci]"
+  git -C "$T/src" commit -q -m "What Astra says after updating to $VERSION [skip ci]"
   SHA=$(git -C "$T/src" rev-parse HEAD)
 fi
 ( cd "$T/src" && CODECAT_REQUIRE_NOTARIZE=$SIGNED VERSION=$VERSION BUILD=$(git rev-list --count HEAD) ./make-dmg.sh ) || die "The build failed (see above). Nothing was published."
@@ -258,7 +258,7 @@ if [[ -n $SAYS_NEW ]]; then
     fi
     die "Couldn't add the new line to main (see above). Nothing was published."
   fi
-  ok "Added what Aster says to main"
+  ok "Added what Astra says to main"
 fi
 if [[ -n $EXISTS ]]; then
   gh release upload "v$VERSION" "$T/out/Code.Cat.dmg#Code Cat.dmg" --clobber -R $REPO

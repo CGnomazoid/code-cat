@@ -512,8 +512,8 @@ extension Lookups {
         let chat = Chat(brain: .apple, store: .standard, asPet: true)
         chat.kind = PetShelf.kind(nil, in: .standard)
         await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in
-            chat.ask(q, as: "Aster", onLooking: { print("  …", $0) }, onText: { _ in }, onEnd: { e in
-                print("== Aster says\n\(e.map { "PROBLEM: \($0.localizedDescription)" } ?? chat.lastAnswer)")
+            chat.ask(q, as: "Astra", onLooking: { print("  …", $0) }, onText: { _ in }, onEnd: { e in
+                print("== Astra says\n\(e.map { "PROBLEM: \($0.localizedDescription)" } ?? chat.lastAnswer)")
                 print("Sources: \(chat.log.sources.map { $0.url.absoluteString }) Help: \(chat.log.help ?? "-")")
                 k.resume()
             })

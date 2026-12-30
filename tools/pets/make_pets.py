@@ -7,9 +7,9 @@
 Writes:
     pets/<Name>.codepet           the pet, ready to double-click into Code Cat
     docs/pets/<id>.png            one sitting frame, for the website
-    docs/pets/<id>-<move>.png     each animation as a strip of 192 x 208 frames, like docs/site/aster-idle.png
+    docs/pets/<id>-<move>.png     each animation as a strip of 192 x 208 frames, like docs/site/astra-idle.png
     docs/pets/pets.json           names, genders, one line about each, and the strips' frame counts and speeds, for the website
-    .build/pet-contact-sheet.png  every pet's whole sheet beside Aster's, to look over (not kept in git)
+    .build/pet-contact-sheet.png  every pet's whole sheet beside Astra's, to look over (not kept in git)
 
 Needs pycairo and Pillow. On a Mac: brew install cairo pkg-config && pip3 install pycairo pillow
 The drawings are code, so a pet changes by changing critters.py and running this again.
@@ -179,9 +179,9 @@ def main(names):
 
 
 def contact(sheets, path):
-    """Every pet's sheet at half size, on a soft background, with Aster first for comparison."""
-    aster = Image.open(os.path.join(REPO, "Resources", "spritesheet.png")).convert("RGBA")
-    ims = [aster] + list(sheets.values())
+    """Every pet's sheet at half size, on a soft background, with Astra first for comparison."""
+    astra = Image.open(os.path.join(REPO, "Resources", "spritesheet.png")).convert("RGBA")
+    ims = [astra] + list(sheets.values())
     w, h = 768, 1144
     out = Image.new("RGBA", (w * len(ims) + 20 * (len(ims) + 1), h + 40), (246, 236, 224, 255))
     for i, im in enumerate(ims):

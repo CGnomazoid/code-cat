@@ -61,7 +61,7 @@ def yarn(cx, r):
     bg = Image.alpha_composite(bg, shadow(cx * S, floor, r * 2 * S))
     bg = Image.alpha_composite(bg, lay)
 
-# Left: Aster chasing yarn. Right: waving, then napping.
+# Left: Astra chasing yarn. Right: waving, then napping.
 yarn(110, 26)
 place(cell(sheet, 2, 3), 255, 150)
 place(cell(sheet, 3, 2), 1330, 168)

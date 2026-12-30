@@ -1,6 +1,6 @@
 # Artwork
 
-Aster, the default cat, is based on a real kitten named Astra (no relation to the OpenAI model, she was named well before that). Her artwork is not covered by the MIT License:
+Astra, the default cat, is based on a real kitten of the same name (no relation to the OpenAI model, she was named well before that). Her artwork is not covered by the MIT License:
 
 - `Resources/spritesheet.png`
 - `Resources/petting.png`
@@ -9,7 +9,7 @@ Aster, the default cat, is based on a real kitten named Astra (no relation to th
 - `Resources/moments.png`
 - `Resources/turns.png`
 - `Resources/AppIcon.icns` and `Resources/Assets.car`
-- `Resources/aster-leaping.png` and `Resources/leaping-cursor.png`
+- `Resources/astra-leaping.png` and `Resources/leaping-cursor.png`
 - `tools/brand/`
 - `claude-code-plugin/.claude-plugin/icon.png`
 - the images in `docs/`, `dmg/` and `widget/`

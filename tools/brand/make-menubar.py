@@ -4,7 +4,7 @@ macOS tints it (it's a template image), so only its transparency counts. Needs P
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 W, H, K = 21, 18, 40  # points, and pixels a point while drawing
-art = Image.open("Resources/aster-leaping.png").convert("RGBA")
+art = Image.open("Resources/astra-leaping.png").convert("RGBA")
 size = round(16.4 * K)
 cat = art.resize((round(size * art.width / art.height), size), Image.LANCZOS).getchannel("A").point(lambda a: 255 if a > 128 else 0)
 u = size / 400  # one pixel of the original art

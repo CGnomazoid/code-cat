@@ -6,25 +6,73 @@
 <title>Code Cat: a pet that lives on your Mac</title>
 <meta name="description" content="A free desktop pet for your Mac. She purrs when you pet her, stays out of your way, and hands your questions to Claude, ChatGPT or Siri.">
 <meta property="og:title" content="Code Cat">
-<meta property="og:description" content="A pet that lives on your Mac, purrs when you stroke it, and knows Claude.">
-<meta property="og:image" content="site/icon.png">
-<meta name="theme-color" content="#f7e6d2">
+<meta property="og:description" content="A pet that lives on your Mac, purrs when you pet it, and knows Claude.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cgnomazoid.github.io/code-cat/">
+<meta property="og:image" content="https://cgnomazoid.github.io/code-cat/site/link-preview-1200x630.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Astra, a striped kitten, leaping off a window after the pointer">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffb27a" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#6b3550" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" href="site/favicon.png">
 <link rel="apple-touch-icon" href="site/apple-touch-icon.png">
 <link rel="stylesheet" href="site/style.css">
-<script>try { const b = localStorage.getItem("codecat-brain"); if (b) document.documentElement.dataset.brain = b; } catch (e) {}</script>
+<script>try { const b = localStorage.getItem("codecat-brain"); if (b) document.documentElement.dataset.brain = b; } catch (e) {} document.documentElement.classList.add("will-leap");</script>
 </head>
 <body>
 
-<header class="hero">
+<header>
+<div class="masthead" id="masthead">
+  <div class="scene" aria-hidden="true">
+    <div class="stage">
+      <div class="back"></div>
+      <i class="glow" data-for="claude"></i><i class="glow" data-for="chatGPT"></i><i class="glow" data-for="siri"></i><i class="glow" data-for="ollama"></i><i class="glow" data-for="apple"></i>
+      <i class="pane a"></i><i class="pane b"></i><i class="pane c"></i><i class="pane d"></i><i class="pane main"></i>
+      <i class="paw-shade"></i>
+      <div class="leap"><div class="drift">
+        <img class="tail-part" src="site/leap-tail.webp" alt="" width="1000" height="998"><img src="site/leap-body.webp" alt="" width="1000" height="998" fetchpriority="high">
+      </div></div>
+      <div class="dart"><div class="drift">
+        <svg viewBox="0 0 768 389"><g class="speed"><path d="M50 96 338 19q12 9 2 23z"/><path d="M55 166 302 101a9 9 0 0 1 6 18z"/><path d="M-5 262 232 190a13 13 0 0 1 7 25z"/><path d="M110 308 336 247a9 9 0 0 1 5 17z"/><path d="M78 383 392 300l4 21z"/></g><path class="arrow-edge" d="M360 27 713 90 417 305 430 191 292 224 275 158 420 123z"/></svg>
+      </div></div>
+    </div>
+  </div>
   <h1>Code Cat</h1>
-  <p class="pitch">A pet that lives on your Mac, purrs when you stroke it, and knows Claude.</p>
-  <a class="download" href="https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg" download>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    Download for Mac
-  </a>
-  <p class="meta">Free &middot; Apple silicon (M1 or later) &middot; macOS 26 or later</p>
-  <p class="meta"><a href="https://github.com/CGnomazoid/code-cat">Source code on GitHub</a> &middot; <a href="#first-open">Opening it the first time</a> &middot; <a href="#treats">Buy her treats</a></p>
+  <p class="pitch"><span class="phrase">A pet that lives on your Mac,</span> <span class="phrase">purrs when you pet it,</span> <span class="knows-line">and knows <b id="knows">Claude</b></span></p>
+  <span class="cat-button" id="cat-button">
+    <svg class="tail" viewBox="0 0 60 60" aria-hidden="true"><path d="M2 46C26 52 38 40 34 26S44 6 54 14"/></svg>
+    <svg class="ear left" viewBox="0 0 40 36" aria-hidden="true"><path d="M3 36C4 22 8 9 12 4q2-2 5 0c8 6 16 18 20 32z"/><path class="inner" d="M10 36c0-10 2-17 5-22 6 5 11 13 14 22z"/></svg>
+    <svg class="ear right" viewBox="0 0 40 36" aria-hidden="true"><path d="M3 36C4 22 8 9 12 4q2-2 5 0c8 6 16 18 20 32z"/><path class="inner" d="M10 36c0-10 2-17 5-22 6 5 11 13 14 22z"/></svg>
+    <a class="download" href="https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg" download>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="arrow" d="M12 3v12m0 0-5-5m5 5 5-5"/><path d="M5 20h14"/></svg>
+      Download for Mac
+    </a>
+  </span>
+  <p class="meta">Free &middot; Apple silicon &middot; macOS 26 or later</p>
+</div>
+<div class="hero">
+  <div class="launch">
+    <!-- Wide video on desktop, tall one on phones. preload="none" so nothing downloads until play; the script below sets one src so only that file loads. -->
+    <video id="launch" controls playsinline preload="none" poster="site/video/launch-wide.jpg" aria-label="Code Cat launch video">
+      <source src="site/video/code-cat-vertical.mp4" type="video/mp4" media="(max-width: 640px)">
+      <source src="site/video/code-cat-announcement.mp4" type="video/mp4">
+    </video>
+  </div>
+<script>
+(() => {
+  const v = document.getElementById("launch"), tall = matchMedia("(max-width: 640px)");
+  const pick = () => {
+    if (!v.paused || v.currentTime > 0) return; // don't swap mid-watch
+    const name = tall.matches ? "vertical" : "announcement";
+    v.poster = "site/video/launch-" + (tall.matches ? "tall" : "wide") + ".jpg";
+    if (!v.src.endsWith(name + ".mp4")) v.src = "site/video/code-cat-" + name + ".mp4";
+  };
+  pick();
+  tall.addEventListener("change", pick);
+})();
+</script>
 
   <p class="brains-label" id="brains-label">Who should she talk to?</p>
   <div class="brains" role="radiogroup" aria-labelledby="brains-label">
@@ -42,8 +90,8 @@
     <p class="bar" id="bar" hidden></p>
     <div class="floor" aria-hidden="true"></div>
   </div>
-  <p class="hint" id="hint">Click a pet to pet it, drag one around, or try these with <b id="who">Aster</b>:</p>
-  <div class="tricks" id="tricks" role="group" aria-label="Things to try with Aster">
+  <p class="hint" id="hint">Click a pet to pet it, drag one around, or try these with <b id="who">Astra</b>:</p>
+  <div class="tricks" id="tricks" role="group" aria-label="Things to try with Astra">
     <button type="button" data-act="ask">Ask <span data-brain-name>Claude</span></button>
     <button type="button" id="music" aria-pressed="false">Play music</button>
     <button type="button" data-act="think">Any thoughts?</button>
@@ -56,31 +104,10 @@
   </div>
   <p class="sr" aria-live="polite" id="said"></p>
   <p class="meta small">Everything here is pretend. The app does it for real on your desktop.</p>
+</div>
 </header>
 
 <main>
-
-<section class="launch">
-  <h2>Watch the launch video</h2>
-  <!-- Wide video on desktop, tall one on phones. preload="none" so nothing downloads until play; the script below sets one src so only that file loads. -->
-  <video id="launch" controls playsinline preload="none" poster="site/video/launch-wide.jpg" aria-label="Code Cat launch video">
-    <source src="site/video/code-cat-vertical.mp4" type="video/mp4" media="(max-width: 640px)">
-    <source src="site/video/code-cat-announcement.mp4" type="video/mp4">
-  </video>
-</section>
-<script>
-(() => {
-  const v = document.getElementById("launch"), tall = matchMedia("(max-width: 640px)");
-  const pick = () => {
-    if (!v.paused || v.currentTime > 0) return; // don't swap mid-watch
-    const name = tall.matches ? "vertical" : "announcement";
-    v.poster = "site/video/launch-" + (tall.matches ? "tall" : "wide") + ".jpg";
-    if (!v.src.endsWith(name + ".mp4")) v.src = "site/video/code-cat-" + name + ".mp4";
-  };
-  pick();
-  tall.addEventListener("change", pick);
-})();
-</script>
 
 <section class="naps">
   <h2>She naps on your windows</h2>
@@ -104,25 +131,56 @@
       <div class="titlebar"><i></i><i></i><i></i><span>Music</span></div>
       <div class="body music"><span class="art"></span><span class="track"><b>Nap Time</b><small>Lo-fi Lullabies</small><span class="progress"><span></span></span></span></div>
     </div>
-    <div class="napper" id="napper" role="button" tabindex="0" aria-label="Aster. Press Enter to wake her or move her to another window."></div>
+    <div class="napper" id="napper" role="button" tabindex="0" aria-label="Astra. Press Enter to wake her or move her to another window."></div>
     <div class="dock" aria-hidden="true"></div>
   </div>
 </section>
 
-<section>
+<section class="does">
   <h2>What she does</h2>
+  <div class="talk" id="talk">
+    <div class="talk-words">
+      <p class="new-tag">New in 1.2 &middot; Out now</p>
+      <h3>Talk to her. She talks back.</h3>
+      <p>Press the speech bubble and ask her anything. She answers in her own words, using the model built into your Mac.</p>
+      <ul>
+        <li>She looks things up when she needs to, and shows you where she found it.</li>
+        <li>She can check your battery, disk space, or what's slowing your Mac down.</li>
+        <li>Turn on <b>Do things on your Mac</b> and she'll open apps and websites, play a song, switch to Dark Mode or run a shortcut.</li>
+      </ul>
+      <p class="fine">Needs Apple Intelligence turned on. Your chats stay on your Mac.</p>
+    </div>
+    <div class="talk-demo">
+      <div class="talk-chat" aria-live="polite">
+        <p class="you" id="talk-you">How's my battery?</p>
+        <p class="her" id="talk-her">82% and charging. The charger is warm. I'm keeping it.</p>
+      </div>
+      <div class="talk-pet" id="talk-pet" aria-hidden="true"></div>
+      <div class="talk-asks" role="group" aria-label="Things to ask Astra">
+        <button type="button" data-ask="battery">How's my battery?</button>
+        <button type="button" data-ask="purr">Why do cats purr?</button>
+        <button type="button" data-ask="jazz">Play some jazz</button>
+        <button type="button" data-ask="dark">Make it dark in here</button>
+      </div>
+      <p class="try"><a href="https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg" download>Try it yourself <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-5-5m5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a></p>
+      <p class="fine">Just a demo. Her real answers are her own.</p>
+    </div>
+  </div>
   <ul class="features">
-    <li><span class="feat-pet" data-row="9" data-cols="0,1,2,3,4,5,6,7" data-ms="200" aria-hidden="true"></span><h3>Purrs when you pet her</h3><p>Click her, then rub her head, cheeks, chin or back. She closes her eyes and purrs.</p></li>
-    <li><span class="feat-pet" data-row="1" data-cols="0,1,2,3,2,1" data-ms="150" aria-hidden="true"></span><h3>Talks to your AI</h3><p>Hover over her to type or talk to Claude, ChatGPT or Siri, or a model running on your own Mac. Add a screenshot with one click.</p></li>
-    <li><span class="feat-pet" data-row="4" data-cols="0,1,2,3,4,5,6,7" data-ms="80" aria-hidden="true"></span><h3>Stays out of your way</h3><p>If she's covering part of a window, she walks to an empty spot. When things are quiet she naps on top of a window and rides along when you drag it.</p></li>
-    <li><span class="feat-pet" data-row="7" data-cols="0,1,2,3,4,5,6,7" data-ms="170" aria-hidden="true"></span><h3>Has thoughts of her own</h3><p>Now and then a little thought pops up. They're all written ahead of time, and nothing you do is sent anywhere.</p></li>
-    <li><span class="feat-pet" data-row="2" data-cols="0,1,2,3,4" data-ms="110" aria-hidden="true"></span><h3>Watches your coding agents</h3><p>She jumps when Claude Code, Codex, OpenCode, Pi or Hermes finishes, droops when one fails, and lets you know when it needs an answer.</p></li>
-    <li><span class="feat-pet" data-row="11" data-cols="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15" data-ms="72" aria-hidden="true"></span><h3>Bobs to your music</h3><p>She nods along to Apple Music, Spotify and other music apps, and shows a little phone when you're on a call.</p></li>
+    <li><span class="feat-pet" data-row="9" data-cols="0,1,2,3,4,5,6,7" data-ms="200" data-says="Prrrrrr.|A little to the left.|You may continue." aria-hidden="true"></span><h3>Purrs when you pet her</h3><p>Click her, then rub her head, cheeks, chin or back. She closes her eyes and purrs.</p></li>
+    <li><span class="feat-pet" data-row="1" data-cols="0,1,2,3,2,1" data-ms="150" data-says="Opening Claude…|Opening ChatGPT…|Asking Siri…" aria-hidden="true"></span><h3>Brings in your AI</h3><p>Hover over her to type or talk to Claude, ChatGPT or Siri, or a model running on your own Mac. Add a screenshot with one click.</p></li>
+    <li><span class="feat-pet" data-row="2" data-cols="0,1,2,3,4" data-ms="110" data-says="Claude Code finished!|Codex needs you.|OpenCode is done!" aria-hidden="true"></span><h3>Watches your coding agents</h3><p>She jumps when Claude Code, Codex, OpenCode, Pi or Hermes finishes, droops when one fails, and lets you know when it needs an answer.</p></li>
+    <li><span class="feat-pet" data-row="13" data-cols="5,6,7,8,9,8,7,6" data-ms="150" data-says="Ooh, what are we reading?|Scroll slower.|Seen it." aria-hidden="true"></span><h3>Browses along with you</h3><p>Stay on a page for a bit and she pulls it up on her own little phone. You turn this one on in Settings.</p></li>
+    <li><span class="feat-pet" data-row="11" data-cols="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15" data-ms="72" data-says="♪ ♫|This is my song.|♫ ♪ ♫" aria-hidden="true"></span><h3>Bobs to your music</h3><p>She nods along to Apple Music, Spotify and other music apps, and shows a little phone when you're on a call.</p></li>
+    <li><span class="feat-pet" data-row="4" data-cols="0,1,2,3,4,5,6,7" data-ms="80" aria-hidden="true"></span><h3>Stays out of your way</h3><p>If she's covering part of a window, she walks to an empty spot. She hides when a video or an app goes full screen.</p></li>
+    <li><span class="feat-pet" data-row="13" data-cols="0,1,2,1,0,15,14,15" data-ms="170" aria-hidden="true"></span><h3>Hops into your menu bar</h3><p>Need the whole screen? Send her up to the menu bar. Click the little cat there when you want her back.</p></li>
+    <li><span class="feat-pet" data-row="6" data-cols="0,1,2,3,4,3,4,5,6,7" data-ms="150" data-says="Throw it. Throw it now.|Treat?|I let the yarn win." aria-hidden="true"></span><h3>Plays with you</h3><p>Right-click her for a ball of yarn or a treat. She has strong feelings about both.</p></li>
+    <li><span class="feat-pet" data-row="7" data-cols="0,1,2,3,4,5,6,7" data-ms="170" data-says="I'm not small. I'm far away.|Today I found out I have elbows.|I was in the way first.|I tasted the plant again. Still plant." data-chatty aria-hidden="true"></span><h3>Has thoughts of her own</h3><p>Now and then a little thought pops up. They're written ahead of time, so nothing you do is sent anywhere.</p></li>
   </ul>
 </section>
 
 <section class="split">
-  <img src="out-of-the-way.gif" width="600" height="340" loading="lazy" alt="Aster sitting on a button in a window, then walking over to an empty spot beside it">
+  <img src="out-of-the-way.gif" width="600" height="340" loading="lazy" alt="Astra sitting on a button in a window, then walking over to an empty spot beside it">
   <div>
     <h2>No permissions to start</h2>
     <p>Code Cat needs no permissions to float, walk around, move out of the way, react, think, take screenshots, and hand your messages to Claude or ChatGPT.</p>
@@ -132,38 +190,49 @@
 
 <section id="pets" hidden>
   <h2>Meet the pets</h2>
-  <p>Aster isn't the only one. Meet a few friends, or make your own pet from a photo.</p>
+  <p>Astra isn't the only one. Meet a few friends, or <a href="#make">make your own</a>.</p>
   <ul class="pets" id="pet-list"></ul>
+  <div class="make" id="make">
+    <div class="make-art">
+      <figure><img src="site/real-astra.webp" width="212" height="212" loading="lazy" alt="A photo of a real tabby kitten sitting on concrete"><figcaption>The real Astra</figcaption></figure>
+      <svg class="make-arrow" viewBox="0 0 60 30" aria-hidden="true"><path d="M4 18C18 6 34 6 52 15m-11-9 12 9-13 8" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="make-pet"><span class="feat-pet" data-says="Hey, that's me!|I got my good side.|Do the dog next. Or don't." data-chatty data-row="1" data-cols="0,1,2,3,2,3,2,1" data-ms="150" role="img" aria-label="Astra the desktop pet, drawn from the photo"></span></div>
+    </div>
+    <div>
+      <h3>Make your own pet</h3>
+      <p>Astra started out as a photo of my cat. Yours can be next: your cat, your dog, a stuffed animal, anything with a face.</p>
+      <ol>
+        <li>Right-click your pet and choose <b>Choose Pet › Make or Find Your Pet…</b></li>
+        <li>Give ChatGPT your photo. The guide writes the prompt for you, and ChatGPT draws every pose.</li>
+        <li>Bring the drawing back, give your pet a name, and they move right in.</li>
+      </ol>
+      <p>Then share them with a friend. A pet is one small file, and opening it adds them to Code Cat.</p>
+    </div>
+  </div>
 </section>
 
-<section>
-  <h2>Install</h2>
-  <ol class="steps">
-    <li><a href="https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg" download>Download Code Cat</a>.</li>
-    <li>Open your Downloads folder and double-click <b>Code Cat.dmg</b>.</li>
-    <li>In the window that opens, drag <b>Code Cat</b> onto <b>Applications</b>.</li>
-    <li>Open Code Cat from your Applications folder.</li>
-  </ol>
-  <p>To talk to Claude you need the free <a href="https://claude.ai/download">Claude app</a>. Once she's set up, she checks for updates by herself.</p>
-</section>
-
-<section id="first-open" class="note">
-  <h2>Opening it the first time</h2>
-  <p>Code Cat is signed and notarized by Apple, so it opens like any other app. The first time, your Mac asks whether you want to open an app from the internet. Click <b>Open</b>.</p>
-  <p>Only download Code Cat from this page or <a href="https://github.com/CGnomazoid/code-cat/releases/latest">its GitHub releases</a>, and the code is all there if you want to look first.</p>
-</section>
-
-<section>
-  <h2>Private by design</h2>
-  <p>There's no account and no server. Your messages go only to the assistant you pick. Screenshots are taken only when you click the button. Once a day she asks GitHub whether there's a newer version, and you can turn that off.</p>
+<section class="ios" id="ios">
+  <div class="ios-card">
+    <div class="ios-words">
+      <p class="ios-label">Coming soon to iOS</p>
+      <h2>Your pet is coming to iPhone</h2>
+      <p>Your pet is getting a room of their own, with a window, a cat tree and a rug to nap on. Feed them, play with them, pet them, or tuck them in.</p>
+      <ul>
+        <li>Keep your pet on your Lock Screen and in the Dynamic Island</li>
+        <li>Put them on your Home Screen with a widget</li>
+        <li>Send them to a friend in Messages and toss them the yarn</li>
+      </ul>
+    </div>
+    <img class="ios-shot" src="site/iphone-app.webp" width="640" height="1391" loading="lazy" alt="Code Cat on iPhone: Astra sitting on her rug at night, with buttons to feed, play, pet and nap">
+  </div>
 </section>
 
 <section class="support">
   <h2>Keep her in treats</h2>
   <p>If she's made your desk a little nicer, you can chip in.</p>
-  <p>Tips help pay for the yearly Apple Developer account that keeps her signed and checked by Apple, and could put her on the App Store. Someday they might help pay for an iPhone app, so you can bring her along and do more with her than a widget can.</p>
+  <p>Tips help pay for the yearly Apple Developer account that keeps her signed and checked by Apple, and could put her on the App Store. They also help with the iPhone app, which is <a href="#ios">coming soon</a>.</p>
   <div class="treats-wrap" id="treats">
-    <div class="mini-aster" id="mini-aster" aria-hidden="true"></div>
+    <div class="mini-astra" id="mini-astra" aria-hidden="true"></div>
     <a class="treats" href="https://buymeacoffee.com/code_cat" aria-label="Buy me cat treats on Buy Me a Coffee">
       <svg class="cup" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6V8zm13 1h1.5a2.5 2.5 0 0 1 0 5H17M8 2.5c-.6 1 .6 1.8 0 3M12 2.5c-.6 1 .6 1.8 0 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>Buy me a</span>
@@ -181,17 +250,22 @@
 </main>
 
 <footer>
+  <p><a href="https://github.com/CGnomazoid/code-cat">Source code on GitHub</a> &middot; <a href="#treats">Buy her treats</a></p>
   <p>Feedback: <a href="mailto:code.cat.feedback@icloud.com">code.cat.feedback@icloud.com</a> &middot; <a href="https://github.com/CGnomazoid/code-cat/issues/new">GitHub issues</a></p>
   <p>Code Cat is free and open source. It's an unofficial fan project, not affiliated with Anthropic, OpenAI or Apple.</p>
-  <p>Code under the <a href="https://github.com/CGnomazoid/code-cat/blob/main/LICENSE">MIT license</a>. Aster's art under <a href="https://github.com/CGnomazoid/code-cat/blob/main/ART-LICENSE.md">CC BY-NC 4.0</a>.</p>
+  <p>Code under the <a href="https://github.com/CGnomazoid/code-cat/blob/main/LICENSE">MIT license</a>. Astra's art under <a href="https://github.com/CGnomazoid/code-cat/blob/main/ART-LICENSE.md">CC BY-NC 4.0</a>.</p>
 </footer>
 
 <script>document.documentElement.classList.add("js")</script>
+<script src="site/header.js"></script>
+<script src="site/tagline.js"></script>
+<script src="site/download.js"></script>
 <script src="site/brains.js"></script>
 <script src="site/demo.js"></script>
 <script src="site/desk.js"></script>
 <script src="site/pets.js"></script>
 <script src="site/treats.js"></script>
+<script src="site/talk.js"></script>
 <script src="site/polish.js"></script>
 
 </body>

@@ -1,7 +1,7 @@
 import AppKit
 import FoundationModels
 
-/// A few things she can do or check on the Mac when you ask her (Talk to Aster, or the Apple Intelligence assistant).
+/// A few things she can do or check on the Mac when you ask her (Talk to Astra, or the Apple Intelligence assistant).
 ///
 /// - Checks (disk space, battery, memory, network address, uptime, macOS version, what's busy) only read, need no
 ///   permission and are always there. They run fixed programs with fixed arguments: the model never writes a command.

@@ -1,4 +1,4 @@
-"""The poses for each row of a pet sheet, the same for every pet. Rows and frame counts follow Aster's sheet."""
+"""The poses for each row of a pet sheet, the same for every pet. Rows and frame counts follow Astra's sheet."""
 import math
 
 from draw import Pose, TAU
@@ -71,7 +71,7 @@ def gaze():
     for d in range(16):
         a = d / 16 * TAU
         vx, vy = math.sin(a), -math.cos(a)
-        # Big enough to read at the app's size, like Aster turning her whole head: the face slides, the head leans and the eyes follow.
+        # Big enough to read at the app's size, like Astra turning her whole head: the face slides, the head leans and the eyes follow.
         out.append(BASE.but(tx=vx * 1.5, ty=vy * 1.4, px=vx * 1.4, py=vy * 1.4, hx=vx * 7, hy=vy * 6, tilt=vx * 9))
     return out
 

@@ -8,7 +8,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
 
     init(fill: @escaping (NSMenu) -> Void) { self.fill = fill }
 
-    /// The logo, Aster leaping after the cursor, in one color so macOS can tint it. Drawn by tools/brand/make-menubar.py.
+    /// The logo, Astra leaping after the cursor, in one color so macOS can tint it. Drawn by tools/brand/make-menubar.py.
     private static let icon: NSImage? = {
         guard let i = Bundle.main.url(forResource: "menubar", withExtension: "png").flatMap({ NSImage(contentsOf: $0) }) else {
             return NSImage(systemSymbolName: "cat.fill", accessibilityDescription: "Code Cat")

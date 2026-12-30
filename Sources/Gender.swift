@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Whether a pet is a she or a he. Chosen when it's made, with two little symbols and no pronoun words,
-/// and changed later in Settings > Pet. Aster is a she, and so is any pet nobody has set.
+/// and changed later in Settings > Pet. Astra is a she, and so is any pet nobody has set.
 enum Gender: String, CaseIterable {
     case female, male
 
@@ -21,7 +21,7 @@ enum Gender: String, CaseIterable {
     /// For the prompts that ask an AI to write or draw the pet.
     var kind: String { self == .female ? "a girl" : "a boy" }
 
-    /// Kept by sheet path, like the names. "" is Aster.
+    /// Kept by sheet path, like the names. "" is Astra.
     private static let key = "petGenders"
 
     static func of(_ path: String?, in store: UserDefaults) -> Gender {

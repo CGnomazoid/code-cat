@@ -84,7 +84,7 @@ final class Pet: NSObject, NSWindowDelegate {
     lazy var menuBar = MenuBar { [weak self] in self?.fill($0, fromMenuBar: true) }
     var chat: Chat?
     var brain = Brain.claude
-    /// "Talk to Aster": her own answers, from Apple's built-in model, while her text box or answer is open.
+    /// "Talk to Astra": her own answers, from Apple's built-in model, while her text box or answer is open.
     var talkingToPet = false
     lazy var petChats = PetChats(file: store === UserDefaults.standard ? PetChats.home
         : FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(getpid()).json")) // the checks never touch yours
@@ -218,6 +218,7 @@ final class Pet: NSObject, NSWindowDelegate {
         sprite.shadowColor = .black // follows the outline of whichever pet is drawn
         sprite.shadowOpacity = 0.35
         cat.layer?.addSublayer(sprite)
+        PetShelf.carryOverName(store)
         if let n = (store.dictionary(forKey: "petNames") as? [String: String])?[store.string(forKey: "pet") ?? ""] { sprites.name = n }
         sprites.paint(Hand(store))
         BubblePaint.shared.load(store)
@@ -664,7 +665,7 @@ final class Pet: NSObject, NSWindowDelegate {
         return offers
     }
 
-    /// Her speech bubble button, or right-click > Talk to Aster: her text box, answered by her, whatever assistant is picked in Settings.
+    /// Her speech bubble button, or right-click > Talk to Astra: her text box, answered by her, whatever assistant is picked in Settings.
     @objc func talkToPet() {
         switch SystemLanguageModel.default.availability {
         case .available: break
@@ -1570,7 +1571,7 @@ final class Pet: NSObject, NSWindowDelegate {
         guard p.runModal() == .OK, let file = p.url else { return }
         do { usePet(try PetShelf.add(file)) } catch { complain("Can't use that pet", error) }
     }
-    /// Saves the pet as a file to give to someone. Not Aster: everyone already has her.
+    /// Saves the pet as a file to give to someone. Not Astra: everyone already has her.
     @objc func sharePet() {
         guard let path = store.string(forKey: "pet"), let e = PetShelf.all().first(where: { $0.sheet.path == path }) else { return }
         let p = NSSavePanel()

@@ -1,4 +1,4 @@
-# Draws the README's animated GIFs from the same frames the website uses (docs/site/aster.webp, docs/site/pets/*.webp).
+# Draws the README's animated GIFs from the same frames the website uses (docs/site/astra.webp, docs/site/pets/*.webp).
 # Run from the repo: python3 tools/make-readme-gifs.py   (needs Pillow; writes docs/readme/*.gif)
 import json, math, os, random
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -44,9 +44,9 @@ def save_gif(frames, name, ms):
     out[0].save(f"{OUT}/{name}", save_all=True, append_images=out[1:], duration=durs, loop=0, transparency=255, disposal=2, optimize=False)
     print(name, len(out), os.path.getsize(f"{OUT}/{name}") // 1024, "KB")
 
-aster = atlas(f"{R}/docs/site/aster.webp")
+astra = atlas(f"{R}/docs/site/astra.webp")
 pets = json.load(open(f"{R}/docs/pets/pets.json"))
-roster = [("Aster", aster)] + [(p["name"], atlas(f"{R}/docs/site/pets/{pid}.webp")) for pid, p in pets.items()]
+roster = [("Astra", astra)] + [(p["name"], atlas(f"{R}/docs/site/pets/{pid}.webp")) for pid, p in pets.items()]
 
 # ---------- 1. The lineup: everyone sitting, blinking and waving at their own pace ----------
 W, H, PH = 1000, 250, 128
@@ -117,7 +117,7 @@ seq += [(A["sleep"], 7, x, perch_y)] * 30
 frames = []
 for i, (row, col, cx, fy) in enumerate(seq):
     im = desk(); window(im)
-    p = sized(cell(aster, row, col), PH)
+    p = sized(cell(astra, row, col), PH)
     if fy == floor_y: shadow(im, cx, floor_y, PH * 0.6)
     im.alpha_composite(p, (round(cx - p.width / 2), round(fy - p.height * 0.9)))
     if row == A["sleep"] and col == 7:
@@ -147,7 +147,7 @@ for t in range(N):
     for k in range(4):
         cx = 15 + TW * k + TW / 2 - (16 if k == 3 else 0); base = H - 56
         shadow(im, cx, base, PH * 0.6)
-        p = sized(cell(aster, *trick(k, t)), PH)
+        p = sized(cell(astra, *trick(k, t)), PH)
         im.alpha_composite(p, (round(cx - p.width / 2), base - p.height + 6))
         if k == 0 and (t // 6) % 2 == 0: d.text((cx + 30, base - PH + 10 - (t % 6) * 3), "purr", font=font("b", 14), fill=(217, 119, 75))
         if k == 1:

@@ -96,7 +96,7 @@ final class Chat {
     private var task: Task<Void, Never>?
     private let store: UserDefaults
     private(set) var brain: Brain
-    /// "Talk to Aster": always her, in character, whatever the assistant setting says.
+    /// "Talk to Astra": always her, in character, whatever the assistant setting says.
     let asPet: Bool
     /// What was said before in this conversation, for starting Apple's model where it left off.
     var earlier: [PetChat.Turn] = []

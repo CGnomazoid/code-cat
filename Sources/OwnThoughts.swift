@@ -106,14 +106,16 @@ struct OwnThoughts: Equatable {
     /// Beside the pets, so whatever moves the pets moves these too.
     static var folder: URL { PetShelf.folder.deletingLastPathComponent().appending(path: "Thoughts", directoryHint: .isDirectory) }
 
-    /// One file per pet, named after where its picture is. No path means Aster.
+    /// One file per pet, named after where its picture is. No path means Astra.
     static func file(for pet: String?) -> URL {
-        folder.appending(path: (pet.map { String(format: "%08x", PetFile.sum(Data($0.utf8))) } ?? "aster") + ".txt")
+        folder.appending(path: (pet.map { String(format: "%08x", PetFile.sum(Data($0.utf8))) } ?? "astra") + ".txt")
     }
 
     /// A pet's own thoughts, if it has any. Ones saved here count first. A pet ChatGPT keeps in its own folder can also have a thoughts.txt there.
     static func load(for pet: String?) -> OwnThoughts? {
         let mine = file(for: pet)
+        // She was called Aster up to 1.2.01. Does nothing if there's no old file, or already a new one.
+        if pet == nil { try? FileManager.default.moveItem(at: folder.appending(path: "aster.txt"), to: mine) }
         let text = FileManager.default.fileExists(atPath: mine.path) ? smallText(mine) : pet.flatMap { besides($0) }.flatMap(smallText)
         let t = text.map { read($0).thoughts }
         return t?.isEmpty == false ? t : nil

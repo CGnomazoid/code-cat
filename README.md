@@ -1,12 +1,12 @@
 # Code Cat
 
-A pet that lives on your Mac, purrs when you pet it, and knows Claude.
+A pet that lives on your Mac, purrs when you pet it, and it's friends with all your favorite chatbots!
 
 **[Download for Mac](https://github.com/CGnomazoid/code-cat/releases/latest/download/Code.Cat.dmg)** · [Website](https://cgnomazoid.github.io/code-cat/) · [Buy her treats](https://buymeacoffee.com/code_cat)
 
-![Six desktop pets sitting in a row and waving: Aster the tabby kitten, Maple the fox, Sprocket the robot, Pinch the crab, Mochi the axolotl and Pip the duckling](docs/readme/pets.gif)
+![Six desktop pets sitting in a row and waving: Astra the tabby kitten, Maple the fox, Sprocket the robot, Pinch the crab, Mochi the axolotl and Pip the duckling](docs/readme/pets.gif)
 
-Your pet sits on your screen while you work. Hover over it to type or talk to Claude, ChatGPT, Siri and others. Pick Aster, one of her five friends, or make your own from a photo.
+Your pet sits on your screen while you work. Hover over it to type or talk to Claude, ChatGPT, Siri and others. Pick Astra, one of her five friends, or make your own from a photo.
 
 Free, open source, and **needs no permissions to get started**. It's an unofficial fan project, not affiliated with Anthropic, OpenAI or Apple.
 
@@ -33,7 +33,7 @@ To talk to Claude you need the free [Claude app](https://claude.ai/download).
 
 A short guide opens the first time. Pick a pet and give it a name, choose who it talks to, then pick a size and whether it should move out of the way of your windows. That's it: your pet runs to the corner of your screen and settles in.
 
-![Aster being petted, bobbing to music, jumping when Claude Code finishes, and watching a phone during a call](docs/readme/tricks.gif)
+![Astra being petted, bobbing to music, jumping when Claude Code finishes, and watching a phone during a call](docs/readme/tricks.gif)
 
 - **Pet her.** Click her, then rub her head, cheeks, chin or back.
 - **Ask something.** Hover over her and click the pencil to type, the mic to dictate, or the camera to add a screenshot. Press Tab to switch assistants.
@@ -45,7 +45,7 @@ A short guide opens the first time. Pick a pet and give it a name, choose who it
 
 ## She naps on your windows
 
-![Aster trotting across a desktop, hopping onto a code editor window's title bar, and curling up to sleep](docs/readme/naps.gif)
+![Astra trotting across a desktop, hopping onto a code editor window's title bar, and curling up to sleep](docs/readme/naps.gif)
 
 When things are quiet she hops onto a window and curls up, and rides along when you drag it. Drag her over any window and hold for a moment to sit her there, or right-click and open **Where Should I Sit?** to pick an app for her. With **Move out of the way** on, she walks off anything she's covering. She hides when a video or an app goes full screen.
 
@@ -70,7 +70,7 @@ If you take a permission away, its switch turns off and she goes back to the way
 
 ## Make her yours
 
-**Your own pet.** Right-click and choose **Choose Pet › Make or Find Your Pet…**. Pick **New** to have ChatGPT draw a pet from your photo (the guide fills in the prompt), or **Import** a ChatGPT pet, `.codepet` file, sprite sheet, zip or folder. Aster herself started out as a photo of my cat:
+**Your own pet.** Right-click and choose **Choose Pet › Make or Find Your Pet…**. Pick **New** to have ChatGPT draw a pet from your photo (the guide fills in the prompt), or **Import** a ChatGPT pet, `.codepet` file, sprite sheet, zip or folder. Astra herself started out as a photo of my cat:
 
 ![A photo of a real tabby kitten, an arrow, and the animated desktop pet based on her](docs/cat-to-pet.gif)
 
@@ -78,7 +78,7 @@ If you take a permission away, its switch turns off and she goes back to the way
 
 **Assistants.** Claude (default), ChatGPT and Siri open in their own apps. Apple Intelligence, [Ollama](https://ollama.com) or any OpenAI-compatible server answer in a speech bubble. Change it from the right-click menu or **Settings › Assistant**; the Settings window takes on its colors.
 
-**Talk to your pet.** Hover over her and press the speech bubble, or right-click › **Talk to Aster…**, and she answers herself in her bubble, using Apple's built-in model (Apple silicon with Apple Intelligence on), whatever assistant is picked. When a question needs it, she looks things up for free, with no keys or accounts: a DuckDuckGo search, the top page read off screen in WebKit (muted, nothing kept), the Mac's Dictionary, Wikipedia, Wikipedia's Current events and Hacker News for news, and Apple Support for Mac how-tos, with a button to the source under her answer. Turn it off with **Look things up online** in **Settings › Assistant**. Check it with `"Code Cat.app/Contents/MacOS/CodeCat" --check-lookups "your question"`. She picks up where you left off; the clock in her bubble has your past chats, and the plus starts a new one. You can also type `/new` or `/clear` for a new chat, or `/exit` to close it. The last 30 chats are kept only on your Mac, in `~/Library/Application Support/Code Cat/Chats.json`, until you delete them from the clock menu. She can also check disk space, battery, memory, network address, uptime and busy apps, and with **Do things on your Mac** on in **Settings › Advanced** she can open apps, websites and parts of System Settings, show a folder, switch Dark or Light Mode, set the volume, play, pause and skip in Apple Music (a song, playlist or artist from your library; anything else from Apple Music with MusicKit, or opened in Music for you to press play: see [MUSICKIT.md](MUSICKIT.md)), and run one of your shortcuts by name (handy for Home scenes). Only shortcuts wait for you to press Do It; the rest just happen (`--check-actions` prints the checks and what each action would do, without doing any). A small offline Qwen model is planned: see [LOCAL-MODEL-PLAN.md](LOCAL-MODEL-PLAN.md).
+**Talk to your pet.** Hover over her and press the speech bubble, or right-click › **Talk to Astra…**, and she answers herself in her bubble, using Apple's built-in model (Apple silicon with Apple Intelligence on), whatever assistant is picked. When a question needs it, she looks things up for free, with no keys or accounts: a DuckDuckGo search, the top page read off screen in WebKit (muted, nothing kept), the Mac's Dictionary, Wikipedia, Wikipedia's Current events and Hacker News for news, and Apple Support for Mac how-tos, with a button to the source under her answer. Turn it off with **Look things up online** in **Settings › Assistant**. Check it with `"Code Cat.app/Contents/MacOS/CodeCat" --check-lookups "your question"`. She picks up where you left off; the clock in her bubble has your past chats, and the plus starts a new one. You can also type `/new` or `/clear` for a new chat, or `/exit` to close it. The last 30 chats are kept only on your Mac, in `~/Library/Application Support/Code Cat/Chats.json`, until you delete them from the clock menu. She can also check disk space, battery, memory, network address, uptime and busy apps, and with **Do things on your Mac** on in **Settings › Advanced** she can open apps, websites and parts of System Settings, show a folder, switch Dark or Light Mode, set the volume, play, pause and skip in Apple Music (a song, playlist or artist from your library, or a search in Music for anything else), and run one of your shortcuts by name (handy for Home scenes). Only shortcuts wait for you to press Do It; the rest just happen (`--check-actions` prints the checks and what each action would do, without doing any). A small offline Qwen model is planned: see [LOCAL-MODEL-PLAN.md](LOCAL-MODEL-PLAN.md).
 
 **iPhone.** With Claude as your assistant and a paid Claude plan, **Choose Pet › Put on Your iPhone…** makes a Home Screen widget of your pet that you can tap to pet.
 
@@ -200,4 +200,4 @@ A `.codepet` is a zip holding `spritesheet.png` or `.webp` (or a `pet.json` with
 
 ## License
 
-The code is [MIT](LICENSE). The art of Aster is [CC BY-NC 4.0](ART-LICENSE.md): share and change it with credit, but not to make money.
+The code is [MIT](LICENSE). The art of Astra is [CC BY-NC 4.0](ART-LICENSE.md): share and change it with credit, but not to make money.

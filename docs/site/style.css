@@ -51,14 +51,13 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
 /* Hero */
 .hero {
   text-align: center;
-  padding: 4rem 1.25rem 3.5rem;
+  padding: 2rem 1.25rem 3.5rem;
   background: radial-gradient(ellipse at 30% 0%, var(--peach), transparent 60%), radial-gradient(ellipse at 80% 10%, var(--peach2), transparent 55%), var(--bg);
 }
-.hero h1 { font-size: clamp(2.6rem, 7vw, 3.8rem); margin: .4rem 0 .3rem; letter-spacing: -.02em; }
 .pitch { font-size: 1.25rem; color: var(--muted); max-width: 30rem; margin: 0 auto 1.8rem; }
 .meta { color: var(--muted); font-size: .92rem; margin: .5rem 0 0; }
 
-/* The demo stage. Aster is drawn from aster.webp, 8 columns x 15 rows of the app's own frames; demo.js picks the frame. */
+/* The demo stage. Astra is drawn from astra.webp, 8 columns x 15 rows of the app's own frames; demo.js picks the frame. */
 /* The playground: every pet on screen, positioned by demo.js. --w is set by the script from the screen width. */
 .playground {
   --w: 132px;
@@ -89,7 +88,7 @@ h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
 .pet {
   width: var(--w);
   height: calc(var(--w) * 208 / 192);
-  background: url(aster.webp) 0 0 / calc(var(--w) * 8) calc(var(--w) * 208 / 192 * 15) no-repeat;
+  background: url(astra.webp) 0 0 / calc(var(--w) * 8) calc(var(--w) * 208 / 192 * 15) no-repeat;
   cursor: grab;
   touch-action: none;
   transition: filter .2s ease;
@@ -248,8 +247,6 @@ section:first-child { border-top: 0; }
 .split img { border-radius: 14px; }
 @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
 
-.steps { padding-left: 1.3rem; }
-.steps li { margin: .3rem 0; }
 
 .note {
   background: var(--card);
@@ -268,33 +265,31 @@ footer {
 footer p { margin: .3rem 0; }
 
 /* Meet the pets, filled by pets.js */
-.pets { list-style: none; padding: 0; margin: 1.2rem 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 1rem; }
-@media (max-width: 700px) { .pets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 400px) { .pets { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; } }
-.pets li { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 1.2rem 1.2rem 1.1rem; text-align: center; }
+/* One row of small cards. On narrow screens it scrolls sideways. */
+.pets { list-style: none; padding: 0; margin: 1.2rem 0 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .7rem; }
+@media (max-width: 760px) { .pets { display: flex; margin-inline: -1.25rem; padding: .4rem 1.25rem .8rem; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 1.25rem; } .pets li { flex: 0 0 118px; scroll-snap-align: start; } }
+.pets li { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .8rem .5rem .9rem; text-align: center; }
 .pets li:focus-visible { outline: 3px solid var(--accent); }
-.pets .mini { width: 120px; height: 130px; margin: 0 auto .4rem; background-repeat: no-repeat; background-position: 0 0; }
-.pets .aster-mini { background-image: url(aster.webp); }
+.pets .mini { width: 76px; height: 82px; margin: 0 auto .4rem; background-repeat: no-repeat; background-position: 0 0; }
+.pets .astra-mini { background-image: url(astra.webp); }
 .pets li { display: flex; flex-direction: column; align-items: center; }
-.pets li p { flex: 1; }
-.play-with { white-space: nowrap; margin-top: .8rem; font: inherit; font-size: .88rem; min-height: 40px; padding: .35rem .9rem; border-radius: 999px; border: 1.5px solid var(--tint); background: transparent; color: var(--tint); cursor: pointer; }
+.play-with { white-space: nowrap; margin-top: 0; font: inherit; font-size: .88rem; min-height: 34px; padding: .2rem 1rem; border-radius: 999px; border: 1.5px solid var(--tint); background: transparent; color: var(--tint); cursor: pointer; }
 .play-with:hover { background: color-mix(in srgb, var(--tint) 10%, transparent); }
 .play-with:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
 
 .pets img { width: 120px; margin: 0 auto .4rem; }
-.pets h3 { margin: 0; }
+.pets h3 { margin: 0 0 .5rem; font-size: .98rem; }
 .pets .kind { color: var(--accent-dark); font-size: .85rem; margin: .1rem 0 .3rem; }
-.pets p { margin: .2rem 0 0; color: var(--muted); font-size: .9rem; max-width: 18rem; }
 
-/* Support: Aster scratches out "coffee" and puts up "cat treats". treats.js moves her; these draw the rest. */
+/* Support: Astra scratches out "coffee" and puts up "cat treats". treats.js moves her; these draw the rest. */
 .support { text-align: center; }
 .support > p { max-width: 34rem; margin: 0 auto .6rem; }
 .treats-wrap { display: inline-flex; align-items: flex-end; gap: 0; margin-top: 2.6rem; }
-.mini-aster {
+.mini-astra {
   width: 96px;
   height: 104px;
   margin-right: -14px;
-  background: url(aster.webp) 0 0 / 768px 1560px no-repeat;
+  background: url(astra.webp) 0 0 / 768px 1560px no-repeat;
   position: relative;
   z-index: 1;
 }
@@ -354,7 +349,7 @@ footer p { margin: .3rem 0; }
 @keyframes scratch { to { stroke-dashoffset: 0; } }
 @keyframes claw { from { opacity: 0; scale: .4; } to { opacity: 1; scale: 1; } }
 @keyframes sign { from { opacity: 0; scale: .3; rotate: -20deg; } to { opacity: 1; scale: 1; rotate: 6deg; } }
-@media (max-width: 420px) { .treats { font-size: 1rem; padding-inline: 1.1rem; } .mini-aster { width: 80px; height: 87px; background-size: 640px 1300px; } }
+@media (max-width: 420px) { .treats { font-size: 1rem; padding-inline: 1.1rem; } .mini-astra { width: 80px; height: 87px; background-size: 640px 1300px; } }
 
 /* The assistant picker, like the cards in the app's welcome guide. */
 .brains-label { margin: 2rem 0 .6rem; font-weight: 600; }
@@ -431,7 +426,7 @@ footer p { margin: .3rem 0; }
   left: 0; top: 0;
   width: 104px;
   height: calc(104px * 208 / 192);
-  background: url(aster.webp) 0 0 / 832px 1690px no-repeat;
+  background: url(astra.webp) 0 0 / 832px 1690px no-repeat;
   z-index: 1000;
   cursor: grab;
   touch-action: none;
@@ -442,12 +437,6 @@ footer p { margin: .3rem 0; }
 .desk .puff.zzz { position: absolute; z-index: 1000; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 
 /* ---------- Polish: depth, motion as you scroll, livelier type ---------- */
-.hero h1 {
-  font-size: clamp(3rem, 8.5vw, 5rem);
-  letter-spacing: -.035em;
-  background: linear-gradient(100deg, var(--ink) 30%, color-mix(in srgb, var(--fill) 80%, var(--ink)) 70%, var(--ink));
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
 .pitch { font-size: clamp(1.1rem, 2.4vw, 1.35rem); }
 h2 { font-size: clamp(1.6rem, 3.6vw, 2.2rem); letter-spacing: -.02em; }
 section { padding: 3.6rem 0; }
@@ -468,7 +457,7 @@ section { padding: 3.6rem 0; }
   border-color: color-mix(in srgb, var(--tint) 40%, var(--line));
   box-shadow: 0 14px 30px color-mix(in srgb, var(--fill) 14%, transparent), 0 2px 6px rgba(0, 0, 0, .05);
 }
-.feat-pet { display: block; width: 72px; height: 78px; margin: -.3rem 0 .4rem -.4rem; background: url(aster.webp) 0 0 / 576px 1170px no-repeat; }
+.feat-pet { display: block; width: 72px; height: 78px; margin: -.3rem 0 .4rem -.4rem; background: url(astra.webp) 0 0 / 576px 1170px no-repeat; }
 .note, .pets li { transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease, background-color .45s ease; }
 .pets li:hover { transform: translateY(-4px); box-shadow: 0 14px 30px color-mix(in srgb, var(--fill) 14%, transparent); border-color: color-mix(in srgb, var(--tint) 40%, var(--line)); }
 .tricks button { transition: transform .15s ease, border-color .2s ease, background-color .2s ease; }
@@ -494,6 +483,7 @@ section { padding: 3.6rem 0; }
 .tile.has-icon.glyph img { width: 74%; height: 74%; object-fit: contain; }
 
 /* Launch video: wide on desktop, tall (9:16) on phones. */
+.launch { max-width: 57.5rem; margin: 0 auto 3rem; }
 .launch video { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 0 auto; border-radius: 18px; background: #000; box-shadow: 0 18px 40px rgba(40, 25, 15, .18); }
 @media (max-width: 640px) { .launch video { aspect-ratio: 9 / 16; width: auto; max-width: 100%; height: min(80vh, 640px); height: min(80svh, 640px); } }
 
@@ -503,3 +493,268 @@ main.doc h1 { font-size: 2rem; margin: .3rem 0 .4rem; }
 main.doc section { padding: 1.6rem 0; }
 main.doc ul { padding-left: 1.2rem; }
 main.doc li { margin: .35rem 0; }
+
+/* The brand header: Astra leaping after the pointer. The art leaves room at the top for the words, and it stays the same
+   for every assistant, so its colors are fixed (brand ink #20160f) instead of following the picker. */
+.masthead {
+  --brand-ink: #20160f;
+  min-height: max(820px, 52vw);
+  padding: 2rem 1.25rem 0;
+  text-align: center;
+  color: var(--brand-ink);
+  background: #ff9a4a;
+  position: relative; isolation: isolate;
+}
+.masthead h1 { font-size: clamp(3rem, 6vw, 4.4rem); line-height: 1.05; letter-spacing: -.035em; margin: 0 0 .4rem; }
+.masthead .pitch { max-width: 44rem; margin-bottom: 1.1rem; }
+.masthead .pitch, .masthead .meta { color: inherit; }
+/* On narrow screens the lines break between phrases, never inside one. */
+.phrase { display: inline-block; }
+@media (min-width: 641px) { /* room for the tagline's second line above Astra's ears */
+  .masthead { min-height: max(860px, 52vw); padding-top: 1.1rem; }
+  .masthead .pitch { margin-bottom: .8rem; }
+}
+/* The assistant's name takes turns (tagline.js). It has its own line, so the rest of the sentence stays put as the name changes width. */
+.knows-line { display: block; width: fit-content; margin: 0 auto; white-space: nowrap; }
+/* Each name is in its assistant's accent, from the palettes at the top of this file. On the light header those are too close
+   to the orange art to read, so the name sits on a pale pill there. */
+[data-knows="claude"] { --on-light: #b83c0c; --on-dark: #ff9d52; }
+[data-knows="chatGPT"] { --on-light: #1b5cd6; --on-dark: #8ab4ff; }
+[data-knows="siri"]    { --on-light: #7440cc; --on-dark: #c9a4fa; }
+[data-knows="apple"]   { --on-light: #b92a59; --on-dark: #ff9bbb; }
+[data-knows="ollama"]  { --on-light: #48525f; --on-dark: #c5cfdd; }
+.knows-slot { --pad: .5em; display: inline-block; position: relative; overflow: clip; vertical-align: bottom; padding: 0 var(--pad); border-radius: 999px; background: #fffaf6; }
+.knows-word { display: inline-block; color: var(--on-light); }
+@media (prefers-color-scheme: dark) {
+  .knows-slot { --pad: 0px; border-radius: 0; background: none; }
+  .knows-word { color: var(--on-dark); }
+}
+.knows-word.leaving { position: absolute; left: var(--pad); top: 0; }
+/* The download button is a cat: ears spring up and a tail swishes on hover or keyboard focus. A click squishes her (download.js). */
+.cat-button { --coat: var(--brand-ink); display: inline-block; position: relative; z-index: 0; transform-origin: 50% 100%; }
+.cat-button:hover { --coat: #3a2a1f; }
+.ear, .tail { position: absolute; z-index: -1; pointer-events: none; }
+.ear { width: 42px; height: 38px; top: -19px; fill: var(--coat); transform-origin: 50% 100%; transform: var(--flip) translateY(24px) scaleY(.3); transition: transform .2s ease-in; }
+.ear.left { left: 34px; --flip: scaleX(1); }
+.ear.right { right: 34px; --flip: scaleX(-1); }
+.ear .inner { fill: #f0a19a; }
+.tail { width: 58px; height: 58px; left: calc(100% - 22px); bottom: 4px; fill: none; stroke: var(--coat); stroke-width: 11; stroke-linecap: round; overflow: visible; transform-origin: 0 80%; transform: translateX(-46px) rotate(35deg) scale(.5); transition: transform .25s ease-in; }
+@media (prefers-reduced-motion: no-preference) {
+  .cat-button:is(:hover, :focus-within) .ear { transform: var(--flip) rotate(-8deg); transition: transform .4s cubic-bezier(.3, 1.9, .5, 1); }
+  .cat-button:is(:hover, :focus-within) .ear.right { transition-delay: .06s; }
+  .cat-button:is(:hover, :focus-within) .tail { transform: none; transition: transform .45s cubic-bezier(.3, 1.5, .5, 1); }
+  .cat-button:is(:hover, :focus-within) .tail path { animation: swish 1.1s ease-in-out .3s infinite alternate; transform-origin: 0 46px; }
+  .cat-button:is(:hover, :focus-within) .arrow { animation: hop .7s ease-in-out .1s 2; }
+  .cat-button:active .ear { transform: var(--flip) translateY(9px) rotate(-38deg) scaleY(.7); transition-duration: .08s; transition-delay: 0s; }
+}
+@keyframes swish { from { transform: rotate(-7deg); } to { transform: rotate(13deg); } }
+@keyframes hop { 40% { transform: translateY(-4px); } 70% { transform: translateY(2px); } }
+.paw-print { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; fill: var(--coat); pointer-events: none; z-index: -2; }
+.masthead .download { background: var(--coat); box-shadow: 0 6px 18px rgba(32, 22, 15, .3); }
+.masthead .download:hover { background: var(--coat); transform: none; }
+.masthead .download:focus-visible { outline-color: var(--brand-ink); }
+@media (max-width: 640px) {
+  .masthead { min-height: max(700px, 147vw); }
+}
+/* Dark mode header. Delete this block to go back to the light header everywhere. */
+@media (prefers-color-scheme: dark) {
+  .masthead { color: #fff; background-color: #8f3d1c; }
+  .cat-button { --coat: #fff; }
+  .cat-button:hover { --coat: #ffe9dc; }
+  .masthead .download { color: var(--brand-ink); }
+  .masthead .download:focus-visible { outline-color: #fff; }
+}
+/* The iPhone teaser: a pill under the header, and a card with the app in it. Brand colors, the same in dark mode. */
+.ios-card {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 2rem;
+  align-items: center;
+  padding: 0 2.6rem;
+  border-radius: 24px;
+  overflow: clip; /* not hidden: that could still be scrolled by a jump link */
+  color: #20160f;
+  background:
+    radial-gradient(ellipse at 0 0, #7ba9ff, transparent 45%),
+    radial-gradient(ellipse at 45% 0, #cfaef9, transparent 50%),
+    linear-gradient(120deg, #ffcebe 25%, #ffb83e 65%, #ff882c);
+}
+.ios-words { padding: 2.6rem 0; }
+.ios-words ul { margin: 1rem 0 0; padding-left: 1.2rem; }
+.ios-words li { margin: .35rem 0; }
+.ios-label { display: inline-block; margin: 0 0 .8rem; padding: .25rem .8rem; border-radius: 999px; background: #20160f; color: #fff; font-size: .88rem; font-weight: 600; }
+.ios-shot { /* the phone runs off the bottom of the card */
+  align-self: start;
+  justify-self: center;
+  width: min(100%, 270px);
+  margin: 2.6rem 0 -7rem;
+  border: 8px solid #20160f;
+  border-radius: 44px;
+  box-shadow: 0 18px 40px rgba(32, 22, 15, .35);
+}
+@media (max-width: 700px) {
+  .ios-card { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 1.4rem; }
+  .ios-words { padding: 1.8rem 0 0; }
+  .ios-shot { margin-top: 1.8rem; width: min(78%, 270px); }
+}
+main.doc .home { display: inline-flex; align-items: center; gap: .6rem; font-weight: 600; }
+
+/* What she says in the cards. It grows out of the corner by her head. */
+.feat-says {
+  position: absolute; left: 88px; top: 1.1rem; max-width: calc(100% - 100px); padding: .35rem .7rem;
+  border: 1.5px solid var(--ink); border-radius: 14px 14px 14px 4px; background: var(--card); color: var(--ink); font-size: .85rem; line-height: 1.3;
+  opacity: 0; transform: scale(.4) rotate(-6deg); transform-origin: 0 100%; transition: opacity .15s ease, transform .2s ease-in;
+}
+.feat-says.on { opacity: 1; transform: none; transition: opacity .15s ease, transform .38s cubic-bezier(.3, 1.7, .5, 1); }
+
+/* Make your own pet: the photo Astra was drawn from, next to her. */
+.make { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 2rem; margin-top: 1rem; padding: 2rem; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(135deg, var(--peach2), var(--peach)), var(--card); }
+.make h3 { font-size: 1.6rem; margin: 0 0 .6rem; }
+.make p { margin: 0 0 .9rem; }
+.make p:last-child { margin: 0; }
+.make ol { margin: 0 0 .9rem; padding-left: 1.3rem; }
+.make ol li { margin: .4rem 0; }
+.make-art { display: flex; align-items: flex-end; justify-content: center; gap: .7rem; padding-top: 3rem; }
+.make figure { flex: none; width: 150px; margin: 0; padding: 8px 8px 0; border-radius: 6px; background: #fff; box-shadow: 0 10px 24px rgba(40, 25, 15, .2); rotate: -5deg; }
+.make figure img { border-radius: 3px; }
+.make figcaption { padding: .3rem 0 .4rem; color: #5d534b; font-size: .82rem; text-align: center; }
+.make-arrow { flex: none; width: 52px; margin-bottom: 4rem; color: var(--tint); }
+.make-pet { position: relative; flex: none; }
+.make-pet .feat-pet { width: 128px; height: 139px; margin: 0; background-size: 1024px 2080px; }
+.make-pet .feat-says { left: auto; right: 0; top: auto; bottom: calc(100% - 6px); width: max-content; max-width: 170px; border-radius: 14px 14px 4px 14px; transform-origin: 100% 100%; }
+@media (max-width: 760px) { .make { grid-template-columns: minmax(0, 1fr); padding: 1.4rem 1.2rem; gap: 1.4rem; } }
+@media (max-width: 420px) { .make-art { gap: .3rem; padding-top: 2.4rem; } .make figure { width: 122px; } .make-arrow { width: 38px; } .make-pet .feat-pet { width: 104px; height: 113px; background-size: 832px 1690px; } }
+
+/* Talk to her: the big card at the top of What she does. talk.js answers the buttons. */
+.talk { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 2rem; margin: 0 0 1rem; padding: 2rem; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(135deg, var(--peach), var(--peach2)), var(--card); }
+.talk h3 { font-size: 1.6rem; margin: 0 0 .6rem; text-wrap: balance; }
+.talk p { margin: 0 0 .9rem; }
+.talk ul { margin: 0 0 1rem; padding-left: 1.2rem; }
+.talk li { margin: .4rem 0; }
+.talk .fine { margin: 0; color: var(--muted); font-size: .88rem; }
+.talk .try { margin: .2rem 0 .6rem; font-weight: 600; }
+.talk-demo.night .try a { color: var(--tint-d); }
+.try svg { width: 1em; height: 1em; vertical-align: -.12em; }
+.new-tag { display: inline-block; padding: .2rem .75rem; border-radius: 999px; background: var(--fill); color: #fff; font-size: .85rem; font-weight: 600; }
+.talk-demo { --chat: #fffdfb; --chat-ink: #2f2a26; --chat-line: #2f2a26; display: flex; flex-direction: column; align-items: center; padding: 1.2rem; border-radius: 16px; background: color-mix(in srgb, #fff 62%, transparent); text-align: center; transition: background-color .6s ease; }
+.talk-demo.night { --chat: #2b2930; --chat-ink: #f2eeea; --chat-line: #f2eeea; background: #17161b; }
+.talk-demo.night .fine { color: #b3aba4; }
+.talk-chat { display: flex; flex-direction: column; justify-content: flex-end; gap: .7rem; width: 100%; min-height: 10.5rem; }
+.talk .you, .talk .her { max-width: 88%; margin: 0; padding: .55rem .9rem; border-radius: 18px; font-size: .97rem; line-height: 1.4; }
+.talk .you { align-self: flex-end; border-bottom-right-radius: 6px; background: var(--fill); color: #fff; }
+.talk .her { position: relative; align-self: center; background: var(--chat); color: var(--chat-ink); border: 2px solid var(--chat-line); transition: background-color .6s ease, color .6s ease; }
+.talk .her::after { content: ""; position: absolute; left: 50%; top: 100%; width: 11px; height: 11px; margin: -5px 0 0 -6px; background: inherit; border: solid var(--chat-line); border-width: 0 2px 2px 0; rotate: 45deg; }
+.talk .source { display: block; width: fit-content; margin: .45rem auto 0; padding: .1rem .65rem; border-radius: 999px; border: 1px solid currentColor; font-size: .8rem; opacity: .75; }
+.talk-pet { width: 116px; height: 126px; margin: .8rem 0 .6rem; background: url(astra.webp) 0 0 / 928px 1890px no-repeat; }
+.talk-asks { display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem; margin: 0 0 .8rem; }
+.talk-asks button { min-height: 36px; padding: .3rem .85rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: .9rem; cursor: pointer; transition: border-color .2s ease; }
+.talk-asks button:hover { border-color: var(--tint); }
+.talk-asks button:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
+.talk-asks button[aria-pressed="true"] { border-color: var(--tint); color: var(--tint); }
+.talk-demo.night button:focus-visible { outline-color: #fff; }
+@media (prefers-reduced-motion: no-preference) { .talk .pop { animation: pop .25s ease-out; } }
+@media (prefers-color-scheme: dark) { .talk-demo { --chat: #2b2930; --chat-ink: #f2eeea; --chat-line: #f2eeea; background: rgba(0, 0, 0, .25); } }
+@media (max-width: 760px) { .talk { grid-template-columns: minmax(0, 1fr); padding: 1.4rem 1.2rem; gap: 1.4rem; } .talk-demo { padding: 1rem .8rem; } }
+
+/* The header scene. Its layers come from tools/make-header-layers.py, and every place in it is a fraction of .stage, which covers
+   the header the way "background-size: cover" would. Astra chases the pointer in, then time slows to a crawl (header.js starts it). */
+.scene { position: absolute; inset: 0; z-index: -1; overflow: hidden; overflow: clip; container-type: size; }
+.stage {
+  --art-w: 2880; --art-h: 1500; --back: url(header-desktop-back.webp); --windows: url(header-desktop-windows.webp);
+  --ratio: calc(var(--art-w) / var(--art-h));
+  position: absolute; left: 50%; bottom: 0; translate: -50% 0;
+  width: max(100cqw, 100cqh * var(--ratio)); aspect-ratio: var(--ratio); container-type: inline-size;
+}
+.stage > * { position: absolute; }
+.back { inset: 0; background: var(--back) center / 100% 100%; }
+.glow { width: 62%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(closest-side, var(--c), transparent); opacity: 0; transition: opacity 1.6s ease-in-out; }
+.glow.on { opacity: .5; }
+.glow[data-for="claude"]  { --c: #ff882c; left: 48%; top: -45%; }
+.glow[data-for="chatGPT"] { --c: #347cff; left: -22%; top: -30%; }
+.glow[data-for="siri"]    { --c: #b07cf6; left: 5%; top: -62%; }
+.glow[data-for="ollama"]  { --c: #93a3b8; left: 62%; top: -10%; }
+.glow[data-for="apple"]   { --c: #ff6f9c; left: -20%; top: 15%; }
+/* Each window shows its own rectangle of one picture. --x --y --w --h are pixels of the art. */
+.pane {
+  left: calc(var(--x) / var(--art-w) * 100%); top: calc(var(--y) / var(--art-h) * 100%);
+  width: calc(var(--w) / var(--art-w) * 100%); height: calc(var(--h) / var(--art-h) * 100%);
+  background: var(--windows) calc(var(--x) / (var(--art-w) - var(--w)) * 100%) calc(var(--y) / (var(--art-h) - var(--h)) * 100%) / calc(var(--art-w) / var(--w) * 100%) calc(var(--art-h) / var(--h) * 100%) no-repeat;
+  border-radius: calc(var(--r) / var(--art-w) * 100cqw);
+  box-shadow: 0 .5cqw 1.6cqw rgba(60, 25, 10, .16);
+}
+.pane.a { --x: 70; --y: 466; --w: 520; --h: 348; --r: 26; }
+.pane.b { --x: 284; --y: 1030; --w: 472; --h: 320; --r: 24; }
+.pane.c { --x: 2290; --y: 380; --w: 540; --h: 360; --r: 28; }
+.pane.d { --x: 2112; --y: 996; --w: 698; --h: 388; --r: 32; }
+.pane.main { --x: 960; --y: 1262; --w: 1030; --h: 238; --r: 44; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.leap { z-index: 1; left: 31.45%; top: 32%; width: 27.2%; aspect-ratio: 1315 / 1313; filter: drop-shadow(.55cqw .85cqw .7cqw rgba(50, 20, 5, .3)); }
+.drift { position: absolute; inset: 0; }
+.leap img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The pointer sits by her paw exactly as in the app icon (tools/brand/AppIcon.icon). */
+.dart { left: 54.1%; top: 39.3%; width: 9.83%; aspect-ratio: 768 / 389; rotate: -15.5deg; filter: drop-shadow(.35cqw .6cqw .5cqw rgba(50, 20, 5, .3)); }
+.dart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.arrow-edge { fill: #12110f; stroke: #fff; stroke-width: 54; stroke-linejoin: round; paint-order: stroke; }
+.speed { fill: #20160f; opacity: .85; transform: scaleX(.78); transform-origin: 340px 190px; }
+.paw-shade { left: 34.5%; top: 84.6%; width: 11%; height: 1.5%; border-radius: 50%; background: radial-gradient(closest-side, rgba(40, 20, 10, .3), transparent); }
+@media (prefers-color-scheme: dark) {
+  .stage { --back: url(header-desktop-dark-back.webp); --windows: url(header-desktop-dark-windows.webp); }
+  .leap, .dart { filter: drop-shadow(.6cqw .9cqw .8cqw rgba(0, 0, 0, .55)); }
+  .speed { fill: #f3d6c4; }
+  .glow.on { opacity: .28; }
+}
+@media (max-width: 640px) {
+  .stage { --art-w: 1290; --art-h: 1900; --back: url(header-mobile-back.webp); --windows: url(header-mobile-windows.webp); }
+  .pane.a { --x: 0; --y: 785; --w: 300; --h: 229; --r: 18; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .pane.b, .pane.c { display: none; }
+  .pane.d { --x: 990; --y: 1210; --w: 300; --h: 240; --r: 18; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .pane.main { --x: 222; --y: 1591; --w: 888; --h: 309; --r: 42; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .leap { left: 13.2%; top: 46.65%; width: 54.4%; }
+  .dart { left: 58.5%; top: 51.8%; width: 19.66%; }
+  .paw-shade { left: 19%; top: 84%; width: 23%; height: 1%; }
+  .glow { width: 130%; }
+}
+@media (max-width: 640px) and (prefers-color-scheme: dark) { .stage { --back: url(header-mobile-dark-back.webp); --windows: url(header-mobile-dark-windows.webp); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .will-leap .masthead:not(.go) :is(.leap, .dart, .paw-shade) { visibility: hidden; }
+  /* A tenth of the time covers nearly all of the distance; the rest is the last little bit, slower and slower. */
+  .go .leap { animation: leap 7s both; }
+  .go .dart { animation: dart 7s both; }
+  .go .speed { animation: speed 7s both; }
+  .go .paw-shade { animation: shade 1.6s .5s both; }
+  .go .pane.main { animation: push 7s both; }
+  .go .leap .drift { animation: hang 9s ease-in-out infinite alternate; }
+  .go .dart .drift { animation: glide 9s ease-in-out infinite alternate; }
+  .go .tail-part { animation: tail 5.5s ease-in-out infinite alternate; transform-origin: 24% 64%; }
+  .back { animation: wash 19s ease-in-out infinite alternate; }
+  .pane { animation: sway var(--t) ease-in-out infinite alternate; }
+  .pane.a { --t: 8s; --dx: -1.3%; --dy: 2.6%; --turn: .7deg; }
+  .pane.b { --t: 10s; --dx: 1.6%; --dy: -3%; --turn: -.8deg; }
+  .pane.c { --t: 9s; --dx: 1.2%; --dy: 3.2%; --turn: -.6deg; }
+  .pane.d { --t: 11s; --dx: 1%; --dy: -2.4%; --turn: .6deg; }
+  .away * { animation-play-state: paused !important; }
+}
+@keyframes leap {
+  0% { transform: translate(-255%, 26%) rotate(9deg) scale(1.1, .92); animation-timing-function: cubic-bezier(.4, .2, .8, .8); }
+  9% { transform: translate(-14%, 6%) rotate(3deg) scale(1.07, .95); animation-timing-function: cubic-bezier(.02, .62, .2, 1); }
+  100% { transform: none; }
+}
+@keyframes dart {
+  0% { transform: translate(-680%, 40%) rotate(8deg); animation-timing-function: cubic-bezier(.4, .2, .8, .8); }
+  7% { transform: translate(-36%, 6%) rotate(2deg); animation-timing-function: cubic-bezier(.02, .62, .2, 1); }
+  100% { transform: none; }
+}
+@keyframes speed {
+  0%, 7% { transform: scaleX(2.6); animation-timing-function: cubic-bezier(.05, .6, .2, 1); }
+}
+@keyframes push {
+  0%, 7% { transform: none; animation-timing-function: ease-out; }
+  11% { transform: translateY(3.4%); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+  100% { transform: none; }
+}
+@keyframes shade { from { opacity: 0; } }
+@keyframes hang { to { transform: translate(1.6%, -1.7%) rotate(-1.6deg); } }
+@keyframes glide { to { transform: translate(9%, -15%) rotate(1.4deg); } }
+@keyframes tail { from { transform: rotate(-2deg); } to { transform: rotate(5deg); } }
+@keyframes wash { from { transform: scale(1.02); } to { transform: scale(1.22) translate(-4%, 5%) rotate(2deg); } }
+@keyframes sway { to { transform: translate(var(--dx), var(--dy)) rotate(var(--turn)); } }

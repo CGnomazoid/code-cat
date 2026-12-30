@@ -906,7 +906,7 @@ extension Pet {
         PetShelf.folder = place.appending(path: "added") // never the real one
         defer { PetShelf.folder = shelf }
         func hatch(_ id: String, _ name: String, blocky: Bool = false) throws {
-            // Aster's frames in ChatGPT's version 3 layout.
+            // Astra's frames in ChatGPT's version 3 layout.
             let c = CGContext(data: nil, width: 1536, height: 3536, bitsPerComponent: 8, bytesPerRow: 1536 * 4,
                               space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             func put(_ whole: CGImage, _ row: Int, _ col: Int) {
@@ -993,7 +993,7 @@ extension Pet {
             welcome.model?.name = "  Sir  Fluff "; rename(welcome.model!.petName); welcome.model?.page = .start; await shot("1-start-named")
             let inMenu = menu().items.compactMap(\.submenu).flatMap(\.items).contains { $0.title == "Sir Fluff" }
             let named = sprites.name; rename("")
-            expect("a new name is used everywhere, and an empty one goes back to Aster", named == "Sir Fluff" && inMenu && sprites.name == "Aster" && (try? Sprites.astra().name) == "Aster")
+            expect("a new name is used everywhere, and an empty one goes back to Astra", named == "Sir Fluff" && inMenu && sprites.name == "Astra" && (try? Sprites.astra().name) == "Astra")
             for dark in [false, true] {
                 welcome.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 welcome.model?.canSee = { false }; welcome.model?.roams = false; welcome.model?.page = .start; await shot("7-second-\(dark ? "dark" : "light")")
@@ -1104,7 +1104,7 @@ extension Pet {
             await shot("6-have-two")
             expect("pets that were already there don't pop up", two.page == .have && two.found.count == 2)
             two.page = .make; await shot("7-make-no-app")
-            // The iPhone widget, for Aster and for someone's own pet. Run the code through Claude's widget checker too.
+            // The iPhone widget, for Astra and for someone's own pet. Run the code through Claude's widget checker too.
             try hatch("pixel", "Pixel", blocky: true)
             let blocky = try PetShelf.open(PetShelf.fromChatGPT(in: place).first { $0.name == "Pixel" }!)
             try FileManager.default.removeItem(at: place.appending(path: "pixel"))     // or the guide would greet it as a new pet

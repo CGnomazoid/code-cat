@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Two pages: a name and an assistant, then its look and whether it moves out of the way. From there it helps people swap Aster for their own pet: one they already have, or a new one made in ChatGPT.
+/// Two pages: a name and an assistant, then its look and whether it moves out of the way. From there it helps people swap Astra for their own pet: one they already have, or a new one made in ChatGPT.
 @MainActor
 struct WelcomeActions {
     var usePet: (PetShelf.Entry?) -> Void
@@ -26,8 +26,8 @@ enum WelcomePage: Equatable { case name, start, have, make, website, ready, see,
 final class WelcomeModel: ObservableObject {
     @Published var page: WelcomePage
     @Published var found: [PetShelf.Entry] = []
-    @Published var shelf: [PetShelf.Entry] = []    // the pets in the first page's row, after Aster
-    @Published var petPath = DesktopApp.settings.string(forKey: "pet") // the one picked there; nothing is Aster
+    @Published var shelf: [PetShelf.Entry] = []    // the pets in the first page's row, after Astra
+    @Published var petPath = DesktopApp.settings.string(forKey: "pet") // the one picked there; nothing is Astra
     var back = WelcomePage.name                   // where Back goes from making a pet: the first page, with its +
     @Published var fresh: PetShelf.Entry?          // the one to show off on the last page
     @Published var makerOn = PetMaker.isOn
@@ -248,7 +248,7 @@ struct WelcomeView: View {
 
     private var shown: Sprites { model.chosen ?? current }
 
-    /// Aster, the pets that come with her and any they've added, each in a bubble, then + for a new one.
+    /// Astra, the pets that come with her and any they've added, each in a bubble, then + for a new one.
     private var bubbles: some View {
         // Two rows, so every pet and the + show without scrolling.
         let count = model.shelf.count + 3, across = min(6, (count + 1) / 2)

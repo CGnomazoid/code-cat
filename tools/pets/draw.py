@@ -1,6 +1,6 @@
 """Shared drawing helpers and the pose every pet is drawn from.
 
-Every pet is drawn with vector shapes into one 192 x 208 cell, the same cell size as Aster's sheet.
+Every pet is drawn with vector shapes into one 192 x 208 cell, the same cell size as Astra's sheet.
 The origin of a pet's drawing is the middle of the ground line, and up is negative y.
 """
 import math
@@ -10,7 +10,7 @@ import cairo
 
 CW, CH = 192, 208
 GROUND = 201
-LW = 3.0      # outline, like Aster's
+LW = 3.0      # outline, like Astra's
 THIN = 2.0    # lines inside a shape
 TAU = math.tau
 

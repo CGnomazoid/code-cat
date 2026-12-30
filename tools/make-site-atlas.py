@@ -1,4 +1,4 @@
-# Builds docs/site/aster.webp, the frames the website demo uses: 8 columns of 192x208 cells.
+# Builds docs/site/astra.webp, the frames the website demo uses: 8 columns of 192x208 cells.
 # Run from anywhere: python3 tools/make-site-atlas.py . (needs Pillow and numpy)
 import sys, numpy as np
 from PIL import Image
@@ -51,7 +51,7 @@ for i, (name, fr) in enumerate(layout):
     for j, f in enumerate(fr):
         atlas.paste(f, (j * W, i * H))
     print(i, name, len(fr))
-atlas.save(f"{R}/docs/site/aster.webp", "WEBP", quality=88, method=6)
+atlas.save(f"{R}/docs/site/astra.webp", "WEBP", quality=88, method=6)
 
 
 # The other pets: the same 15 rows, so the demo can swap the picture. They have no extra art, so rows stand in
