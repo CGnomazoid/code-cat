@@ -312,7 +312,7 @@ final class Pet: NSObject, NSWindowDelegate {
         if let s = store.string(forKey: "feet") { feet = NSPointFromString(s) }
         place(feet: feet)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.keepOnScreen() }
+            MainActor.assumeIsolated { self?.keepOnScreen(); WindowList.logScreenChange() }
         }
         music.onChange = { [weak self] in self?.nextCallCheck = 0 }
         bar.onSwitch = { [weak self] in self?.switchBrain($0) }

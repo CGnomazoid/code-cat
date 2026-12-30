@@ -150,17 +150,39 @@ done
 
 # One line she says once, the first time people open this version after updating.
 # It lives in Resources/whats-new.txt on main, so a change is committed there before the build.
-# Starts empty every time; left empty, she just says she's on the new version.
+# If there's a line from last time you can keep it (good for a quick patch), and then
+# Resources/whats-new-since.txt records which version first said it, so people who already heard
+# it there don't hear it again. Otherwise it starts empty; left empty, she just says she's updated.
 CUR=$(git show "${SHA}:Resources/whats-new.txt" 2>/dev/null || true)
-SAYS=""
+CUR_SINCE=$(git show "${SHA}:Resources/whats-new-since.txt" 2>/dev/null || true)
+CUR_SINCE=${CUR_SINCE//[[:space:]]/}
+SAYS="" SINCE="" KEPT=""
 if [[ -n $USE_DMG ]]; then
-  SAYS=$CUR
+  SAYS=$CUR SINCE=$CUR_SINCE
   say "  ${D}Astra says what's already in your DMG's build of main.${R}"
 else
-say "  What should Astra say after people update? ${D}(one short line; leave empty and she just says she's updated)${R}"
-vared -p "  Astra says: " SAYS
+  if [[ -n $CUR ]]; then
+    # Which release first said it: the file says, or else the first release tag after the commit that wrote it.
+    FIRST=$CUR_SINCE
+    if [[ -z $FIRST ]]; then
+      c=$(git log -1 --format=%H "$SHA" -- Resources/whats-new.txt)
+      [[ -n $c ]] && FIRST=$(git tag --contains "$c" --list 'v[0-9]*' --sort=v:refname | head -n 1)
+      FIRST=${FIRST#v}
+    fi
+    say "  Last time Astra said${FIRST:+ (since v$FIRST)}:"
+    say "    ${B}\"$CUR\"${R}"
+    if ask_yes "Keep the same line?" y; then
+      SAYS=$CUR SINCE=$FIRST KEPT=1
+      [[ -z $SINCE ]] && warn "Can't tell which release first said it, so people who already heard it will hear it again."
+    fi
+  fi
+  if [[ -z $KEPT ]]; then
+    say "  What should Astra say after people update? ${D}(one short line; leave empty and she just says she's updated)${R}"
+    vared -p "  Astra says: " SAYS
+    [[ -n $SAYS ]] && SINCE=$VERSION
+  fi
 fi
-SAYS_NEW=""; [[ "$SAYS" != "$CUR" ]] && SAYS_NEW=1
+SAYS_NEW=""; [[ "$SAYS" != "$CUR" || "$SINCE" != "$CUR_SINCE" ]] && SAYS_NEW=1
 
 
 {
@@ -192,7 +214,8 @@ else
 fi
 [[ -n $SIGNED ]] && say "  Signed    ${GR}yes, Developer ID, notarized by Apple${R}" || say "  Signed    ${YE}no (ad hoc, not notarized)${R}"
 [[ -n $SAYS ]] && say "  Astra     \"All done! I'm version $VERSION now. $SAYS\"" || say "  Astra     \"All done! I'm version $VERSION now.\""
-[[ -n $SAYS_NEW ]] && say "  ${YE}Commits that line to main first (Resources/whats-new.txt).${R}"
+[[ -n $SAYS && -n $SINCE && $SINCE != "$VERSION" ]] && say "            ${D}(same line as v$SINCE: people updating from v$SINCE or later just hear she's updated)${R}"
+[[ -n $SAYS_NEW ]] && say "  ${YE}Commits that to main first (Resources/whats-new.txt).${R}"
 [[ -n $EXISTS ]] && say "  ${YE}v$VERSION is already released: its Code Cat.dmg will be replaced.${R}"
 say "  Then      removes every older release (their tags stay)"
 say "  Notes:"
@@ -207,9 +230,11 @@ section "Building"
 git worktree add -q --detach "$T/src" "$SHA"
 if [[ -n $SAYS_NEW ]]; then
   if [[ -n $SAYS ]]; then print -r -- "$SAYS" > "$T/src/Resources/whats-new.txt"; else : > "$T/src/Resources/whats-new.txt"; fi
+  if [[ -n $SINCE ]]; then print -r -- "$SINCE" > "$T/src/Resources/whats-new-since.txt"; else rm -f "$T/src/Resources/whats-new-since.txt"; fi
   # [skip ci]: this Mac makes the release, so GitHub shouldn't make another one for this commit.
-  git -C "$T/src" add Resources/whats-new.txt
-  git -C "$T/src" commit -q -m "What Astra says after updating to $VERSION [skip ci]"
+  git -C "$T/src" add -A Resources
+  if [[ -n $KEPT ]]; then MSG="Astra keeps her v$SINCE line for $VERSION [skip ci]"; else MSG="What Astra says after updating to $VERSION [skip ci]"; fi
+  git -C "$T/src" commit -q -m "$MSG"
   SHA=$(git -C "$T/src" rev-parse HEAD)
 fi
 ( cd "$T/src" && CODECAT_REQUIRE_NOTARIZE=$SIGNED VERSION=$VERSION BUILD=$(git rev-list --count HEAD) ./make-dmg.sh ) || die "The build failed (see above). Nothing was published."

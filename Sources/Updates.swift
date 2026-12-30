@@ -551,8 +551,11 @@ extension Pet {
         // Only what's turned on in Advanced is worth asking for again. Read now, before a lost one turns itself off.
         let using = Set(Advanced.Feature.allCases.filter { Advanced.isOn($0, store) }.compactMap(\.allowedName))
         // The release's own note (Resources/whats-new.txt, written by release.sh), once per version,
-        // for people who had an older copy. New installs never see it.
-        let note = Self.whatsNew.flatMap { store.string(forKey: "whatsNewShown") != "\(updates.mine)" && (before != nil || store.bool(forKey: "welcomed")) ? $0 : nil }
+        // for people who had an older copy. New installs never see it. When a release keeps the last
+        // release's line, whats-new-since.txt says which version first said it, so anyone coming from
+        // that version or later has already heard it.
+        let heard = before.flatMap { b in Self.whatsNewSince.map { b >= $0 } } ?? false
+        let note = Self.whatsNew.flatMap { store.string(forKey: "whatsNewShown") != "\(updates.mine)" && (before != nil || store.bool(forKey: "welcomed")) && !heard ? $0 : nil }
         store.set("\(updates.mine)", forKey: "whatsNewShown")
         store.set("\(updates.mine)", forKey: "ranVersion")
         store.removeObject(forKey: "updateNotes")
@@ -584,6 +587,13 @@ extension Pet {
               let t = try? String(contentsOf: u, encoding: .utf8) else { return nil }
         let s = String(t.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
         return s.isEmpty ? nil : s
+    }
+
+    /// The version that first said this release's note (Resources/whats-new-since.txt), if release.sh kept an older line.
+    static var whatsNewSince: Version? {
+        guard let u = Bundle.main.url(forResource: "whats-new-since", withExtension: "txt"),
+              let t = try? String(contentsOf: u, encoding: .utf8) else { return nil }
+        return Version(t.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     func greet(lost: [String], had: [String], notes: [String], note: String? = nil) {
