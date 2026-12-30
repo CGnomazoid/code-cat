@@ -1,7 +1,7 @@
 import AVFoundation
 import Speech
 
-/// Speech to text with Apple's on-device engine. Nothing is recorded or uploaded.
+/// On-device speech to text. Whisper uses a temporary WAV until transcription finishes.
 @MainActor
 final class Dictation {
     /// Everything heard so far, replaced as the engine refines it.
@@ -11,6 +11,9 @@ final class Dictation {
     var onReady: () -> Void = {}
     private(set) var listening = false
 
+    var onTranscribing: () -> Void = {}
+    private var recording: AsyncStream<AVAudioPCMBuffer>.Continuation?
+    private var process: Process?
     private var engine: AVAudioEngine?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var job: Task<Void, Never>?
@@ -20,15 +23,33 @@ final class Dictation {
     static func microphoneAllowed() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
 
     /// `file` stands in for the microphone in the self-check.
-    func start(file: URL? = nil) {
+    func start(file: URL? = nil, whisper: Bool = false) {
         guard !listening else { return }
         listening = true
         job = Task { [weak self] in
             var problem: Error?
-            do { try await self?.run(file: file) } catch { problem = error }
+            do {
+                try Task.checkCancellation()
+                if whisper { try await self?.runWhisper(file: file) }
+                else { try await self?.run(file: file) }
+            } catch { problem = error }
             guard !Task.isCancelled else { return }
             self?.stop(problem)
         }
+    }
+
+    // Only an explicit mic tap commits a Whisper recording. Editing or closing cancels it.
+    func finish() {
+        guard let recording else { return stop() }
+        stopMicrophone()
+        recording.finish()
+        self.recording = nil
+        onTranscribing()
+    }
+
+    private func stopMicrophone() {
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop(); engine = nil
     }
 
     func stop(_ problem: Error? = nil) {
@@ -36,8 +57,10 @@ final class Dictation {
         listening = false
         job?.cancel(); job = nil
         input?.finish(); input = nil
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop(); engine = nil
+        recording?.finish(); recording = nil
+        stopMicrophone()
+        if let process, process.isRunning { process.terminate() }
+        process = nil
         onStop(problem)
     }
 
@@ -56,7 +79,11 @@ final class Dictation {
         let analyzer = SpeechAnalyzer(modules: [ears])
         let (stream, feed) = AsyncStream<AnalyzerInput>.makeStream()
         input = feed
-        if let file { try Self.play(file, as: format, into: feed) } else { try listen(as: format, into: feed) }
+        let consume: @Sendable (AVAudioPCMBuffer) -> Void = { feed.yield(AnalyzerInput(buffer: $0)) }
+        if let file {
+            try Self.play(file, as: format, consume: consume)
+            feed.finish()
+        } else { try listen(as: format, consume: consume) }
         onReady()
         try await analyzer.start(inputSequence: stream)
         if file != nil { try await analyzer.finalizeAndFinishThroughEndOfInput() }
@@ -76,27 +103,61 @@ final class Dictation {
         }
     }
 
-    private func listen(as format: AVAudioFormat, into feed: AsyncStream<AnalyzerInput>.Continuation) throws {
+    private func runWhisper(file: URL?) async throws {
+        guard WhisperBlood.installed else { throw Problem(errorDescription: "Install whisper.blood first") }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let wav = folder.appending(path: "speech.wav")
+        let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
+        let output = try AVAudioFile(forWriting: wav, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
+        ])
+        let (stream, feed) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        if let file {
+            try Self.play(file, as: format) { feed.yield($0) }
+            feed.finish()
+        } else {
+            recording = feed
+            try listen(as: format) { feed.yield($0) }
+            onReady()
+        }
+        for await buffer in stream {
+            try Task.checkCancellation()
+            try output.write(from: buffer)
+        }
+        try Task.checkCancellation()
+        guard output.framePosition > 0 else { throw Problem(errorDescription: "No audio recorded") }
+        output.close() // Finalize the RIFF header before starting the CLI.
+        let child = Process()
+        process = child
+        let words = try await WhisperBlood.transcribe(wav, using: child)
+        try Task.checkCancellation()
+        onText(words)
+    }
+
+    private func listen(as format: AVAudioFormat, consume: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
         let e = AVAudioEngine()
         let mic = e.inputNode.outputFormat(forBus: 0)
         guard mic.sampleRate > 0, let convert = Self.converter(from: mic, to: format) else {
             throw Problem(errorDescription: "No microphone found")
         }
         e.inputNode.installTap(onBus: 0, bufferSize: 4096, format: mic) { @Sendable buffer, _ in
-            if let b = convert(buffer) { feed.yield(AnalyzerInput(buffer: b)) }
+            if let b = convert(buffer) { consume(b) }
         }
         engine = e
         try e.start()
     }
 
-    private static func play(_ file: URL, as format: AVAudioFormat, into feed: AsyncStream<AnalyzerInput>.Continuation) throws {
+    private static func play(_ file: URL, as format: AVAudioFormat, consume: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
         let f = try AVAudioFile(forReading: file)
         guard let convert = converter(from: f.processingFormat, to: format) else { throw Problem(errorDescription: "Can't convert file") }
         while f.framePosition < f.length, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 4096) {
             try f.read(into: b)
-            if let c = convert(b) { feed.yield(AnalyzerInput(buffer: c)) }
+            if let c = convert(b) { consume(c) }
         }
-        feed.finish()
     }
 
     nonisolated private static func converter(from: AVAudioFormat, to: AVAudioFormat) -> (@Sendable (AVAudioPCMBuffer) -> AVAudioPCMBuffer?)? {

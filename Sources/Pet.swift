@@ -743,7 +743,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func dictate() {
-        if dictation.listening { return dictation.stop() }
+        if dictation.listening { return dictation.finish() }
         guard Advanced.isOn(.dictation, store) else { return systemDictation() }
         Task {
             // Ask first: the permission window takes the keyboard, which would close the box.
@@ -775,7 +775,8 @@ final class Pet: NSObject, NSWindowDelegate {
         bar.micIsOn = false
         bar.listening = true
         dictation.onReady = { [weak self] in self?.bar.micIsOn = true }
-        dictation.start(file: file)
+        dictation.onTranscribing = { [weak self] in self?.bar.transcribing() }
+        dictation.start(file: file, whisper: store.bool(forKey: WhisperBlood.key))
     }
 
     func talk() {

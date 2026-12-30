@@ -283,6 +283,7 @@ private struct AdvancedSettings: View {
     @AppStorage("advPress") private var press = false
     @AppStorage("advScreen") private var screen = false
     @AppStorage("advDictation") private var dictation = false
+    @AppStorage(WhisperBlood.key) private var whisper = false
     @AppStorage("beat") private var beat = false
     @AppStorage("advBrowse") private var browse = false
     @AppStorage("advActions") private var macActions = false
@@ -310,7 +311,24 @@ private struct AdvancedSettings: View {
             feature(.screen, $screen) {} footer: {
                 Text("Without it, the screenshot button lets you click a window or a screen to send. If you just allowed it, quit and open Code Cat again.")
             }
-            feature(.dictation, $dictation) {} footer: { EmptyView() }
+            feature(.dictation, $dictation) {
+                #if arch(arm64)
+                if dictation {
+                    Picker("Speech recognition", selection: $whisper) {
+                        Text("Apple (live)").tag(false)
+                        Text("whisper.blood (English)").tag(true)
+                    }
+                }
+                #endif
+            } footer: {
+                if dictation && whisper {
+                    if WhisperBlood.installed {
+                        Text("Tap the mic again to transcribe. Audio is temporarily saved on this Mac and deleted afterward.")
+                    } else {
+                        Text("Run tools/install-whisper-blood.sh from the Code Cat source folder, then reopen Settings.")
+                    }
+                }
+            }
             feature(.music, $beat) {} footer: {
                 if !music { Text("Works while Bob along when music plays is on, in General.") }
             }

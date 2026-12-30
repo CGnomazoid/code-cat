@@ -137,6 +137,16 @@ git checkout nightly        # where new work lands; main is the release
 ./make-dmg.sh               # builds, signs and packages Code Cat.dmg (./build.sh just builds the app)
 ```
 
+### Optional offline English dictation
+
+On Apple Silicon, install [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22) and Xcode Command Line Tools. From this checkout, run `./tools/install-whisper-blood.sh`. It builds [whisper.blood](https://github.com/Heman10x-NGU/whisper.blood), checks Metal and verifies the 148 MB base.en model. Both files live in `~/Library/Application Support/Code Cat/whisper.blood/`. Ordinary app builds need neither download.
+
+In **Settings › Advanced**, turn on **Dictate in her text box** and select **whisper.blood (English)**. Tap the mic, speak, then tap again to transcribe. Text appears after processing. Typing, closing the box or tapping again during processing cancels. Code Cat removes the temporary WAV and transcript after completion or cancellation. Switch back to **Apple (live)** for progressive text.
+
+To test transcription from a file without microphone access, run `CHECK_WHISPER_BLOOD=1 ./build.sh check /tmp/code-cat-check /path/to/english.wav` with a spoken English clip. Check the printed `heard` line against the clip. The check fails on an empty result.
+
+### Releases
+
 Work goes to `nightly`; merging into `main` builds, signs and publishes a release. Changes that only touch the website (`docs/`), docs or `tools/` don't make a release. Builds from anything but `main` get a Developer page in Settings with a reset button. To publish a release from your Mac instead, run `./release.sh`: it asks for the version, title and notes, builds a signed, notarized DMG from `main`, checks it and publishes it (needs `gh` signed in, the Developer ID certificate in your keychain and a notary profile; see [SIGNING.md](SIGNING.md)).
 
 <details>
@@ -169,7 +179,7 @@ A `.codepet` is a zip holding `spritesheet.png` or `.webp` (or a `pet.json` with
 
 - Voice finds its button by its English name, so it won't work if Claude or ChatGPT is in another language, and an app update could break it or the paste.
 - She also looks over when you open Notification Center yourself.
-- Dictation only works in languages Apple supports. Apple Intelligence reads screenshots only on macOS 27 or later.
+- Live dictation supports Apple’s languages. Optional whisper.blood dictation supports English. Apple Intelligence reads screenshots only on macOS 27 or later.
 
 </details>
 

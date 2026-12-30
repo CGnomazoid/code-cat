@@ -97,6 +97,12 @@ final class Bar: NSView, NSTextFieldDelegate {
         }
     }
 
+    func transcribing() {
+        micIsOn = false
+        mic.toolTip = "Cancel transcription"
+        setHint("Transcribing…")
+    }
+
     func setHint(_ s: String) {
         field.placeholderAttributedString = NSAttributedString(string: s, attributes: [
             .foregroundColor: NSColor(white: 1, alpha: 0.45), .font: NSFont.systemFont(ofSize: 14)])

@@ -32,10 +32,16 @@ extension Pet {
             shot("\(n + 3)-typing")
         }
         if let audio {
+            let whisper = ProcessInfo.processInfo.environment["CHECK_WHISPER_BLOOD"] == "1"
+            store.set(whisper, forKey: WhisperBlood.key)
             bar.setText("")
             startListening(file: URL(fileURLWithPath: audio))
             while dictation.listening { try? await Task.sleep(for: .milliseconds(50)) }
             print("heard", bar.field.stringValue)
+            if whisper && bar.field.stringValue.isEmpty {
+                print("FAIL whisper.blood", bar.field.placeholderAttributedString?.string ?? "")
+                exit(1)
+            }
             shot("6-dictated")
         }
         // Two minutes of sitting alone, with the mouse still.
