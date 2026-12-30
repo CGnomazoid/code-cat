@@ -90,6 +90,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     /// The color of whoever gets the message: the Send button, and the mic or voice button while listening.
     var accent = NSColor(srgbRed: 0xD2 / 255, green: 0x43 / 255, blue: 0x0F / 255, alpha: 1) {
         didSet {
+            assistant.layer?.backgroundColor = accent.cgColor
             refreshSend()
             if listening && !voiceMode { mic.contentTintColor = accent }
             if voiceMode { voiceModeBtn.contentTintColor = accent }
@@ -160,10 +161,9 @@ final class Bar: NSView, NSTextFieldDelegate {
     func showAssistant(_ brain: Brain) {
         assistant.toolTip = "Actions for \(brain.name)"
         assistant.setAccessibilityLabel(assistant.toolTip)
-        assistant.image = BrainArt.image(brain) ?? NSImage(systemSymbolName: brain.icon, accessibilityDescription: brain.name)
-        assistant.imageScaling = .scaleProportionallyDown
-        assistant.image = assistant.image?.copy() as? NSImage
-        assistant.image?.size = NSSize(width: 22, height: 22)
+        assistant.image = NSImage(systemSymbolName: brain.icon, accessibilityDescription: brain.name)?.fitted(to: 15)
+        assistant.layer?.backgroundColor = accent.cgColor
+        assistant.layer?.cornerRadius = 15
     }
 
     func meter(_ level: CGFloat) { wave.push(level) }
@@ -271,6 +271,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         for (index, button) in buttons.enumerated() {
             button.frame = NSRect(x: 4 + 37 * CGFloat(index), y: 0, width: 36, height: 38)
         }
+        assistant.frame = NSRect(x: 7, y: 4, width: 30, height: 30)
         for (index, divider) in dividers.enumerated() {
             divider.isHidden = assistant.isHidden || index >= buttons.count - 1
             divider.frame = NSRect(x: 40 + 37 * CGFloat(index), y: 10, width: 1, height: 18)
