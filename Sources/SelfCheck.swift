@@ -32,18 +32,30 @@ extension Pet {
             shot("\(n + 3)-typing")
         }
         if let audio {
-            let whisper = ProcessInfo.processInfo.environment["CHECK_WHISPER_BLOOD"] == "1"
-            if whisper {
-                do { try await WhisperBlood.prepare() }
-                catch { print("FAIL whisper.blood", error.localizedDescription); exit(1) }
+            let parakeet = ProcessInfo.processInfo.environment["CHECK_PARAKEET"] == "1"
+            if parakeet {
+                do { try await Parakeet.prepare() }
+                catch { print("FAIL Parakeet", error.localizedDescription); exit(1) }
             }
-            store.set(whisper, forKey: WhisperBlood.key)
+            store.set(parakeet, forKey: Parakeet.key)
             bar.setText("")
             startListening(file: URL(fileURLWithPath: audio))
+            var updates = 0
+            var failure: Error?
+            let render = dictation.onText, stopped = dictation.onStop
+            dictation.onText = { updates += 1; render($0) }
+            dictation.onStop = { failure = $0; stopped($0) }
             while dictation.listening { try? await Task.sleep(for: .milliseconds(50)) }
+            dictation.onStop = stopped
+            dictation.onText = render
             print("heard", bar.field.stringValue)
-            if whisper && bar.field.stringValue.isEmpty {
-                print("FAIL whisper.blood", bar.field.placeholderAttributedString?.string ?? "")
+            if parakeet, let failure { print("FAIL Parakeet", failure.localizedDescription); exit(1) }
+            if parakeet, ProcessInfo.processInfo.environment["CHECK_STREAMING"] == "1", updates < 2 {
+                print("FAIL Parakeet produced no partial transcript")
+                exit(1)
+            }
+            if parakeet && bar.field.stringValue.isEmpty {
+                print("FAIL Parakeet", bar.field.placeholderAttributedString?.string ?? "")
                 exit(1)
             }
             shot("6-dictated")

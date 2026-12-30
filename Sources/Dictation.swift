@@ -1,7 +1,7 @@
 import AVFoundation
 import Speech
 
-/// On-device speech to text. Whisper uses a temporary WAV until transcription finishes.
+/// On-device speech to text. Both engines consume the microphone stream in memory.
 @MainActor
 final class Dictation {
     /// Everything heard so far, replaced as the engine refines it.
@@ -12,8 +12,7 @@ final class Dictation {
     private(set) var listening = false
 
     var onTranscribing: () -> Void = {}
-    private var recording: AsyncStream<AVAudioPCMBuffer>.Continuation?
-    private var process: Process?
+    private var recording: AsyncStream<[Float]>.Continuation?
     private var engine: AVAudioEngine?
     private var input: AsyncStream<AnalyzerInput>.Continuation?
     private var job: Task<Void, Never>?
@@ -23,14 +22,14 @@ final class Dictation {
     static func microphoneAllowed() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
 
     /// `file` stands in for the microphone in the self-check.
-    func start(file: URL? = nil, whisper: Bool = false) {
+    func start(file: URL? = nil, parakeet: Bool = false) {
         guard !listening else { return }
         listening = true
         job = Task { [weak self] in
             var problem: Error?
             do {
                 try Task.checkCancellation()
-                if whisper { try await self?.runWhisper(file: file) }
+                if parakeet { try await self?.runParakeet(file: file) }
                 else { try await self?.run(file: file) }
             } catch { problem = error }
             guard !Task.isCancelled else { return }
@@ -38,7 +37,7 @@ final class Dictation {
         }
     }
 
-    // Only an explicit mic tap commits a Whisper recording. Editing or closing cancels it.
+    // A mic tap flushes the final words. Typing or closing cancels pending updates.
     func finish() {
         guard let recording else { return stop() }
         stopMicrophone()
@@ -59,8 +58,6 @@ final class Dictation {
         input?.finish(); input = nil
         recording?.finish(); recording = nil
         stopMicrophone()
-        if let process, process.isRunning { process.terminate() }
-        process = nil
         onStop(problem)
     }
 
@@ -103,39 +100,26 @@ final class Dictation {
         }
     }
 
-    private func runWhisper(file: URL?) async throws {
-        guard WhisperBlood.installed else { throw Problem(errorDescription: "Check Whisper in Advanced settings") }
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
-                                                attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let wav = folder.appending(path: "speech.wav")
+    private func runParakeet(file: URL?) async throws {
+        guard Parakeet.installed else { throw Problem(errorDescription: "Check Parakeet in Advanced settings") }
         let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
-        let output = try AVAudioFile(forWriting: wav, settings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
-        ])
-        let (stream, feed) = AsyncStream<AVAudioPCMBuffer>.makeStream()
+        let (stream, feed) = AsyncStream<[Float]>.makeStream()
+        let consume: @Sendable (AVAudioPCMBuffer) -> Void = { buffer in
+            guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+            feed.yield(Array(UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength))))
+        }
         if let file {
-            try Self.play(file, as: format) { feed.yield($0) }
+            try Self.play(file, as: format, consume: consume)
             feed.finish()
         } else {
             recording = feed
-            try listen(as: format) { feed.yield($0) }
+            try listen(as: format, consume: consume)
             onReady()
         }
-        for await buffer in stream {
-            try Task.checkCancellation()
-            try output.write(from: buffer)
+        try await Parakeet.transcribe(stream) { [weak self] words in
+            guard !Task.isCancelled else { return }
+            self?.onText(words)
         }
-        try Task.checkCancellation()
-        guard output.framePosition > 0 else { throw Problem(errorDescription: "No audio recorded") }
-        output.close() // Finalize the RIFF header before starting the CLI.
-        let child = Process()
-        process = child
-        let words = try await WhisperBlood.transcribe(wav, using: child)
-        try Task.checkCancellation()
-        onText(words)
     }
 
     private func listen(as format: AVAudioFormat, consume: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {

@@ -283,8 +283,8 @@ private struct AdvancedSettings: View {
     @AppStorage("advPress") private var press = false
     @AppStorage("advScreen") private var screen = false
     @AppStorage("advDictation") private var dictation = false
-    private let whisperSetup = WhisperSetup.shared
-    @AppStorage(WhisperBlood.key) private var whisper = false
+    private let parakeetSetup = ParakeetSetup.shared
+    @AppStorage(Parakeet.key) private var parakeet = false
     @AppStorage("beat") private var beat = false
     @AppStorage("advBrowse") private var browse = false
     @AppStorage("advActions") private var macActions = false
@@ -315,25 +315,26 @@ private struct AdvancedSettings: View {
             feature(.dictation, $dictation) {
                 #if arch(arm64)
                 if dictation {
-                    Picker("Speech recognition", selection: $whisper) {
+                    Picker("Speech recognition", selection: $parakeet) {
                         Text("Apple (live)").tag(false)
-                        Text(WhisperBlood.installed ? "whisper.blood (English)" : "whisper.blood (English, 148 MB)").tag(true)
+                        Text(Parakeet.installed ? "Parakeet (English)" : "Parakeet (English, 477 MB)").tag(true)
                     }
-                    .onChange(of: whisper, initial: true) {
-                        if whisper { whisperSetup.start() }
+                    .onChange(of: parakeet, initial: true) {
+                        if parakeet { parakeetSetup.start() }
                     }
-                    if whisper && whisperSetup.downloading {
+                    if parakeet && parakeetSetup.downloading {
                         ProgressView("Downloading and verifying the English model…")
-                    } else if whisper, let problem = whisperSetup.problem {
+                    } else if parakeet, let problem = parakeetSetup.problem {
                         Text(problem).foregroundStyle(.secondary)
-                        Button("Retry Download") { whisperSetup.start() }
+                        Button("Retry Download") { parakeetSetup.start() }
                     }
                 }
                 #endif
             } footer: {
-                if dictation && whisper {
-                    if WhisperBlood.installed {
-                        Text("Tap the mic again to transcribe. Audio is temporarily saved on this Mac and deleted afterward.")
+                if dictation && parakeet {
+                    Link("NVIDIA Open Model License", destination: URL(string: "https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/")!)
+                    if Parakeet.installed {
+                        Text("Words appear as you speak. Tap the mic again to finish. Audio stays in memory on this Mac.")
                     } else {
                         Text("The model downloads once from Hugging Face. Dictation runs on this Mac.")
                     }

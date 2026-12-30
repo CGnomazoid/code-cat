@@ -14,9 +14,12 @@ APP="$STAGE/Code Cat.app"
 A="$APP/Contents"
 mkdir -p "$A/MacOS" "$A/Resources"
 step "Compiling Code Cat"
+run ./tools/parakeet/bundle.sh "$A"
 # Compiled from a copy, so saving a file mid-build is harmless.
 cp Sources/*.swift "$SRC/"
-run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 "$SRC"/*.swift -o "$A/MacOS/CodeCat"
+run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 -F "$A/Frameworks" -framework CTranscribe \
+  -import-objc-header tools/parakeet/stream.h -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+  "$SRC"/*.swift -o "$A/MacOS/CodeCat"
 step "Copying art and pets"
 copy_resources() {
   cp -R Resources/* "$A/Resources/"  # -R for the assistant-icons folder
@@ -26,10 +29,6 @@ copy_resources() {
   find "$A/Resources/Pets" -name "How to add this pet.txt" -delete
 }
 run copy_resources
-if [[ $(uname -m) == arm64 ]]; then
-  say "Building whisper.blood"
-  run ./tools/build-whisper-blood.sh "$A"
-fi
 step "Writing the app's details"
 cat > "$A/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -125,9 +124,7 @@ fi
 # also requires; everyday builds skip it so they work offline.
 TS=--timestamp=none
 [[ -n "$CODECAT_DISTRIBUTE" && "$ID" != - ]] && TS=--timestamp
-if [[ -x "$A/Helpers/whisper_blood" ]]; then
-  run codesign --force --sign "$ID" --options runtime $TS "$A/Helpers/whisper_blood"
-fi
+run codesign --force --sign "$ID" --options runtime $TS "$A/Frameworks/CTranscribe.framework"
 run codesign --force --sign "$ID" --options runtime --entitlements CodeCat.entitlements $TS "$APP"
 say "Signed $KIND."
 rm -rf "$DONE" && mv "$APP" "$DONE" && touch "$DONE"

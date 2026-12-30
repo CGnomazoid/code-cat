@@ -137,13 +137,15 @@ git checkout nightly        # where new work lands; main is the release
 ./make-dmg.sh               # builds, signs and packages Code Cat.dmg (./build.sh just builds the app)
 ```
 
-### Optional offline English dictation
+### Live English dictation with Parakeet
 
-Apple Silicon builds automatically fetch and verify [Blood 0.0.22](https://github.com/anomalyco/blood/releases/tag/v0.0.22) and [whisper.blood](https://github.com/Heman10x-NGU/whisper.blood) on the first build. Archives are cached in `~/Library/Caches/Code Cat/whisper.blood/`. Only the signed engine and license notices ship with Code Cat. No system compiler installation is needed for Blood.
+In **Settings › Advanced**, turn on **Dictate in her text box** and select **Parakeet (English)**. Code Cat downloads [Parakeet Unified 0.6B Q4_K_M](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf) once (477 MB), verifies its SHA-256 checksum, and stores it in `~/Library/Application Support/Code Cat/Parakeet/`. The weights are covered by the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).
 
-In **Settings › Advanced**, turn on **Dictate in her text box** and select **whisper.blood (English)**. Code Cat downloads the 148 MB base.en model from Hugging Face, verifies its SHA-256 checksum and saves it in `~/Library/Application Support/Code Cat/whisper.blood/`. After setup, dictation works offline. Tap the mic, speak, then tap again to transcribe. Text appears after processing. Typing, closing the box or tapping again during processing cancels. Code Cat removes the temporary WAV and transcript after completion or cancellation. Switch back to **Apple (live)** for progressive text.
+Tap the mic and speak. Words appear as you talk. Tap again to finish the last words. Typing or closing the box cancels pending recognition. Audio stays in memory on your Mac. Apple remains the default for live dictation in other languages.
 
-To test transcription from a file without microphone access, run `CHECK_WHISPER_BLOOD=1 ./build.sh check /tmp/code-cat-check /path/to/english.wav` with a spoken English clip. Check the printed `heard` line against the clip. The check fails on an empty result.
+The first build downloads the [transcribe.cpp 0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0) XCFramework and caches the verified archive in `~/Library/Caches/Code Cat/`. The build embeds and signs its macOS framework with Metal support. No separate compiler or helper installation is required.
+
+To test without a microphone, run `CHECK_PARAKEET=1 ./build.sh check /tmp/code-cat-check /path/to/english.wav`. Check the printed `heard` line against the clip. For a multi-second speech sample, also set `CHECK_STREAMING=1` to require text before the final result.
 
 ### Releases
 
@@ -179,7 +181,7 @@ A `.codepet` is a zip holding `spritesheet.png` or `.webp` (or a `pet.json` with
 
 - Voice finds its button by its English name, so it won't work if Claude or ChatGPT is in another language, and an app update could break it or the paste.
 - She also looks over when you open Notification Center yourself.
-- Live dictation supports Apple’s languages. Optional whisper.blood dictation supports English. Apple Intelligence reads screenshots only on macOS 27 or later.
+- Apple dictation supports Apple’s languages. Parakeet Unified supports English. Apple Intelligence reads screenshots only on macOS 27 or later.
 
 </details>
 
