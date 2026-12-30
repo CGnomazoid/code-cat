@@ -933,8 +933,10 @@ extension Pet {
             }
             // Settings wears the same colors.
             welcome.close()
+            let dictation = store.object(forKey: "advDictation")
             for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true), (9, .claude, true)] {
                 store.set(b.rawValue, forKey: "brain"); brainChanged()
+                if tab == SettingsView.Page.voice.rawValue { store.set(true, forKey: "advDictation") }
                 showSettings(tab: tab)
                 settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 try? await Task.sleep(for: .milliseconds(700))
@@ -953,6 +955,7 @@ extension Pet {
             }
             store.set(first, forKey: "brain"); brainChanged()
             await checkHand(into: dir)
+            store.set(dictation, forKey: "advDictation")
             let kept = ["welcomed", "scale", "purr", "hand"].map { ($0, store.object(forKey: $0)) }
             store.set(2.0, forKey: "scale"); store.set(true, forKey: "welcomed"); store.set("x", forKey: "pet"); store.set(false, forKey: "purr"); store.set("dark", forKey: "hand")
             forgetSignUp()
@@ -1100,6 +1103,7 @@ extension Pet {
             testClock = nil
             expect("lives happily as the pet", anim == nil || !loops)
         } catch { print("FAIL", error.localizedDescription) }
+        welcome.close() // The guide blocks browsing while it is open.
         checkDemos(into: dir)
         checkBrowsing(into: dir)
         let odd = PetMaker.prompt(name: "Mo\nchi & \"Co\"", details: "50% fluff + 1 tooth? #1", style: "Pixel art")
@@ -1884,6 +1888,7 @@ extension Pet {
                 await picture(of: settings.content?.superview, dir + "/update-settings-\(name).png")
                 settings.close()
             }
+            stopRunning() // Finish the trip back from Settings before testing other interruptions.
             // By herself.
             store.set(true, forKey: "autoUpdate"); u.nextLook = 0
             welcome.close(); bar.apply(.compose); bar.setText("dear") // a draft, since the box closes when another window comes forward
