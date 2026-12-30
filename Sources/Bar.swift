@@ -49,12 +49,15 @@ extension NSImage {
 
 /// The pill under the cat: nothing at rest, a few buttons on hover, or a text box.
 final class Bar: NSView, NSTextFieldDelegate {
-    enum Mode { case handle, buttons, compose }
+    enum Mode { case handle, buttons, assistant, compose }
 
     private(set) var mode = Mode.handle
     var onCompose: () -> Void = {}
     var onVoice: () -> Void = {}
     var onVoiceMode: () -> Void = {}
+    var onAssistantAction: () -> Void = {}
+    var onAssistant: () -> Void = {}
+    var onPetVoice: () -> Void = {}
     var onPet: () -> Void = {}
     var onDictate: () -> Void = {}
     var onScreenshot: () -> Void = {}
@@ -66,6 +69,9 @@ final class Bar: NSView, NSTextFieldDelegate {
     var onSwitch: (_ step: Int) -> Void = { _ in }
 
     let field = NSTextField()
+    private lazy var assistant = IconButton("text.bubble", "Assistant", size: 16, target: self, action: #selector(tapAssistant))
+    private lazy var petVoice = IconButton("waveform", "Voice mode", size: 15, tall: 16, target: self, action: #selector(tapPetVoice))
+    private let wave = VoiceWave()
     private lazy var write = IconButton("square.and.pencil", "Write", size: 15, tall: 16, target: self, action: #selector(tapCompose))
     private lazy var voice = IconButton("waveform", "Talk", size: 15, tall: 16, target: self, action: #selector(tapVoice))
     private lazy var pet = IconButton("text.bubble", "Talk to your pet", size: 15, tall: 16, target: self, action: #selector(tapPet))
@@ -84,6 +90,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     /// The color of whoever gets the message: the Send button, and the mic or voice button while listening.
     var accent = NSColor(srgbRed: 0xD2 / 255, green: 0x43 / 255, blue: 0x0F / 255, alpha: 1) {
         didSet {
+            assistant.layer?.backgroundColor = accent.cgColor
             refreshSend()
             if listening && !voiceMode { mic.contentTintColor = accent }
             if voiceMode { voiceModeBtn.contentTintColor = accent }
@@ -104,6 +111,7 @@ final class Bar: NSView, NSTextFieldDelegate {
 
     var listening = false {
         didSet {
+            if !listening { wave.clear() }
             mic.contentTintColor = (listening && !voiceMode) ? accent : NSColor(white: 0.8, alpha: 1)
             mic.toolTip = listening ? (voiceMode ? "Switch to dictation" : "Stop dictating") : "Dictate"
             if let statusHint { setHint(statusHint) }
@@ -115,13 +123,15 @@ final class Bar: NSView, NSTextFieldDelegate {
     var voiceMode = false {
         didSet {
             voiceModeBtn.contentTintColor = voiceMode ? accent : NSColor(white: 0.8, alpha: 1)
+            voiceModeBtn.image = NSImage(systemSymbolName: voiceMode ? "xmark" : "waveform", accessibilityDescription: nil)?.fitted(to: 14)
             voiceModeBtn.toolTip = voiceMode ? "End voice mode" : "Voice mode"
             voiceModeBtn.setAccessibilityLabel(voiceModeBtn.toolTip)
             mic.contentTintColor = (listening && !voiceMode) ? accent : NSColor(white: 0.8, alpha: 1)
             mic.toolTip = listening ? (voiceMode ? "Switch to dictation" : "Stop dictating") : "Dictate"
             if !voiceMode { statusHint = nil }
             else { setHint(statusHint ?? (listening ? listeningHint : "Getting ready…")) }
-            layoutText()
+            apply(mode)
+            onResize()
         }
     }
 
@@ -139,7 +149,24 @@ final class Bar: NSView, NSTextFieldDelegate {
     var askWho = "Claude" { didSet { if !listening && statusHint == nil { setHint("Ask \(askWho)") }; layoutText() } }
     /// Shows the Tab hint when there's someone else to switch to.
     var canSwitch = false { didSet { layoutText() } }
-    var petName = "your pet" { didSet { pet.toolTip = "Talk to \(petName)"; pet.setAccessibilityLabel(pet.toolTip) } }
+    var petName = "your pet" {
+        didSet {
+            pet.toolTip = "Type to \(petName)"
+            pet.setAccessibilityLabel(pet.toolTip)
+            petVoice.toolTip = "Talk to \(petName)"
+            petVoice.setAccessibilityLabel(petVoice.toolTip)
+        }
+    }
+
+    func showAssistant(_ brain: Brain) {
+        assistant.toolTip = "Actions for \(brain.name)"
+        assistant.setAccessibilityLabel(assistant.toolTip)
+        assistant.image = NSImage(systemSymbolName: brain.icon, accessibilityDescription: brain.name)?.fitted(to: 15)
+        assistant.layer?.backgroundColor = accent.cgColor
+        assistant.layer?.cornerRadius = 15
+    }
+
+    func meter(_ level: CGFloat) { wave.push(level) }
     var hasVoice = true { didSet { if hasVoice != oldValue { apply(mode) } } }
 
     /// A screenshot waiting to go with the message.
@@ -215,7 +242,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         tab.toolTip = "Press Tab to ask someone else"
         tab.setAccessibilityLabel("Ask someone else")
 
-        ([write, dictate, shoot, voice, pet, gear, mic, voiceModeBtn, thumb, drop, field, who, tab, send] + dividers).forEach(addSubview)
+        ([assistant, petVoice, wave, write, dictate, shoot, voice, pet, gear, mic, voiceModeBtn, thumb, drop, field, who, tab, send] + dividers).forEach(addSubview)
         apply(.handle)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -223,37 +250,36 @@ final class Bar: NSView, NSTextFieldDelegate {
     func size(_ m: Mode) -> CGSize {
         switch m {
         case .handle: return CGSize(width: 24, height: 6)
-        case .buttons: return CGSize(width: hasVoice ? 229 : 192, height: 38)
-        case .compose: return CGSize(width: picture == nil ? 360 : 404, height: 40)
+        case .buttons: return CGSize(width: 155, height: 38)
+        case .assistant: return CGSize(width: hasVoice ? 192 : 155, height: 38)
+        case .compose: return CGSize(width: picture == nil ? 360 : 404, height: voiceMode ? 76 : 40)
         }
     }
 
     func apply(_ m: Mode) {
         mode = m
         let s = size(m)
-        layer?.cornerRadius = s.height / 2
+        layer?.cornerRadius = min(22, s.height / 2)
         // At rest there's nothing under her. Hovering over her still brings up the buttons.
         layer?.backgroundColor = m == .handle ? NSColor.clear.cgColor : NSColor(white: 0.19, alpha: 0.96).cgColor
         layer?.borderWidth = m == .handle ? 0 : 1 // or its outline still shows, an empty pill under her
-        write.isHidden = m != .buttons
-        voice.isHidden = m != .buttons || !hasVoice
-        dictate.isHidden = m != .buttons
-        shoot.isHidden = m != .buttons
-        pet.isHidden = m != .buttons
-        gear.isHidden = m != .buttons
-        dividers.forEach { $0.isHidden = m != .buttons }
-        dividers[4].isHidden = voice.isHidden
+        let actions = hasVoice ? [write, dictate, shoot, voice] : [write, dictate, shoot]
+        let buttons = m == .assistant ? [assistant] + actions : [assistant, petVoice, pet, gear]
+        for button in [assistant, petVoice, pet, gear, write, dictate, shoot, voice] {
+            button.isHidden = !buttons.contains(button) || (m != .assistant && m != .buttons)
+        }
+        for (index, button) in buttons.enumerated() {
+            button.frame = NSRect(x: 4 + 37 * CGFloat(index), y: 0, width: 36, height: 38)
+        }
+        assistant.frame = NSRect(x: 7, y: 4, width: 30, height: 30)
+        for (index, divider) in dividers.enumerated() {
+            divider.isHidden = assistant.isHidden || index >= buttons.count - 1
+            divider.frame = NSRect(x: 40 + 37 * CGFloat(index), y: 10, width: 1, height: 18)
+        }
         mic.isHidden = m != .compose
         voiceModeBtn.isHidden = m != .compose
         field.isHidden = m != .compose
         send.isHidden = m != .compose
-        write.frame = NSRect(x: 4, y: 0, width: 36, height: 38)
-        dictate.frame = NSRect(x: 41, y: 0, width: 36, height: 38)
-        shoot.frame = NSRect(x: 78, y: 0, width: 36, height: 38)
-        voice.frame = NSRect(x: 115, y: 0, width: 36, height: 38)
-        pet.frame = NSRect(x: hasVoice ? 152 : 115, y: 0, width: 36, height: 38)
-        gear.frame = NSRect(x: hasVoice ? 189 : 152, y: 0, width: 36, height: 38)
-        for (i, d) in dividers.enumerated() { d.frame = NSRect(x: 40 + 37 * CGFloat(i), y: 10, width: 1, height: 18) }
         mic.frame = NSRect(x: 7, y: 5, width: 30, height: 30)
         voiceModeBtn.frame = NSRect(x: 37, y: 5, width: 30, height: 30)
         refreshSend()
@@ -264,16 +290,32 @@ final class Bar: NSView, NSTextFieldDelegate {
     /// Empty: "tab to switch AI". Once a message covers the hint: who gets it, then the key.
     /// The text field gives up only as much room as that needs.
     private func layoutText() {
+
         let show = mode == .compose && canSwitch
         let shown = mode == .compose && picture != nil
         thumb.isHidden = !shown
         drop.isHidden = !shown
         thumb.frame = NSRect(x: 70, y: 7, width: 34, height: 26)
         drop.frame = NSRect(x: 96, y: 24, width: 14, height: 14)
+        let end = size(.compose).width
+        wave.isHidden = mode != .compose || !voiceMode
+        if !wave.isHidden {
+            let left: CGFloat = shown ? 58 : 16
+            thumb.frame = NSRect(x: 14, y: 42, width: 34, height: 26)
+            drop.frame = NSRect(x: 40, y: 59, width: 14, height: 14)
+            let transcript = NSRect(x: left, y: 44, width: end - left - 16, height: 20)
+            if field.frame != transcript { field.frame = transcript }
+            tab.isHidden = true
+            who.isHidden = true
+            mic.frame = NSRect(x: 10, y: 6, width: 30, height: 30)
+            wave.frame = NSRect(x: 48, y: 6, width: end - 136, height: 30)
+            send.frame = NSRect(x: end - 80, y: 8, width: 26, height: 26)
+            voiceModeBtn.frame = NSRect(x: end - 44, y: 6, width: 30, height: 30)
+            return
+        }
         let left: CGFloat = shown ? 114 : 70
         tab.isHidden = !show
         who.isHidden = !show
-        let end = size(.compose).width
         send.frame = NSRect(x: end - 34, y: 7, width: 26, height: 26)
         var right = end - 42
         if show {
@@ -319,13 +361,24 @@ final class Bar: NSView, NSTextFieldDelegate {
         return CGPoint(x: min(max(r.minX, box.minX), box.maxX), y: box.midY)
     }
 
+    @objc private func tapAssistant() { onAssistant() }
+    @objc private func tapPetVoice() { onPetVoice() }
     @objc private func tapCompose() { onCompose() }
-    @objc private func tapVoice() { onVoice() }
+    @objc private func tapVoice() {
+        if mode == .assistant { onAssistantAction() }
+        onVoice()
+    }
     @objc private func tapVoiceMode() { onVoiceMode() }
     @objc private func tapPet() { onPet() }
-    @objc private func tapDictate() { onDictate() }
+    @objc private func tapDictate() {
+        if mode == .assistant { onAssistantAction() }
+        onDictate()
+    }
     @objc private func tapSwitch() { onSwitch(1) }
-    @objc private func tapScreenshot() { onScreenshot() }
+    @objc private func tapScreenshot() {
+        if mode == .assistant { onAssistantAction() }
+        onScreenshot()
+    }
     @objc private func tapSettings() { onSettings() }
     @objc private func tapDrop() { picture = nil }
     @objc private func tapSend() {
@@ -342,6 +395,31 @@ final class Bar: NSView, NSTextFieldDelegate {
         case #selector(NSResponder.insertTab(_:)): onSwitch(1); return true
         case #selector(NSResponder.insertBacktab(_:)): onSwitch(-1); return true
         default: return false
+        }
+    }
+}
+
+private final class VoiceWave: NSView {
+    private var levels = Array(repeating: CGFloat.zero, count: 55)
+
+    func push(_ level: CGFloat) {
+        levels.removeFirst()
+        levels.append(level)
+        needsDisplay = true
+    }
+
+    func clear() {
+        levels = Array(repeating: 0, count: levels.count)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(srgbRed: 0.54, green: 0.86, blue: 0.95, alpha: 1).setFill()
+        let spacing = bounds.width / CGFloat(levels.count)
+        for (index, level) in levels.enumerated() {
+            let height = 2.5 + 26 * level
+            let rect = NSRect(x: spacing * (CGFloat(index) + 0.5) - 1.25, y: bounds.midY - height / 2, width: 2.5, height: height)
+            NSBezierPath(roundedRect: rect, xRadius: 1.25, yRadius: 1.25).fill()
         }
     }
 }

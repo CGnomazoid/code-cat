@@ -17,12 +17,33 @@ extension Pet {
             v.layer?.render(in: c)
             try? big.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/\(name).png"))
         }
+        let defaultVoice = CharacterVoices.voice(for: nil, in: store)
+        CharacterVoices.save("af_nova", for: "test-pet", in: store)
+        expect("voice selection belongs to one pet", CharacterVoices.voice(for: "test-pet", in: store) == "af_nova"
+            && CharacterVoices.voice(for: nil, in: store) == defaultVoice)
+        store.removeObject(forKey: "petVoices")
         func bare(_ m: Bar.Mode) { bar.apply(m); layoutBar(animated: false) }
         sit(); bare(.handle); shot("1-handle")
         bare(.buttons); show(sprites.frame(.idle, 2)); shot("2-buttons")
+        bar.onAssistant(); layoutBar(animated: false)
+        expect("assistant opens its actions", bar.mode == .assistant)
+        shot("2-assistant")
         let hadVoice = bar.hasVoice
         bar.hasVoice = !hadVoice; layoutBar(animated: false); shot("2-buttons-\(hadVoice ? "no-voice" : "voice")")
         bar.hasVoice = hadVoice; layoutBar(animated: false)
+        bar.onAssistant(); layoutBar(animated: false)
+        expect("assistant returns to pet actions", bar.mode == .buttons)
+        bare(.compose)
+        sit()
+        bar.voiceMode = true
+        bar.listening = true
+        bar.setText("What should we do today?")
+        for index in 0..<55 { bar.meter(abs(sin(CGFloat(index) * 0.4)) * 0.8) }
+        shot("2-voice")
+        bar.listening = false
+        bar.voiceMode = false
+        bar.setText("")
+        bare(.handle)
         for (n, s) in ["The cat's", "The cat's eyes follow", "The cat's eyes follow the cursor right"].enumerated() {
             bar.field.stringValue = s
             bar.apply(.handle); compose(); layoutBar(animated: false)
