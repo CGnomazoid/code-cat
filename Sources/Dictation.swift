@@ -135,7 +135,7 @@ final class Dictation {
 
     private func runLocal(session: UUID, file: URL?, vocabulary: String) async throws {
         guard DictationEngine.tiny.installed else {
-            throw Problem(errorDescription: "Download TinyASR in Advanced settings")
+            throw Problem(errorDescription: "Download TinyASR in Settings > Voice Mode")
         }
         let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
         let (stream, feed) = AsyncStream<[Float]>.makeStream()

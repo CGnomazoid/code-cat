@@ -933,7 +933,7 @@ extension Pet {
             }
             // Settings wears the same colors.
             welcome.close()
-            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true)] {
+            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true), (9, .claude, true)] {
                 store.set(b.rawValue, forKey: "brain"); brainChanged()
                 showSettings(tab: tab)
                 settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

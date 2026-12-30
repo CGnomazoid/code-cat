@@ -11,7 +11,7 @@ actor LocalSpeech {
 
         init() throws {
             guard DictationEngine.tiny.installed else {
-                throw Dictation.Problem(errorDescription: "Download TinyASR in Advanced settings")
+                throw Dictation.Problem(errorDescription: "Download TinyASR in Settings > Voice Mode")
             }
             let modelPath = DictationEngine.tinyModelFile.path
             let vadPath = DictationEngine.tinyVADFile.path
