@@ -15,12 +15,13 @@ CC_LABEL=""
 [[ -t 1 ]] && CC_TTY=1 || CC_TTY=""
 
 _cc_draw() {
-  local width=24 filled=$(( CC_STEP * 24 / CC_STEPS )) bar=""
-  (( filled > width )) && filled=$width
-  repeat $filled bar+="█"
-  repeat $(( width - filled )) bar+="░"
   if [[ -n $CC_TTY ]]; then
-    printf '\r\033[K%s [%d/%d] %s' "$bar" "$CC_STEP" "$CC_STEPS" "$CC_LABEL"
+    # cli-kit's hearts bar (https://github.com/benjilx/cli-kit), in zsh.
+    local filled=$(( CC_STEP * 12 / CC_STEPS )) bar=""
+    (( filled > 12 )) && filled=12
+    repeat $filled bar+="♥ "
+    repeat $(( 12 - filled )) bar+="♡ "
+    printf '\r\033[K%s[%d/%d] %s' "$bar" "$CC_STEP" "$CC_STEPS" "$CC_LABEL"
   else
     printf '[%d/%d] %s\n' "$CC_STEP" "$CC_STEPS" "$CC_LABEL"
   fi
