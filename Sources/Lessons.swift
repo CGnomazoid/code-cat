@@ -161,8 +161,7 @@ final class Teacher {
         }
         steps = []; typed = ""; typedIn = nil; recording = true
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
-            let p = NSEvent.mouseLocation
-            MainActor.assumeIsolated { self?.clicked(at: p) }
+            MainActor.assumeIsolated { self?.clicked(at: NSEvent.mouseLocation) }
         }) { monitors.append(m) }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] e in
             let code = e.keyCode, chars = e.characters ?? "", plain = e.charactersIgnoringModifiers ?? "", mods = e.modifierFlags

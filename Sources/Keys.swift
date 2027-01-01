@@ -71,7 +71,7 @@ enum Keys {
     /// Apps where Return only starts a new line.
     static let calmReturn: Set<String> = ["com.apple.Notes", "com.apple.TextEdit", "com.apple.iWork.Pages", "com.apple.Stickies", "com.apple.iWork.Keynote", "com.apple.iWork.Numbers"]
 
-    static func press(_ c: Combo) {
+    @MainActor static func press(_ c: Combo) {
         let src = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             guard let e = CGEvent(keyboardEventSource: src, virtualKey: c.code, keyDown: down) else { continue }
@@ -106,7 +106,7 @@ enum Keys {
     }
 
     /// A real mouse click, for things that don't answer Accessibility's press. The pointer goes back where it was.
-    static func click(at p: CGPoint, double: Bool = false) {
+    @MainActor static func click(at p: CGPoint, double: Bool = false) {
         let top = NSScreen.screens.first?.frame.height ?? 0
         let was = NSEvent.mouseLocation
         let q = CGPoint(x: p.x, y: top - p.y)
@@ -120,7 +120,7 @@ enum Keys {
         CGWarpMouseCursorPosition(CGPoint(x: was.x, y: top - was.y))
     }
 
-    static func scroll(_ lines: Int32) {
+    @MainActor static func scroll(_ lines: Int32) {
         CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
     }
 }
