@@ -128,16 +128,101 @@ enum Browsers {
     }
 }
 
+/// Try the optional local renderer first. Only a public homepage goes on the command
+/// line. PNG bytes stay in memory, and no browser process needs to stay up to scroll.
+@MainActor
+final class PagePicture {
+    private let fallback = WebKitPicture()
+    private var process: Process?
+    private var waiting: ((CGImage?) -> Void)?
+    private let executable: URL?
+    private(set) var renderer = ""
+
+    init(executable: URL? = URL.homeDirectory.appending(path: ".local/bin/blood-browser")) {
+        self.executable = executable
+    }
+
+    func cancel() {
+        if let process, process.isRunning { process.terminate() }
+        process = nil
+        let done = waiting
+        waiting = nil
+        fallback.cancel()
+        done?(nil)
+    }
+
+    func take(_ url: URL, then: @escaping (CGImage?) -> Void) {
+        cancel()
+        guard Browsers.page(url.absoluteString) == .site(url) else { return then(nil) }
+        guard let executable, FileManager.default.isExecutableFile(atPath: executable.path) else {
+            return useWebKit(url, then: then)
+        }
+        let task = Process(), output = Pipe()
+        task.executableURL = executable
+        task.arguments = ["screenshot", "--viewport", "390x1100", "--scale", "0.52",
+                          "--user-agent", WebKitPicture.mobile, "--no-js", "--block", "media",
+                          "--timeout-ms", "4000", "-o", "-", url.absoluteString]
+        task.environment = ["HOME": URL.homeDirectory.path, "PATH": "/usr/bin:/bin"]
+        task.standardInput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        task.standardOutput = output
+        do { try task.run() } catch { return useWebKit(url, then: then) }
+        process = task
+        waiting = then
+        // Also bound a stalled helper that ignores its own timeout.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.process === task else { return }
+            if task.isRunning { task.terminate() }
+            self.process = nil
+            self.waiting = nil
+            self.useWebKit(url, then: then)
+        }
+        DispatchQueue.global(qos: .utility).async {
+            // Drain the pipe before waiting: a screenshot can exceed the pipe buffer.
+            let data = try? output.fileHandleForReading.readToEnd()
+            task.waitUntilExit()
+            let image = data.flatMap { CGDataProvider(data: $0 as CFData) }.flatMap {
+                CGImage(pngDataProviderSource: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+            }
+            DispatchQueue.main.async {
+                guard self.process === task else { return }
+                self.process = nil
+                self.waiting = nil
+                guard task.terminationStatus == 0, let image, !PhoneScreen.isBlank(image) else {
+                    return self.useWebKit(url, then: then)
+                }
+                self.renderer = "Blood Browser"
+                then(image)
+            }
+        }
+    }
+
+    private func useWebKit(_ url: URL, then: @escaping (CGImage?) -> Void) {
+        renderer = "WebKit"
+        fallback.take(url, then: then)
+    }
+}
+
 /// Takes a small picture of a page's mobile version, in a web view nobody sees. Signed out (nothing is kept between
 /// pages), with sound and video held back until someone clicks, which nobody does.
 @MainActor
-final class PagePicture {
+final class WebKitPicture {
     private var web: WKWebView?
     private var window: NSWindow?
     private var job = UUID()
     private var waiting: ((CGImage?) -> Void)?
     static let size = CGSize(width: 390, height: 1100)
     static let mobile = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+    func cancel() {
+        guard let done = waiting else { return }
+        job = UUID()
+        waiting = nil
+        web?.stopLoading()
+        web?.loadHTMLString("", baseURL: nil)
+        window?.orderOut(nil)
+        done(nil)
+    }
 
     /// `then` gets the picture, or nil. A newer request replaces one that hasn't finished, and that one gets nil.
     func take(_ url: URL, then: @escaping (CGImage?) -> Void) {
@@ -151,7 +236,7 @@ final class PagePicture {
         Task {
             try? await Task.sleep(for: .seconds(0.6))
             var waited = 0.6
-            while web.isLoading, waited < 12 { try? await Task.sleep(for: .seconds(0.5)); waited += 0.5 }
+            while self.job == id, web.isLoading, waited < 12 { try? await Task.sleep(for: .seconds(0.5)); waited += 0.5 }
             try? await Task.sleep(for: .seconds(1.2)) // pictures and fonts that come in after the page says it's done
             guard self.job == id else { return }
             let c = WKSnapshotConfiguration()
@@ -605,6 +690,7 @@ extension Pet {
     func showBrowsePhone(_ s: PhoneShows, for seconds: Double, demo: Bool = false) {
         guard let base = PhoneScreen.blank() else { return }
         let b = browsing, wasUp = b.isUp
+        b.picture.cancel()
         let sideways: Bool, content: CGImage
         switch s {
         case .video:
@@ -646,6 +732,7 @@ extension Pet {
 
     func putPhoneAway() {
         let b = browsing
+        b.picture.cancel()
         b.handset.clear()
         b.layer.isHidden = true
         b.showing += 1
@@ -834,7 +921,10 @@ extension Pet {
     /// `--check-browse DIR`: the same, plus google.com loaded for real, saved as browse-google.png. Needs the internet.
     func checkBrowsingLive(into dir: String) async {
         checkBrowsing(into: dir)
-        let page = await withCheckedContinuation { done in browsing.picture.take(URL(string: "https://www.google.com/")!) { done.resume(returning: $0) } }
+        let homepage = URL(string: "https://www.google.com/")!
+        let started = ContinuousClock.now
+        let page = await withCheckedContinuation { done in browsing.picture.take(homepage) { done.resume(returning: $0) } }
+        let elapsed = started.duration(to: .now)
         var shown: CGImage?
         if let page, let base = PhoneScreen.blank() {
             let h = Handset()
@@ -842,8 +932,18 @@ extension Pet {
             h.fit(width: CGFloat(base.width * 2), scale: 0)
             shown = Self.photograph(h.layer, after: [0]).first
         }
-        print(shown != nil ? "ok  " : "FAIL", "a real page lands on her phone")
+        print(shown != nil ? "ok  " : "FAIL", "a real page lands on her phone (\(browsing.picture.renderer), \(elapsed))")
         if let shown { try? NSBitmapImageRep(cgImage: shown).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "browse-google.png")) }
+
+        // Force a failed helper even on Macs where Blood Browser isn't installed.
+        let retry = PagePicture(executable: URL(filePath: "/usr/bin/false"))
+        var cancelled = 0
+        retry.take(homepage) { if $0 == nil { cancelled += 1 } }
+        let start = ContinuousClock.now
+        let second = await withCheckedContinuation { done in retry.take(homepage) { done.resume(returning: $0) } }
+        print(cancelled == 1 ? "ok  " : "FAIL", "a replaced screenshot finishes once with nil")
+        print(second != nil && retry.renderer == "WebKit" ? "ok  " : "FAIL",
+              "WebKit takes over after a failed helper (\(start.duration(to: .now)))")
     }
 
     /// When she pulls out her phone by herself, with a pretend browser and clock.
