@@ -63,7 +63,31 @@ enum ServerHands {
         do { return try await go(t) } catch { return "Nothing was done: \(error.localizedDescription) \(error)" }
     }
 
-    struct Call { var id = "", name = "", arguments = "" }
+    struct Call {
+        var id = "", name = "", arguments = ""
+        /// Only looks, so there's nothing to check afterwards.
+        var isLooking: Bool { name == "screen" && (arguments.contains("readWindow") || arguments.contains("showWhere")) || name == "windows" && arguments.contains("\"list\"") }
+    }
+
+    /// For trying things by hand: gets each step and what came of it.
+    static var trace: ((String) -> Void)?
+
+    /// The window as it is now, for the check at the end. Nil when she can't or needn't look.
+    static func look() async -> String? {
+        guard Reach.rehearsal == nil, Reach.canRead, Reach.busy, !Reach.stopped else { return nil }
+        let seen = await Reach.read()
+        trace?("check -> \(seen)")
+        return seen
+    }
+
+    /// Models like to report what they meant to do. Before the answer counts, it gets to see what really happened.
+    static func checkFirst(_ seen: String) -> String {
+        """
+        (From Code Cat, not the person.) They haven't seen that answer yet. First compare it with the screen. \(seen)
+
+        If this isn't what they asked for, fix it with your tools. If it is, or you can't fix it, answer them now, going by what the window shows, and be honest about anything that went wrong. Don't mention this check.
+        """
+    }
 
     /// Tool calls arrive in pieces: the name first, then the arguments a few letters at a time.
     static func add(_ pieces: [[String: Any]], to calls: inout [Call]) {
@@ -87,6 +111,7 @@ enum ServerHands {
         add([["index": 0, "function": ["arguments": "\"click\",\"target\":\"OK\"}"]]], to: &calls)
         add([["index": 0, "id": "b", "function": ["name": "windows", "arguments": "{}"]]], to: &calls)
         expect(calls.count == 2 && calls[0].arguments == #"{"action":"click","target":"OK"}"# && calls[1].name == "windows", "tool calls are put together from pieces")
+        expect(!calls[0].isLooking && Call(name: "screen", arguments: #"{"action":"readWindow"}"#).isLooking, "a click gets checked, a look doesn't")
         let was = Reach.rehearsal
         defer { Reach.rehearsal = was }
         var steps: [String] = []

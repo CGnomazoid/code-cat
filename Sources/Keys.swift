@@ -86,13 +86,14 @@ enum Keys {
         guard !IsSecureEventInputEnabled() else { return false }
         let src = CGEventSource(stateID: .hidSystemState)
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
+        let most = text.count > 40 ? 16 : 1 // Calculator and the like only take the first letter of each event
         for (n, line) in lines.enumerated() {
             if n > 0, let nl = parse("shift return") { press(nl); try? await Task.sleep(for: .milliseconds(30)) }
             var chars = Array(String(line))
             while !chars.isEmpty {
                 if Reach.stopped || IsSecureEventInputEnabled() { return false }
-                var piece = Array(String(chars.prefix(16)).utf16)
-                chars.removeFirst(min(16, chars.count))
+                var piece = Array(String(chars.prefix(most)).utf16)
+                chars.removeFirst(min(most, chars.count))
                 for down in [true, false] {
                     guard let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down) else { continue }
                     e.flags = []

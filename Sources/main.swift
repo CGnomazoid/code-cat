@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let i = args.firstIndex(of: "--do"), i + 1 < args.count, let pet {
                 Task {
                     setvbuf(stdout, nil, _IOLBF, 0)
+                    ServerHands.trace = { print("step:", $0) }
                     try? await Task.sleep(for: .seconds(1.5))
                     pet.ask(args[i + 1]) { answer, problem in
                         print(answer.map { "says: \($0)" } ?? "FAIL \(problem.map(Pet.plain) ?? "no answer")")

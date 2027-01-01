@@ -299,11 +299,19 @@ final class Chat {
         if !hands.isEmpty { body["tools"] = try ServerHands.described(hands) }
 
         // Look, act, check: until it answers without asking for another step.
+        var unchecked = false // did something since she last looked
         for _ in 0..<ServerHands.maxRounds {
             body["messages"] = messages
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (said, calls) = try await readAnswer(request, onText)
-            if calls.isEmpty || hands.isEmpty { return said }
+            // What it says before looking isn't shown yet: it may be wrong.
+            let (said, calls) = try await readAnswer(request, unchecked ? { _ in } : onText)
+            if calls.isEmpty || hands.isEmpty {
+                guard unchecked else { return said }
+                guard let seen = await ServerHands.look() else { onText(said); return said }
+                unchecked = false
+                messages += [["role": "assistant", "content": said], ["role": "user", "content": ServerHands.checkFirst(seen)]]
+                continue
+            }
             messages.append(["role": "assistant", "content": said.isEmpty ? NSNull() : said as Any, "tool_calls": calls.map {
                 ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments.isEmpty ? "{}" : $0.arguments]] as [String: Any]
             }])
@@ -311,6 +319,8 @@ final class Chat {
             for c in calls {
                 try Task.checkCancellation()
                 let result = await ServerHands.run(c, hands)
+                ServerHands.trace?("\(c.name) \(c.arguments) -> \(result)")
+                unchecked = !c.isLooking
                 try Task.checkCancellation()
                 // Escape or a click on her: done, without asking the model what it thinks of that.
                 if Reach.busy, Reach.stopped { onText("Okay, I stopped."); return "Okay, I stopped." }
