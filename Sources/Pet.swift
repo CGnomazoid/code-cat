@@ -661,7 +661,7 @@ final class Pet: NSObject, NSWindowDelegate {
             pendingAction = answer
             play(.wave)
             lookingShown = true
-            bubble.model.answer = "\(plan)?"
+            bubble.model.answer = plan.contains("\n") ? plan : "\(plan)?" // a command is shown exactly as it is
             bubble.model.offers = [.init(title: "Do It", stays: true) { answer(true) }, .init(title: "Not Now", stays: true) { answer(false) }]
         }
     }
@@ -1013,6 +1013,7 @@ final class Pet: NSObject, NSWindowDelegate {
         case .dictation: if !Advanced.allowed(.dictation) { Task { _ = await Dictation.microphoneAllowed() } } // the Mac's own question
         case .music: break // the Mac asks the first time she listens
         case .browse: askBrowser() // the Mac asks about the browser in front, or one that's open
+        case .terminal: break // the Mac asks the first time a command looks in Desktop, Documents or Downloads
         case .actions: break // the Mac asks about System Events the first time she switches Dark Mode
         case .read, .hands: if !AX.everywhere { askForHands() } // she works in whatever app they're in
         }

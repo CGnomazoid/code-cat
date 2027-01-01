@@ -293,6 +293,7 @@ private struct AdvancedSettings: View {
     @AppStorage("advActions") private var macActions = false
     @AppStorage("advRead") private var read = false
     @AppStorage("advHands") private var hands = false
+    @AppStorage("advTerminal") private var terminal = false
     @AppStorage("offerExplain") private var offerExplain = true
     @AppStorage("autoSend") private var autoSend = true
     @AppStorage("music") private var music = true
@@ -334,6 +335,9 @@ private struct AdvancedSettings: View {
             feature(.actions, $macActions) {} footer: {
                 Text("Right-click \(g.her) and choose Talk to, then ask, like \"open youtube.com\", \"play my Focus playlist\" or \"run Movie Night\". \(g.She) picks from a short list and says what \(g.she) did. Before running a shortcut, \(g.she) shows its name and waits for Do It, since a shortcut can do anything. Shortcuts must already be in your Shortcuts app. Nothing is deleted, sent or bought, unless one of your shortcuts does that. Checks like disk space and battery work even with this off.")
             }
+            feature(.terminal, $terminal) {} footer: {
+                Text("Ask, like \"how big is my Documents folder?\" or \"find PDFs in Downloads\". Commands run in a sandbox that can't write, go online or start other programs. \(g.She) can't open hidden files, your Library folder or your photo library, where passwords and other apps' data are. \(g.She) uses Apple's model for this, so nothing leaves your Mac, and it can get a command wrong, so look at it before you choose Do It.")
+            }
             feature(.read, $read) {
                 if read { Toggle("Offer to explain a window when I drop \(g.her) on it", isOn: $offerExplain) }
             } footer: {
@@ -361,7 +365,7 @@ private struct AdvancedSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [press, screen, beat, browse, macActions, read, hands, autoSend]) { actions.toggled() }
+        .onChange(of: [press, screen, beat, browse, macActions, read, hands, terminal, autoSend]) { actions.toggled() }
         .task(id: brain) {
             while !Task.isCancelled {
                 let now = Set(Advanced.Feature.allCases.filter { $0 == .press ? app.trusted : Advanced.allowed($0) })
@@ -377,7 +381,7 @@ private struct AdvancedSettings: View {
                 Text(f.title)
                 Text("\(f.about) Needs \(f.permission).")
             }
-            if on.wrappedValue, ![.music, .browse, .actions].contains(f) {
+            if on.wrappedValue, ![.music, .browse, .actions, .terminal].contains(f) {
                 ButtonRow(f == .press ? "Accessibility for \(app.name)" : f.permission) {
                     if [.read, .hands].contains(f), AX.asksPerApp, !AX.everywhere {
                         Text(AXIsProcessTrusted() ? "Only some apps" : "Not allowed yet").foregroundStyle(.secondary)
@@ -396,7 +400,7 @@ private struct AdvancedSettings: View {
         case .press: actions.allowAccess()
         case .screen: actions.allowScreen()
         case .read, .hands: actions.allowHands()
-        case .dictation, .music, .browse, .actions: break
+        case .dictation, .music, .browse, .actions, .terminal: break
         }
     }
 }

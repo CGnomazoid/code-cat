@@ -375,7 +375,7 @@ struct MacActionTool: Tool {
             }
             return "Couldn't find \"\(arguments.detail)\" to do that with. Ask them what they meant."
         }
-        if plan.asks || (asksForWebsites && kind == .openWebsite) {
+        if plan.asks || ((asksForWebsites || log.hasReadFiles) && kind == .openWebsite) {
             guard await gate.confirm(plan.says) else { return "They said not now, so nothing was done. Don't try again unless they ask." }
         } else {
             log.onLooking(plan.says + "…")
