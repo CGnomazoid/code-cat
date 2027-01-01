@@ -506,6 +506,7 @@ private struct BrainSettings: View {
     @Environment(\.palette) private var palette
     @AppStorage("serverURL") private var serverURL = ""
     @AppStorage("serverModel") private var serverModel = ""
+    @AppStorage(ServerHands.key) private var serverHands = false
     @State private var key = ""
     @State private var models: [String] = []
     @State private var status: String?
@@ -544,6 +545,11 @@ private struct BrainSettings: View {
                         else { Picker("Available models", selection: $serverModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }.labelsHidden().tint(palette.accent) }
                     }
                 } footer: { Text(status ?? "Your messages go to this server. The key is kept in your Keychain.") }
+                Section {
+                    Toggle("Let it use your Mac", isOn: $serverHands)
+                } footer: {
+                    Text("This model can then do what's switched on in Settings > Advanced, like Read what's on screen and Click and type for you. The words in windows it reads go to this server. Your pet still asks before anything that sends, deletes, buys or quits, and Escape stops it.")
+                }
             }
             if brain.app == nil {
                 Section {

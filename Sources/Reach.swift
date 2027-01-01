@@ -669,6 +669,8 @@ extension Reach {
         expect(Risk.check("OK", dialog: "Export finished.") == nil, "OK under a harmless note")
         expect(Risk.check("Save") == nil, "Save just goes")
         expect(Risk.check("Sender settings") == nil, "words only count whole")
+        print("\n== A model on a server")
+        await ServerHands.selfCheck(expect)
         print("\n== Names")
         expect(AX.score("Export…", "export") == 100, "Export… fits export")
         expect(AX.score("Export as PDF…", "export") == 80, "Export as PDF… fits export a little less")
@@ -701,6 +703,7 @@ extension Reach {
             print("  \(AX.mayUse(a.bundleIdentifier) ? "allowed    " : "not allowed")", a.localizedName ?? "?")
         }
         if words.first == "--ask" { await rehearse(Array(words.dropFirst())); exit(0) }
+        if words.first == "--ask-server" { await rehearse(Array(words.dropFirst()), brain: .server); exit(0) }
         // --app NAME reads that one instead.
         var words = words, named: NSRunningApplication?
         if let i = words.firstIndex(of: "--app"), i + 1 < words.count { named = running(named: words[i + 1]); words.removeSubrange(i...(i + 1)) }
@@ -739,8 +742,8 @@ extension Reach {
         exit(fails == 0 ? 0 : 1)
     }
 
-    /// --check-hands --ask: puts each request to Apple's model with every tool on, and prints the steps it picks. Nothing happens for real.
-    @MainActor static func rehearse(_ asks: [String]) async {
+    /// --check-hands --ask: puts each request to Apple's model (--ask-server: to the one in Settings > Another server) with every tool on, and prints the steps it picks. Nothing happens for real.
+    @MainActor static func rehearse(_ asks: [String], brain: Brain = .apple) async {
         print("\n== What she'd do")
         var steps: [String] = []
         rehearsal = { s in
@@ -750,7 +753,7 @@ extension Reach {
         for said in asks.isEmpty ? ["click Export", "where's the Share button?", "what does this window say?", "choose File > Duplicate", "type hello in the search box",
                                    "press command+s", "put Safari on the left half", "tell me when my download finishes", "undo that", "open Notes"] : asks {
             steps = []
-            let chat = Chat(brain: .apple, store: .standard, asPet: true)
+            let chat = Chat(brain: brain, store: .standard, asPet: brain == .apple)
             chat.gate = ActionGate { _ in true }
             let start = Date()
             let answer: String = await withCheckedContinuation { k in

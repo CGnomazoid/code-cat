@@ -36,7 +36,7 @@ enum Advanced {
             case .music: "\(g.She) bobs to the real beat of your music app: gently when it's quiet, bigger when it's loud. Nothing is saved."
             case .browse: "When you stay on a page for a bit, \(g.she) pulls out \(g.hers) phone and browses that site too. On YouTube, Netflix and other streaming sites, \(g.she) turns it sideways and watches a string toy."
             case .actions: "When you talk to \(g.her), \(g.she) can open apps, websites and parts of System Settings, show a folder, switch Dark or Light Mode, change the volume, play and skip songs in Music, and run your shortcuts, like ones for Home scenes. \(g.She) asks only before running a shortcut."
-            case .read: "When you ask, \(g.she) finds a button or menu by name, runs over and points at it, and reads the front window to answer questions about it. Drop \(g.her) on a window and \(g.she) can explain it. Nothing leaves your Mac."
+            case .read: "When you ask, \(g.she) finds a button or menu by name, runs over and points at it, and reads the front window to answer questions about it. Drop \(g.her) on a window and \(g.she) can explain it. Nothing leaves your Mac, unless you let a model on a server use your Mac in Settings."
             case .hands: "\(g.She) runs over and clicks buttons and menu items for you, types into the box you're in, presses shortcuts, arranges windows, and can learn a task by watching you do it once. \(g.She) asks before anything that sends, deletes, buys or quits, never types passwords, and stops when you press Escape or click \(g.her)."
             }
         }

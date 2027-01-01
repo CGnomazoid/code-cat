@@ -336,6 +336,8 @@ struct CheckMacTool: Tool {
 struct MacActionTool: Tool {
     let gate: ActionGate
     let log: LookupLog
+    /// For a model on a server, which may have read something in a window that wants to be sent off in an address.
+    var asksForWebsites = false
     let name = "macAction"
     static let about = "Does one thing on this Mac: open an app, a website or part of System Settings, show a folder, Dark or Light Mode, volume, control Music, or run one of their shortcuts (which can set Home scenes)."
     var description: String { Self.about }
@@ -373,7 +375,7 @@ struct MacActionTool: Tool {
             }
             return "Couldn't find \"\(arguments.detail)\" to do that with. Ask them what they meant."
         }
-        if plan.asks {
+        if plan.asks || (asksForWebsites && kind == .openWebsite) {
             guard await gate.confirm(plan.says) else { return "They said not now, so nothing was done. Don't try again unless they ask." }
         } else {
             log.onLooking(plan.says + "…")

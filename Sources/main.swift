@@ -57,6 +57,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pet?.welcomeOnce()
             pet?.noticeUpdate()
             Updates.sayHello()
+            // --do "open Calculator and work out 12 × 7": one request to the assistant that's picked, for real. Prints how it went.
+            if let i = args.firstIndex(of: "--do"), i + 1 < args.count, let pet {
+                Task {
+                    setvbuf(stdout, nil, _IOLBF, 0)
+                    try? await Task.sleep(for: .seconds(1.5))
+                    pet.ask(args[i + 1]) { answer, problem in
+                        print(answer.map { "says: \($0)" } ?? "FAIL \(problem.map(Pet.plain) ?? "no answer")")
+                        print("did:\n\(Reach.whatIDid)")
+                        exit(problem == nil ? 0 : 1)
+                    }
+                }
+            }
             if args.contains("--show-off"), let pet { Task { try? await Task.sleep(for: .seconds(1.5)); await ShowOff.perform(pet) } }
         }
         ready = true

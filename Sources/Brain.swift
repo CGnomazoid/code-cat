@@ -137,13 +137,15 @@ final class Chat {
         if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
         if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
         if brain == .apple, gate != nil { system += " " + Self.screenGuide() }
+        let hands = brain == .server ? ServerHands.tools(store, gate, log) : []
+        if !hands.isEmpty { system += " " + ServerHands.guide }
         Reach.said = text
         log.reset()
         log.whenLooking { line in Task { @MainActor in onLooking?(line) } }
         asking = message(text, picture)
         task = Task {
             do {
-                let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, onText)
+                let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, hands, onText)
                 guard !Task.isCancelled else { return }
                 guard !answer.isEmpty else { throw PetProblem(errorDescription: "The model didn't say anything back.") }
                 lastAnswer = answer
@@ -268,7 +270,7 @@ final class Chat {
         return s
     }
 
-    private func askServer(_ text: String, _ picture: CGImage?, _ system: String?, _ onText: (String) -> Void) async throws -> String {
+    private func askServer(_ text: String, _ picture: CGImage?, _ system: String?, _ hands: [any Tool], _ onText: (String) -> Void) async throws -> String {
         var messages = history + [message(text, picture)]
         if let system { messages.insert(["role": "system", "content": system], at: 0) }
         var body: [String: Any] = ["messages": messages, "stream": true]
@@ -294,8 +296,35 @@ final class Chat {
         request.httpMethod = "POST"
         request.timeoutInterval = 180 // big local models take a while to load
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        if !hands.isEmpty { body["tools"] = try ServerHands.described(hands) }
 
+        // Look, act, check: until it answers without asking for another step.
+        for _ in 0..<ServerHands.maxRounds {
+            body["messages"] = messages
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (said, calls) = try await readAnswer(request, onText)
+            if calls.isEmpty || hands.isEmpty { return said }
+            messages.append(["role": "assistant", "content": said.isEmpty ? NSNull() : said as Any, "tool_calls": calls.map {
+                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments.isEmpty ? "{}" : $0.arguments]] as [String: Any]
+            }])
+            onText("") // so what she's doing shows in place of what she said on the way
+            for c in calls {
+                try Task.checkCancellation()
+                let result = await ServerHands.run(c, hands)
+                try Task.checkCancellation()
+                // Escape or a click on her: done, without asking the model what it thinks of that.
+                if Reach.busy, Reach.stopped { onText("Okay, I stopped."); return "Okay, I stopped." }
+                messages.append(["role": "tool", "tool_call_id": c.id, "content": result])
+            }
+        }
+        let enough = "That took more steps than I allow myself, so I stopped partway. Have a look at how far I got."
+        onText(enough)
+        return enough
+    }
+
+    /// One answer from the server: its words, and any steps it wants taken.
+    private func readAnswer(_ request: URLRequest, _ onText: (String) -> Void) async throws -> (String, [ServerHands.Call]) {
+        var calls: [ServerHands.Call] = []
         let (lines, response) = try await Server.session.bytes(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             var said = ""
@@ -313,6 +342,7 @@ final class Chat {
             if let problem = Server.complaint(json) { throw PetProblem(errorDescription: problem) }
             let choice = (d["choices"] as? [[String: Any]])?.first
             let delta = choice?["delta"] as? [String: Any], said = d["message"] as? [String: Any]
+            if let more = delta?["tool_calls"] as? [[String: Any]] { ServerHands.add(more, to: &calls) }
             let piece = delta?["content"] as? String ?? said?["content"] as? String ?? ""
             // Ollama sends reasoning as "thinking"; OpenAI-style servers as "reasoning_content" or "reasoning".
             let reasoning = said?["thinking"] as? String ?? delta?["reasoning_content"] as? String ?? delta?["reasoning"] as? String ?? ""
@@ -322,7 +352,9 @@ final class Chat {
             let shown = Self.withoutThinking(raw)
             if !shown.isEmpty { onText(shown) } else if raw.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<think>") { ponder() }
         }
-        return Self.withoutThinking(raw)
+        // Some servers leave out the ids, which the results have to name.
+        for i in calls.indices where calls[i].id.isEmpty { calls[i].id = "step-\(i)-\(UUID().uuidString.prefix(8))" }
+        return (Self.withoutThinking(raw), calls.filter { !$0.name.isEmpty })
     }
 
     static let thinkingLine = "Let me think about that…"
@@ -435,7 +467,13 @@ enum Server {
         struct List: Decodable { struct M: Decodable { let id: String }; let data: [M] }
         var r = URLRequest(url: try url(address, "models"))
         r.timeoutInterval = 10
-        if let key = Keychain.read(), !key.isEmpty { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        if let key = Keychain.read(), !key.isEmpty {
+            // Claude's chat address takes the key the usual way, but its list of models wants it like this.
+            if r.url?.host() == "api.anthropic.com" {
+                r.setValue(key, forHTTPHeaderField: "x-api-key")
+                r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            } else { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        }
         let (d, response) = try await session.data(for: r)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw PetProblem(errorDescription: complaint(String(decoding: d.prefix(2000), as: UTF8.self)) ?? "The server didn't list its models.")
