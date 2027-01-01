@@ -335,7 +335,7 @@ final class Chat {
 
     /// Using the screen, watching for things, and lessons. Only what's switched on is mentioned.
     private static func screenGuide() -> String {
-        var s = "Use watch when they want to know when a download, a build or an app finishes, or when a web page changes. For a timer or a reminder, use watch with timer."
+        var s = "Use watch when they want to know when a download, a build or an app finishes, or when a web page changes. For a timer or a reminder, use watch with timer. When they want to focus, study or work for a while, use watch with focus."
         if Reach.canRead || Reach.canSee {
             s += " To work on their screen, use screen one step per call and read each result before the next: readWindow first when you need to know what's there, showWhere to point something out, click for a button, link or tab, chooseMenu for a menu command (like File > Export), "
             s += Reach.canAct ? "typeText to type (it never presses Return), pressKeys for keys like command+s or return. For a task with several steps, do them in order and stop if one fails." : "and say you can point but not click until they turn on Click and type for you in Settings > Advanced."

@@ -342,6 +342,7 @@ final class Pet: NSObject, NSWindowDelegate {
         panel.orderFrontRegardless()
         play(.wave)
         Reach.setUp(self)
+        watchers.restore(from: store)
 
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         t.tolerance = 0.008
@@ -1405,7 +1406,7 @@ final class Pet: NSObject, NSWindowDelegate {
         if !watchers.all.isEmpty {
             let watching = NSMenu()
             for w in watchers.all {
-                add("Stop Watching \(w.says)", #selector(stopWatch(_:)), to: watching)
+                add(w.kept == nil ? "Stop Watching \(w.says)" : "Cancel \(w.says)", #selector(stopWatch(_:)), to: watching)
                 watching.items.last?.representedObject = w.id.uuidString
             }
             if watchers.all.count > 1 { watching.addItem(.separator()); add("Stop All", #selector(stopAllWatches), to: watching) }

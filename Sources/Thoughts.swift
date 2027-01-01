@@ -164,7 +164,7 @@ struct ThoughtView: View {
 extension Pet {
     /// Not while you're talking to her or on a call, or when you're away. Battery is fine: nothing runs but picking a line.
     var mayThink: Bool {
-        canShowThought && (phoneFor == nil || phoneFor?.isMusic == true) && secondsAway() < 120
+        canShowThought && !watchers.isFocusing && (phoneFor == nil || phoneFor?.isMusic == true) && secondsAway() < 120
     }
     private var canShowThought: Bool {
         store.bool(forKey: "thoughts") && !hidden && home == nil && bar.mode != .compose && !bubble.isOpen && !carried && run == nil && !dozing
