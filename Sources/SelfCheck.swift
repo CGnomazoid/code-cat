@@ -499,11 +499,24 @@ extension Pet {
             expect("says why voice didn't start", anim == .sad && bubble.model.answer.contains("voice")); closeBubble()
             // A terminal command is shown whole, in code letters, and waits.
             bubble.open()
-            let may = Task { await confirmAction("Can I run this? It only looks.\n```\nfind ~/Downloads -iname \"*.zip\" | wc -l\n```") }
+            bubble.model.busy = true
+            let c = "find ~/Downloads -iname \"*.zip\" | wc -l", about = Terminal.explain((try? Terminal.parse(c)) ?? [])
+            let may = Task { await confirmAction("Can I run this command?", command: c, about: about, yes: "Run It") }
             try? await Task.sleep(for: .milliseconds(400))
-            expect("asks before a terminal command, with Do It and Not Now", bubble.model.answer.contains("find ~/Downloads") && bubble.model.offers.map(\.title) == ["Do It", "Not Now"])
+            expect("asks before a terminal command, with the whole command and a yes or no", bubble.model.question?.command == c && bubble.model.question?.yes == "Run It"
+                   && about == "Searches “Downloads” and the folders inside it for names like *.zip, then counts what it found. It can't change anything.")
             await picture(of: bubble.panel.contentView, dir + "/terminal-question.png")
-            pendingAction?(false); let ran = await may.value
+            bubble.panel.appearance = NSAppearance(named: .darkAqua); await picture(of: bubble.panel.contentView, dir + "/terminal-question-dark.png"); bubble.panel.appearance = nil
+            bubble.model.question?.answer(false); let ran = await may.value
+            let other = Task { await confirmAction("Run your shortcut “Movie Night”") }
+            try? await Task.sleep(for: .milliseconds(200)); await picture(of: bubble.panel.contentView, dir + "/action-question.png")
+            pendingAction?(false); _ = await other.value
+            expect("the question goes once it's answered", bubble.model.question == nil)
+            expect("she asks unless they've said to skip it", !Advanced.skipsAsking(store))
+            store.set(true, forKey: Advanced.skipKey)
+            let went = await confirmAction("Can I run this command?", command: c, about: about, yes: "Run It")
+            expect("with permissions skipped she goes ahead, and still shows the command", went && bubble.model.question == nil && pendingAction == nil && bubble.model.answer.contains(c))
+            store.removeObject(forKey: Advanced.skipKey)
             expect("Not Now means no", !ran)
             chat = Chat(brain: .server, store: store); bubble.model.answer = "Half an ans"; bubble.model.busy = true; bubble.open()
             bubble.model.close()
@@ -1023,13 +1036,13 @@ extension Pet {
             // Settings wears the same colors.
             welcome.close()
             let dictation = store.object(forKey: "advDictation")
-            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true), (9, .claude, true)] {
+            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true), (4, .chatGPT, false), (9, .claude, true)] {
                 store.set(b.rawValue, forKey: "brain"); brainChanged()
                 if tab == SettingsView.Page.voice.rawValue { store.set(true, forKey: "advDictation") }
                 showSettings(tab: tab)
                 settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 try? await Task.sleep(for: .milliseconds(700))
-                if tab == 0 { settings.content?.subviews.first?.scrollToBottom() }
+                if tab == 0 || tab == 4 && b == .chatGPT { settings.content?.subviews.first?.scrollToBottom() }
                 if let v = settings.content?.superview, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
                     v.cacheDisplay(in: v.bounds, to: rep)
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "s-\(tab)-\(b.rawValue).png"))
@@ -1040,6 +1053,7 @@ extension Pet {
                     p.arguments = ["-x", "-o", "-l", "\(n)", URL(filePath: dir).appending(path: "real-\(tab)-\(b.rawValue).png").path]
                     try? p.run(); while p.isRunning { try? await Task.sleep(for: .milliseconds(50)) }
                 }
+                if tab == 4, b == .chatGPT { await checkSkipping(into: dir, expect) }
                 settings.close()
             }
             store.set(first, forKey: "brain"); brainChanged()
@@ -2108,6 +2122,30 @@ extension Pet {
         for k in ["updateNext", "updateBad", "updateTold", "updateNotes", "ranVersion", "allowed", "checkUpdates", "autoUpdate"] { store.removeObject(forKey: k) }
         testClock = nil
         print(bad == 0 ? "updates: all fine" : "updates: \(bad) FAILED")
+    }
+
+    /// The last switch on the Advanced page is the dangerous one: it may only turn on after a second yes.
+    private func checkSkipping(into dir: String, _ expect: (String, Bool) -> Void) async {
+        func all<T: NSView>(_ v: NSView?, _ t: T.Type) -> [T] { guard let v else { return [] }; return ((v as? T).map { [$0] } ?? []) + v.subviews.flatMap { all($0, t) } }
+        func flip() async {
+            let switches = all(settings.content, NSSwitch.self)
+            switches.max { $0.convert($0.bounds, to: nil).minY > $1.convert($1.bounds, to: nil).minY }?.performClick(nil)
+            try? await Task.sleep(for: .milliseconds(900))
+        }
+        func press(_ title: String) async {
+            all(settings.content?.window?.attachedSheet?.contentView?.superview, NSButton.self).first { $0.title == title }?.performClick(nil)
+            try? await Task.sleep(for: .milliseconds(700))
+        }
+        store.removeObject(forKey: Advanced.skipKey)
+        await flip()
+        let sheet = settings.content?.window?.attachedSheet
+        await picture(of: sheet?.contentView?.superview, dir + "/skip-question.png")
+        expect("Dangerously Skip Permissions asks first and stays off", sheet != nil && !store.bool(forKey: Advanced.skipKey))
+        await press("Cancel"); expect("Cancel leaves it off", settings.content?.window?.attachedSheet == nil && !store.bool(forKey: Advanced.skipKey))
+        await flip(); await press("Skip Permissions"); expect("a second yes turns it on", store.bool(forKey: Advanced.skipKey))
+        await picture(of: settings.content?.superview, dir + "/skip-on.png")
+        await flip(); expect("turning it off needs no question", settings.content?.window?.attachedSheet == nil && !store.bool(forKey: Advanced.skipKey))
+        store.removeObject(forKey: Advanced.skipKey)
     }
 
     private func picture(of view: NSView?, _ path: String) async {

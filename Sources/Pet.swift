@@ -92,7 +92,7 @@ final class Pet: NSObject, NSWindowDelegate {
     lazy var petChats = PetChats(file: store === UserDefaults.standard ? PetChats.home
         : FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(getpid()).json")) // the checks never touch yours
     var lookingShown = false  // her bubble says "Searching…" until the answer starts
-    var pendingAction: ((Bool) -> Void)?  // an action waiting on Do It or Not Now
+    var pendingAction: ((Bool) -> Void)?  // an action waiting on a yes or Not Now
     var onTask = false   // clicking or typing for you: she stays where the work is
     var tiny = false, shrunk: CGFloat = 1   // pointer-sized for a task, and how far along she is; see Tiny.swift
     var workBubble: (feet: CGPoint, cat: CGSize)?   // where her bubble stays meanwhile
@@ -573,7 +573,8 @@ final class Pet: NSObject, NSWindowDelegate {
         let who = talkingToPet ? Brain.apple : brain
         if chat?.brain != who || chat?.asPet != talkingToPet {
             chat = Chat(brain: who, store: store, asPet: talkingToPet)
-            chat?.gate = ActionGate { [weak self] plan in await self?.confirmAction(plan) ?? false }
+            chat?.gate = ActionGate(confirm: { [weak self] plan in await self?.confirmAction(plan) ?? false },
+                                    command: { [weak self] c, about in await self?.confirmAction("Can I run this command?", command: c, about: about, yes: "Run It") ?? false })
         }
         pendingAction?(false)
         chat?.kind = PetShelf.kind(store.string(forKey: "pet"), in: store)
@@ -645,15 +646,21 @@ final class Pet: NSObject, NSWindowDelegate {
         if talkingToPet, bar.mode != .compose { endPetTalk() }
     }
 
-    /// Before any action: what she'll do, with Do It and Not Now. Closing the bubble or asking something else is a no.
-    func confirmAction(_ plan: String) async -> Bool {
+    /// Before any action: what she'll do, with a yes and Not Now. Closing the bubble or asking something else is a no.
+    func confirmAction(_ plan: String, command: String? = nil, about: String = "", yes title: String = "Do It") async -> Bool {
         pendingAction?(false)
+        if Advanced.skipsAsking(store) {
+            // No question, but what she's doing still shows.
+            lookingShown = true
+            bubble.model.answer = command.map { "Running this:\n```\n\($0)\n```" } ?? "\(plan)…"
+            return true
+        }
         return await withCheckedContinuation { k in
             let once = Once()
             let answer: (Bool) -> Void = { [weak self] yes in
                 once.run {
                     self?.pendingAction = nil
-                    self?.bubble.model.offers = []
+                    self?.bubble.model.question = nil
                     if yes { self?.bubble.model.answer = "On it…"; self?.lookingShown = true; self?.play(.jump) }
                     k.resume(returning: yes)
                 }
@@ -661,8 +668,10 @@ final class Pet: NSObject, NSWindowDelegate {
             pendingAction = answer
             play(.wave)
             lookingShown = true
-            bubble.model.answer = plan.contains("\n") ? plan : "\(plan)?" // a command is shown exactly as it is
-            bubble.model.offers = [.init(title: "Do It", stays: true) { answer(true) }, .init(title: "Not Now", stays: true) { answer(false) }]
+            let asks = plan.hasSuffix("?") ? plan : "\(plan)?"
+            bubble.model.answer = asks
+            bubble.model.offers = []
+            bubble.model.question = .init(title: asks, command: command, about: about, yes: title, answer: answer)
         }
     }
 
