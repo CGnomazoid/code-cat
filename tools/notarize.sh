@@ -32,7 +32,7 @@ notarize() {
   local file=$1 out err id state rc=0
   err=$(mktemp)
   # The answer comes as a plist on stdout; progress goes to stderr, kept apart so it can't spoil the plist.
-  out=$(xcrun notarytool submit "$file" "${NOTARY_AUTH[@]}" --wait --timeout 30m --output-format plist 2>"$err") || rc=$?
+  _cc_capture xcrun notarytool submit "$file" "${NOTARY_AUTH[@]}" --wait --timeout 30m --output-format plist 2>"$err" || rc=$?
   id=$(print -r -- "$out" | plutil -extract id raw - 2>/dev/null || true)
   state=$(print -r -- "$out" | plutil -extract status raw - 2>/dev/null || true)
   if (( rc )) || [[ $state != Accepted ]]; then
