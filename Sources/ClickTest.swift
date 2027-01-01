@@ -143,7 +143,6 @@ enum ClickTest {
             print("\(said): \(i.map { list[$0].line } ?? "nothing")\(i == nil ? "" : place ? "" : " (no place on screen)") | \(list.count) of \(all.count) listed, read in \(String(format: "%.1f s, picked in %.1f s", read.timeIntervalSince(start), Date().timeIntervalSince(read)))")
             return true
         }
-        Choices.digits = args.contains("--digits")
         let runs = after("--runs").flatMap(Int.init) ?? 3, only = after("--only"), loud = args.contains("-v")
         let ways = after("--ways").map { $0.split(separator: ",").compactMap { Way(rawValue: String($0)) } } ?? Way.allCases
         guard SystemLanguageModel.default.isAvailable else { print("FAIL Apple's model isn't available"); return false }

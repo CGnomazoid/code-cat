@@ -21,8 +21,9 @@ enum Choices {
         }
     }
 
-    /// How many lines fit. A line is some 12 tokens. Newer Macs' model holds 8,000, older ones' 4,000.
-    static var limit = SystemLanguageModel.default.contextSize >= 8000 ? 120 : 50
+    /// How many lines she's shown, some 600 tokens. 120 picked no better in the click test and took nearly twice as long,
+    /// and older Macs' model only holds 4,000 tokens in all.
+    static var limit = 50
 
     // MARK: Which ones to show
 
@@ -61,12 +62,11 @@ enum Choices {
     static let none = "0: none of these"
 
     /// Puts the list to Apple's model and returns the one it takes, or nil for none of them. It can only answer with a line that's on the list.
-    static var digits = false
     static func ask(_ said: String, looking target: String? = nil, in app: String, _ list: [Control]) async -> Int? {
         guard !list.isEmpty, SystemLanguageModel.default.isAvailable else { return nil }
         let lines = list.enumerated().map { "\($0 + 1): \($1.line)" }
         let answer = DynamicGenerationSchema(name: "Choice", properties: [
-            .init(name: "choice", description: "The line that does it, or “\(none)”", schema: digits ? DynamicGenerationSchema(type: Int.self, guides: [.range(0...lines.count)]) : DynamicGenerationSchema(name: "Line", anyOf: [none] + lines))])
+            .init(name: "choice", description: "The line that does it, or “\(none)”", schema: DynamicGenerationSchema(name: "Line", anyOf: [none] + lines))])
         guard let schema = try? GenerationSchema(root: answer, dependencies: []) else { return nil }
         let session = LanguageModelSession(instructions: """
             You pick which control in a Mac app does what someone asked. Names often differ from how people say it: “start over” can be Reset. \
@@ -74,7 +74,6 @@ enum Choices {
             """)
         let prompt = "Controls in \(app):\n\(([none] + lines).joined(separator: "\n"))\n\nThey said: “\(said)”\n" + (target.map { "This step: “\($0)”\n" } ?? "") + "Which control?"
         guard let r = try? await session.respond(to: prompt, schema: schema, includeSchemaInPrompt: false, options: GenerationOptions(sampling: .greedy)) else { return nil }
-        if digits { return (try? r.content.value(Int.self, forProperty: "choice")).flatMap { lines.indices.contains($0 - 1) ? $0 - 1 : nil } }
         guard let line = try? r.content.value(String.self, forProperty: "choice"), let i = lines.firstIndex(of: line) else { return nil }
         return i
     }

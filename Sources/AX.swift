@@ -389,7 +389,8 @@ enum AX {
         let end = ProcessInfo.processInfo.systemUptime + 1
         var breath = Choices.Breath()
         func walk(_ menu: AXUIElement, _ path: [String]) async {
-            for item in children(menu) where seen < 1500 && ProcessInfo.processInfo.systemUptime < end {
+            // History and Bookmarks can hold a thousand.
+            for item in children(menu).prefix(60) where seen < 1500 && ProcessInfo.processInfo.systemUptime < end {
                 seen += 1
                 await breath.take()
                 guard let title = string(item, "AXTitle") else { continue }
