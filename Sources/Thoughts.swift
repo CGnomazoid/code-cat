@@ -172,7 +172,7 @@ extension Pet {
 
     var headOnScreen: CGRect {
         let h = sprites.head, s = catSize
-        return CGRect(x: feet.x - s.width / 2 + h.minX * s.width, y: feet.y + h.minY * s.height, width: h.width * s.width, height: h.height * s.height)
+        return CGRect(x: feet.x - s.width / 2 + h.minX * s.width, y: paws.y + h.minY * s.height, width: h.width * s.width, height: h.height * s.height)
     }
 
     /// Whether her menu offers "Any Thoughts?".

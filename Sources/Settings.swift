@@ -282,8 +282,8 @@ private struct SupportSettings: View {
     }
 }
 
-/// Everything that needs a permission from the Mac, then the welcome guide. All off at first, so Code Cat never asks unless they want it to.
-/// Turning one on asks for that one permission. If it's taken away later, it turns itself off again.
+/// One short table: a switch for each permission the Mac can be asked for, with the explaining behind an ⓘ.
+/// All off at first, so Code Cat never asks unless they want it to. A switch shows on once the Mac really allows it.
 private struct AdvancedSettings: View {
     let actions: SettingsActions
     @AppStorage("advPress") private var press = false
@@ -293,11 +293,15 @@ private struct AdvancedSettings: View {
     @AppStorage("advActions") private var macActions = false
     @AppStorage("advRead") private var read = false
     @AppStorage("advHands") private var hands = false
+    @AppStorage("advTerminal") private var terminal = false
+    @AppStorage(Advanced.skipKey) private var skipAsking = false
+    @State private var askToSkip = false
     @AppStorage("offerExplain") private var offerExplain = true
     @AppStorage("autoSend") private var autoSend = true
     @AppStorage("music") private var music = true
     @AppStorage("brain") private var brain = Brain.claude
     @State private var allowed: Set<Advanced.Feature> = []
+    @State private var someAppsOnly = false
     @State private var askToRestart = false
 
     private var app: DesktopApp { brain.app ?? .claude }
@@ -306,45 +310,59 @@ private struct AdvancedSettings: View {
         let g = Gender.current
         Form {
             Section {
-                Text("Code Cat works without any of these. Each one needs a permission, and your Mac only asks when you turn it on.")
-                    .foregroundStyle(.secondary)
-            }
-            feature(.press, $press) {
-                if press, allowed.contains(.press) { Toggle("Send right away", isOn: $autoSend) }
-            } footer: {
-                Text(press && allowed.contains(.press) ? (autoSend ? "Turn off Send right away to look your message over in \(app.name) before it goes." : "\(g.She) pastes your message into \(app.name), then leaves it for you to send.")
-                     : "Without it, your message is copied and a new chat opens in \(app.name). Press ⌘V, then Return.")
-            }
-            feature(.screen, $screen) {} footer: {
-                Text("Without it, the screenshot button lets you click a window or a screen to send. If you just allowed it, quit and open Code Cat again.")
-            }
-            feature(.music, $beat) {} footer: {
-                if !music { Text("Works while Bob along when music plays is on, in General.") }
-            }
-            feature(.browse, $browse) {
-                ButtonRow("Demo") {
+                row("Accessibility", "Paste and send, read the screen, click and type", [.press, .read, .hands]) {
+                    part(.press, $press, "Puts your message in \(app.name) and presses Return.")
+                    if press { option("Send right away", $autoSend) }
+                    part(.read, $read, "Points out buttons and answers questions about the front window.")
+                    if read { option("Offer to explain a window when I drop \(g.her) on it", $offerExplain) }
+                    part(.hands, $hands, "Clicks, types and arranges windows. Asks before anything that sends, deletes, buys or quits. Escape stops \(g.her).")
+                    if hands, allowed.contains(.hands) { Button("Teach a Task…") { actions.teach() }.padding(.leading, 20) }
+                    note("Password boxes are never read or typed in.")
+                }
+                row("Screen Recording", "Peek at the screen", [.screen]) {
+                    note(Advanced.Feature.screen.about)
+                    note("Without it, you click a window or screen to send. If you just allowed it, quit and open Code Cat again.")
+                }
+                row("System Audio Recording", "React to the music", [.music]) {
+                    note(Advanced.Feature.music.about)
+                    if !music { note("Works while Bob along when music plays is on, in General.") }
+                }
+                row("Automation", "Browse along, do things on your Mac", [.browse, .actions]) {
+                    part(.browse, $browse, "Browses the site you're on, on \(g.hers) own phone.")
+                    note("Safari, Chrome, Arc, Edge and Brave. \(g.She) only gets the page's address, and skips private windows in Chrome, Edge and Brave.")
                     HStack {
+                        Text("Demo")
                         Button("Web Page") { actions.demo(.browse) }
                         Button("Video") { actions.demo(.video) }
                     }
+                    .padding(.leading, 20)
+                    part(.actions, $macActions, "Opens apps and sites, changes volume and Dark Mode, and runs your shortcuts after asking.")
+                }
+                row("Files and Folders", "Look with Terminal commands", [.terminal]) {
+                    note(Advanced.Feature.terminal.about)
+                    note("Hidden files, your Library folder and photos stay off limits. Nothing leaves your Mac. Check a command before you choose Run It.")
                 }
             } footer: {
-                Text("Works in Safari, Chrome, Arc, Edge and Brave. Firefox only shares the page you're on with Accessibility, so it's left out. Your Mac asks once for each browser. \(g.She) only gets the page's address, and \(g.hers) phone opens that site's home page, signed out. Private and incognito windows are skipped in Chrome, Edge and Brave. In the Apple TV app and other streaming apps, \(g.she) watches along even with this off, since that needs no permission.")
+                Text("Code Cat works without any of these. Your Mac only asks when you turn one on.")
             }
-            feature(.actions, $macActions) {} footer: {
-                Text("Right-click \(g.her) and choose Talk to, then ask, like \"open youtube.com\", \"play my Focus playlist\" or \"run Movie Night\". \(g.She) picks from a short list and says what \(g.she) did. Before running a shortcut, \(g.she) shows its name and waits for Do It, since a shortcut can do anything. Shortcuts must already be in your Shortcuts app. Nothing is deleted, sent or bought, unless one of your shortcuts does that. Checks like disk space and battery work even with this off.")
-            }
-            feature(.read, $read) {
-                if read { Toggle("Offer to explain a window when I drop \(g.her) on it", isOn: $offerExplain) }
-            } footer: {
-                Text("Ask \(g.her) \"where's Export?\" or \"what does this window say?\". Right-click \(g.her) and choose What's This? for the window you're in. Without this, and with Peek at the screen on, \(g.she) finds words by reading a screenshot instead. Password boxes are never read.")
-            }
-            feature(.hands, $hands) {
-                if hands, allowed.contains(.hands) {
-                    ButtonRow("Lessons") { Button("Teach a Task…") { actions.teach() } }
+            Section {
+                HStack(spacing: 10) {
+                    Label("Dangerously Skip Permissions", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    Spacer()
+                    HoverInfo(title: "Dangerously Skip Permissions") {
+                        note("\(g.She) stops asking before \(g.she) runs a command or shortcut, or clicks something that sends, deletes, buys or quits.")
+                        note("Terminal commands still can't change anything, and \(g.she) stays out of password windows. Your Mac's own permission questions still appear.")
+                    }
+                    // Turning it on only opens the question; it stays off unless they say yes.
+                    Toggle("Dangerously Skip Permissions", isOn: Binding(get: { skipAsking }, set: { if $0 { askToSkip = true } else { skipAsking = false } }))
+                        .labelsHidden()
                 }
-            } footer: {
-                Text("Ask, like \"click Export\", \"choose File > Duplicate\", \"type hello in the search box\", \"press command+s\" or \"put Safari on the left half\". \(g.She) runs over, lights up what \(g.she)'ll press, and asks first before anything that sends, deletes, buys or quits. Press Escape or click \(g.her) to stop. \(g.She) stays out of password and permission windows. Without this, \(g.she) points instead of clicking. What you type while teaching \(g.her) is kept in the lesson, on this Mac only; password boxes are skipped.")
+                .alert("Are you sure?", isPresented: $askToSkip) {
+                    Button("Skip Permissions", role: .destructive) { skipAsking = true }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("\(g.She) won't ask before \(g.she) runs a Terminal command or a shortcut, or clicks something that sends, deletes, buys or quits. \(g.She) can misunderstand you, and some of that can't be undone. You can turn this off at any time.")
+                }
             }
             Section {
                 ButtonRow("Welcome guide") {
@@ -356,48 +374,124 @@ private struct AdvancedSettings: View {
                             Text("It opens on the first page. Nothing changes until you pick something new.")
                         }
                 }
-            } footer: {
-                Text("Choose an assistant and choose or make a pet, from the first page. Nothing changes until you pick something new.")
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [press, screen, beat, browse, macActions, read, hands, autoSend]) { actions.toggled() }
+        .onChange(of: [press, screen, beat, browse, macActions, read, hands, terminal, autoSend]) { actions.toggled() }
         .task(id: brain) {
             while !Task.isCancelled {
-                let now = Set(Advanced.Feature.allCases.filter { $0 == .press ? app.trusted : Advanced.allowed($0) })
+                // From 27.3 Accessibility can be just some apps, so "allowed" alone doesn't say anything was.
+                let trusted = AXIsProcessTrusted()
+                let now = Set(Advanced.Feature.allCases.filter {
+                    switch $0 {
+                    case .press: app.trusted
+                    case .read, .hands: trusted
+                    default: Advanced.allowed($0)
+                    }
+                })
                 if now != allowed { allowed = now }
+                let some = trusted && AX.asksPerApp && !AX.everywhere
+                if some != someAppsOnly { someAppsOnly = some }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
     }
 
-    private func feature<Extra: View, Foot: View>(_ f: Advanced.Feature, _ on: Binding<Bool>, @ViewBuilder extra: () -> Extra, @ViewBuilder footer: () -> Foot) -> some View {
-        Section {
-            Toggle(isOn: Binding(get: { on.wrappedValue }, set: { if $0 { actions.turnOn(f) } else { on.wrappedValue = false } })) {
-                Text(f.title)
-                Text("\(f.about) Needs \(f.permission).")
-            }
-            if on.wrappedValue, ![.music, .browse, .actions].contains(f) {
-                ButtonRow(f == .press ? "Accessibility for \(app.name)" : f.permission) {
-                    if [.read, .hands].contains(f), AX.asksPerApp, !AX.everywhere {
-                        Text(AXIsProcessTrusted() ? "Only some apps" : "Not allowed yet").foregroundStyle(.secondary)
-                        Button("Allow…") { allow(f) }
-                    }
-                    else if allowed.contains(f) { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
-                    else { Button("Allow…") { allow(f) } }
-                }
-            }
-            extra()
-        } footer: { footer() }
+    private func isOn(_ f: Advanced.Feature) -> Bool {
+        switch f {
+        case .press: press
+        case .screen: screen
+        case .music: beat
+        case .browse: browse
+        case .actions: macActions
+        case .read: read
+        case .hands: hands
+        case .terminal: terminal
+        case .dictation: false // on the Voice Mode page
+        }
     }
 
-    private func allow(_ f: Advanced.Feature) {
+    private func set(_ f: Advanced.Feature, _ on: Bool) {
+        if on { return actions.turnOn(f) }
         switch f {
-        case .press: actions.allowAccess()
-        case .screen: actions.allowScreen()
-        case .read, .hands: actions.allowHands()
-        case .dictation, .music, .browse, .actions: break
+        case .press: press = false
+        case .screen: screen = false
+        case .music: beat = false
+        case .browse: browse = false
+        case .actions: macActions = false
+        case .read: read = false
+        case .hands: hands = false
+        case .terminal: terminal = false
+        case .dictation: break
         }
+    }
+
+    /// A permission's row. Its switch turns on everything that uses it; the ⓘ has them one by one.
+    private func row<Info: View>(_ permission: String, _ what: String, _ features: [Advanced.Feature], @ViewBuilder info: () -> Info) -> some View {
+        let wanted = features.filter(isOn)
+        let waiting = !wanted.allSatisfy(allowed.contains)
+        let some = someAppsOnly && !waiting && wanted.contains { $0 == .read || $0 == .hands }
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(permission)
+                Text(waiting ? "Waiting for your Mac to allow it" : some ? "Only some apps are allowed" : what)
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if some { Button("Allow…") { actions.allowHands() }.controlSize(.small) }
+            HoverInfo(title: permission, content: info)
+            // Off until the Mac allows it. Flipping it again opens System Settings again.
+            Toggle(permission, isOn: Binding(get: { !wanted.isEmpty && !waiting }, set: { on in
+                for f in on && !wanted.isEmpty ? wanted : features { set(f, on) }
+            }))
+            .labelsHidden()
+        }
+    }
+
+    /// One of the things a permission is for, inside its ⓘ.
+    private func part(_ f: Advanced.Feature, _ on: Binding<Bool>, _ short: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Toggle(f.title, isOn: Binding(get: { on.wrappedValue }, set: { set(f, $0) })).toggleStyle(.checkbox)
+            note(short).padding(.leading, 20)
+        }
+    }
+
+    private func option(_ title: String, _ on: Binding<Bool>) -> some View {
+        Toggle(title, isOn: on).toggleStyle(.checkbox).padding(.leading, 20)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// An ⓘ that opens when the mouse is over it, and stays while the mouse is over what it opened, so the
+/// buttons inside can be reached. A click opens it too, for the keyboard and VoiceOver.
+private struct HoverInfo<Content: View>: View {
+    let title: String
+    let content: Content
+    @State private var open = false
+    @State private var onButton = false
+    @State private var onContent = false
+
+    init(title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+
+    var body: some View {
+        Button { open = true } label: { Image(systemName: "info.circle") }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("About \(title)")
+            .onHover { onButton = $0 }
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 10) { content }
+                    .padding(14)
+                    .frame(width: 320, alignment: .leading)
+                    .onHover { onContent = $0 }
+            }
+            .task(id: [onButton, onContent]) {
+                // A moment either way: passing over doesn't open it, and crossing the gap doesn't close it.
+                guard (try? await Task.sleep(for: .milliseconds(onButton || onContent ? 150 : 350))) != nil else { return }
+                if onButton { open = true } else if !onContent { open = false }
+            }
     }
 }
 

@@ -15,12 +15,13 @@ A="$APP/Contents"
 mkdir -p "$A/MacOS" "$A/Resources"
 step "Compiling Code Cat"
 run ./tools/tinyasr/tinyasr.sh "$A" "$SRC"
+run bash tools/blood-browser.sh "$A"
 fluid="$HOME/Library/Caches/Code Cat/FluidAudio/07346bf506b60968f88054d58d21e2e0fd66417a"
 run bash tools/fluidaudio.sh "$fluid" "$A"
 objects="$fluid/.build-tts/release"
 # Compiled from a copy, so saving a file mid-build is harmless.
 cp Sources/*.swift "$SRC/"
-run nice -n 19 swiftc -O -swift-version 5 -target $(uname -m)-apple-macos26.0 \
+run nice -n 19 swiftc -O -swift-version 5 -target arm64-apple-macos26.0 \
   -I "$SRC" "$SRC/libtinyasr.a" -import-objc-header "$SRC/tinyasr.h" \
   -I "$objects" -I "$fluid/Sources/FastClusterWrapper/include" -I "$fluid/Sources/MachTaskSelfWrapper/include" \
   "$objects"/*.o -lc++ \
@@ -64,7 +65,9 @@ cat > "$A/Info.plist" <<'P'
 <key>NSAudioCaptureUsageDescription</key><string>Code Cat listens to your music app only to follow the beat and how loud it gets, so your pet can bob along. Nothing is recorded.</string>
 <key>NSMicrophoneUsageDescription</key><string>Code Cat listens only while you dictate. Your speech is turned into text on this Mac.</string>
 <key>NSAppleEventsUsageDescription</key><string>Code Cat asks your music app to shuffle only when you press Demo next to Bob along when music plays. With Browse along with you on, it asks your browser only for the address of the page in front, so your pet can browse the same site on its phone. With Do things on your Mac on, it asks System Events to switch Dark or Light Mode, and Music to play, pause or skip, only when you say yes.</string>
-<key>NSDownloadsFolderUsageDescription</key><string>Code Cat looks in Downloads only when you ask your pet to tell you when a download finishes. It only reads the file names.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Code Cat looks in Downloads only when you ask your pet to tell you when a download finishes, or say yes to a Terminal command that looks there.</string>
+<key>NSDesktopFolderUsageDescription</key><string>Code Cat looks on your Desktop only when you say yes to a Terminal command that looks there.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Code Cat looks in Documents only when you say yes to a Terminal command that looks there.</string>
 <key>NSAppleMusicUsageDescription</key><string>With Do things on your Mac on, Code Cat plays songs from Apple Music when you ask your pet for one that isn't in your library.</string>
 </dict></plist>
 P
@@ -130,6 +133,7 @@ fi
 # also requires; everyday builds skip it so they work offline.
 TS=--timestamp=none
 [[ -n "$CODECAT_DISTRIBUTE" && "$ID" != - ]] && TS=--timestamp
+run codesign --force --sign "$ID" --options runtime $TS "$A/Helpers/blood-browser"
 run codesign --force --sign "$ID" --options runtime --entitlements CodeCat.entitlements $TS "$APP"
 say "Signed $KIND."
 rm -rf "$DONE" && mv "$APP" "$DONE" && touch "$DONE"

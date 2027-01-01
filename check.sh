@@ -9,7 +9,7 @@ set -e
 cd "$(dirname "$0")"
 
 parts=(bar pet toys alerts calls chats sending menu space pets updates)  # the parts of --check, in Sources/Checks.swift
-alone=(welcome files demos thoughts)                                     # bigger ones with a run of their own
+alone=(browse welcome files demos thoughts)                                     # bigger ones with a run of their own
 everything=($parts welcome demos thoughts)                               # welcome includes files
 
 typeset -aU want
@@ -23,6 +23,7 @@ for a in "$@"; do
 pet       idling, petting, sleeping, looking around
 toys      yarn and treats
 alerts    agents that need you, notification banners
+browse    her phone and a live homepage screenshot
 calls     the phone, music, the beat
 chats     talking to her
 sending   what happens after a message is sent
@@ -50,6 +51,7 @@ if (( ! $#want )); then
       Sources/(Petting|Hand|Tiny|Carry).swift|Resources/(petting|moments|turns|hand-mask|carried|scruff-hand).png) want+=(pet) ;;
       Sources/Toys.swift) want+=(toys) ;;
       Sources/Life.swift) want+=(alerts pet) ;;
+      Sources/BrowseAlong.swift|tools/blood-browser.sh) want+=(browse) ;;
       Sources/(Calls|Music|AppleMusic).swift|Resources/phone*) want+=(calls) ;;
       Sources/(PetChats|Bubble*|LocalModel).swift) want+=(chats) ;;
       Sources/(DesktopApp|Dictation*|LocalSpeech|CharacterVoices).swift) want+=(bar sending) ;;

@@ -1,6 +1,7 @@
 import AppKit
-import CoreImage
 import CoreServices
+import Metal
+import QuartzCore
 import WebKit
 
 /// Browse along with you: while you're on a web page, she pulls out her phone now and then and browses the same site.
@@ -127,16 +128,101 @@ enum Browsers {
     }
 }
 
+/// Try the bundled renderer first. Only a public homepage goes on the command
+/// line. PNG bytes stay in memory, and no browser process needs to stay up to scroll.
+@MainActor
+final class PagePicture {
+    private let fallback = WebKitPicture()
+    private var process: Process?
+    private var waiting: ((CGImage?) -> Void)?
+    private let executable: URL?
+    private(set) var renderer = ""
+
+    init(executable: URL? = Bundle.main.bundleURL.appending(path: "Contents/Helpers/blood-browser")) {
+        self.executable = executable
+    }
+
+    func cancel() {
+        if let process, process.isRunning { process.terminate() }
+        process = nil
+        let done = waiting
+        waiting = nil
+        fallback.cancel()
+        done?(nil)
+    }
+
+    func take(_ url: URL, then: @escaping (CGImage?) -> Void) {
+        cancel()
+        guard Browsers.page(url.absoluteString) == .site(url) else { return then(nil) }
+        guard let executable, FileManager.default.isExecutableFile(atPath: executable.path) else {
+            return useWebKit(url, then: then)
+        }
+        let task = Process(), output = Pipe()
+        task.executableURL = executable
+        task.arguments = ["screenshot", "--viewport", "390x1100", "--scale", "0.52",
+                          "--user-agent", WebKitPicture.mobile, "--no-js", "--block-private-networks", "--block", "media",
+                          "--timeout-ms", "4000", "-o", "-", url.absoluteString]
+        task.environment = ["HOME": URL.homeDirectory.path, "PATH": "/usr/bin:/bin", "BLOOD_BROWSER_NO_UPDATE_NOTIFIER": "1"]
+        task.standardInput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        task.standardOutput = output
+        do { try task.run() } catch { return useWebKit(url, then: then) }
+        process = task
+        waiting = then
+        // Also bound a stalled helper that ignores its own timeout.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.process === task else { return }
+            if task.isRunning { task.terminate() }
+            self.process = nil
+            self.waiting = nil
+            self.useWebKit(url, then: then)
+        }
+        DispatchQueue.global(qos: .utility).async {
+            // Drain the pipe before waiting: a screenshot can exceed the pipe buffer.
+            let data = try? output.fileHandleForReading.readToEnd()
+            task.waitUntilExit()
+            let image = data.flatMap { CGDataProvider(data: $0 as CFData) }.flatMap {
+                CGImage(pngDataProviderSource: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+            }
+            DispatchQueue.main.async {
+                guard self.process === task else { return }
+                self.process = nil
+                self.waiting = nil
+                guard task.terminationStatus == 0, let image, !PhoneScreen.isBlank(image) else {
+                    return self.useWebKit(url, then: then)
+                }
+                self.renderer = "Blood Browser"
+                then(image)
+            }
+        }
+    }
+
+    private func useWebKit(_ url: URL, then: @escaping (CGImage?) -> Void) {
+        renderer = "WebKit"
+        fallback.take(url, then: then)
+    }
+}
+
 /// Takes a small picture of a page's mobile version, in a web view nobody sees. Signed out (nothing is kept between
 /// pages), with sound and video held back until someone clicks, which nobody does.
 @MainActor
-final class PagePicture {
+final class WebKitPicture {
     private var web: WKWebView?
     private var window: NSWindow?
     private var job = UUID()
     private var waiting: ((CGImage?) -> Void)?
     static let size = CGSize(width: 390, height: 1100)
     static let mobile = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+    func cancel() {
+        guard let done = waiting else { return }
+        job = UUID()
+        waiting = nil
+        web?.stopLoading()
+        web?.loadHTMLString("", baseURL: nil)
+        window?.orderOut(nil)
+        done(nil)
+    }
 
     /// `then` gets the picture, or nil. A newer request replaces one that hasn't finished, and that one gets nil.
     func take(_ url: URL, then: @escaping (CGImage?) -> Void) {
@@ -150,7 +236,7 @@ final class PagePicture {
         Task {
             try? await Task.sleep(for: .seconds(0.6))
             var waited = 0.6
-            while web.isLoading, waited < 12 { try? await Task.sleep(for: .seconds(0.5)); waited += 0.5 }
+            while self.job == id, web.isLoading, waited < 12 { try? await Task.sleep(for: .seconds(0.5)); waited += 0.5 }
             try? await Task.sleep(for: .seconds(1.2)) // pictures and fonts that come in after the page says it's done
             guard self.job == id else { return }
             let c = WKSnapshotConfiguration()
@@ -221,12 +307,12 @@ private final class OffScreenWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
-/// Her phone with something on its glass: phone-blank.png, with a page or the string toy drawn in its screen.
+/// What goes on her phone: the phone itself (phone-blank.png), the shape of its glass, and the pages and the string toy shown on it.
 enum PhoneScreen {
     // The glass in phone-blank.png, as shares of the picture from its bottom left: where its four straight edges would meet
     // without the rounded corners. The far end is narrower, so it isn't a parallelogram. The phone's top is at the upper right.
-    private static let topLeft = CGPoint(x: 0.6044, y: 0.9751), topRight = CGPoint(x: 0.9804, y: 0.8402)
-    private static let bottomLeft = CGPoint(x: 0.0150, y: 0.2309), bottomRight = CGPoint(x: 0.4344, y: 0.0706)
+    static let topLeft = CGPoint(x: 0.6044, y: 0.9751), topRight = CGPoint(x: 0.9804, y: 0.8402)
+    static let bottomLeft = CGPoint(x: 0.0150, y: 0.2309), bottomRight = CGPoint(x: 0.4344, y: 0.0706)
     /// How tall the glass is for its width.
     static let tallness: CGFloat = 2.2
 
@@ -237,11 +323,9 @@ enum PhoneScreen {
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 
-    @MainActor private static let painter = CIContext()
-
-    /// White where the glass is, black everywhere else, soft at the edge. Read off the drawing itself, so what's on the phone
+    /// White where the glass is, clear everywhere else, soft at the edge. Read off the drawing itself, so what's on the phone
     /// meets the frame exactly, rounded corners, camera pill and all. The dark phone has the same shape.
-    @MainActor private static let glass: CGImage? = {
+    @MainActor static let glass: CGImage? = {
         guard let u = Bundle.main.url(forResource: "phone-blank", withExtension: "png"), let src = CGImageSourceCreateWithURL(u as CFURL, nil),
               let art = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
         let w = art.width, h = art.height
@@ -266,29 +350,12 @@ enum PhoneScreen {
             if i >= w { todo.append(i - w) }
             if i < w * (h - 1) { todo.append(i + w) }
         }
-        return CGContext(data: &mask, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
-                         bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage()
+        for i in 0..<w * h { for k in 0..<4 { px[i * 4 + k] = mask[i] } } // a layer's mask goes by how see-through it is
+        return px.withUnsafeMutableBytes { p in
+            CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+        }
     }()
-
-    /// `content` fills the glass, drawn at twice the art's size so it stays sharp. Sideways, it's turned a quarter so its width
-    /// runs the long way, like a video on a phone held sideways.
-    @MainActor static func phone(_ base: CGImage, showing content: CGImage, sideways: Bool) -> CGImage? {
-        let w = CGFloat(base.width * 2), h = CGFloat(base.height * 2), all = CGRect(x: 0, y: 0, width: w, height: h)
-        guard let glass, let c = CGContext(data: nil, width: base.width * 2, height: base.height * 2, bitsPerComponent: 8, bytesPerRow: 0,
-                                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        // The glass's corners in the order the content's go: top left, top right, bottom right, bottom left.
-        let corners = (sideways ? [bottomLeft, topLeft, topRight, bottomRight] : [topLeft, topRight, bottomRight, bottomLeft])
-            .map { CIVector(x: $0.x * w, y: $0.y * h) }
-        let flat = CIImage(cgImage: content)
-        let laid = flat.applyingFilter("CIPerspectiveTransform", parameters: ["inputTopLeft": corners[0], "inputTopRight": corners[1],
-                                                                             "inputBottomRight": corners[2], "inputBottomLeft": corners[3]])
-        guard let page = painter.createCGImage(laid, from: all) else { return nil }
-        c.interpolationQuality = .high
-        c.draw(base, in: all)
-        c.clip(to: all, mask: glass)
-        c.draw(page, in: all)
-        return c.makeImage()
-    }
 
     /// True when a picture is all one color, as a page that didn't draw comes back.
     static func isBlank(_ i: CGImage) -> Bool {
@@ -332,66 +399,179 @@ enum PhoneScreen {
         return c.makeImage()
     }
 
-    /// A screen's worth of a tall page picture, `scrolled` of the way down (0 to 1).
-    static func screenful(of page: CGImage, scrolled: CGFloat) -> CGImage? {
-        let w = CGFloat(page.width), see = min(CGFloat(page.height), (w * tallness).rounded())
-        let top = ((CGFloat(page.height) - see) * max(0, min(1, scrolled))).rounded()
-        return page.cropping(to: CGRect(x: 0, y: top, width: w, height: see))
+    /// How much of a tall page picture fits on the glass at once, as a share of its height.
+    static func screenful(of page: CGImage) -> CGFloat {
+        min(1, CGFloat(page.width) * tallness / CGFloat(page.height))
     }
 
-    /// A string toy swinging in front of a dark room, like a cat video. `n` frames that loop.
-    static func stringToy(frames n: Int = 10) -> [CGImage] {
+    /// A string toy swinging in front of a dark room, like a cat video. `n` frames that loop. Drawing them all takes a while, so
+    /// not on the main thread. `first` is the one it starts on.
+    static func stringToy(frames n: Int) -> [CGImage] { (0..<n).compactMap { toy(Double($0) / Double(n)) } }
+    static let first = toy(0)
+
+    private static func toy(_ share: Double) -> CGImage? {
         let W = 440, H = 200
-        return (0..<n).compactMap { i in
-            guard let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            let w = CGFloat(W), h = CGFloat(H), share = Double(i) / Double(n)
-            // A dim room, lighter toward the middle.
-            let room = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: [CGColor(srgbRed: 0.24, green: 0.22, blue: 0.30, alpha: 1),
-                                                                                              CGColor(srgbRed: 0.08, green: 0.07, blue: 0.11, alpha: 1)] as CFArray, locations: [0, 1])!
-            c.drawRadialGradient(room, startCenter: CGPoint(x: w / 2, y: h * 0.55), startRadius: 0, endCenter: CGPoint(x: w / 2, y: h * 0.55), endRadius: w * 0.6, options: .drawsAfterEndLocation)
-            // The floor.
-            c.setFillColor(CGColor(srgbRed: 0.18, green: 0.14, blue: 0.13, alpha: 1))
-            c.fill(CGRect(x: 0, y: 0, width: w, height: h * 0.16))
-            // The string, from a stick above the picture, swinging.
-            let angle = 0.75 * sin(share * 2 * .pi)
-            let pivot = CGPoint(x: w / 2, y: h + 4), length = h * 0.68
-            let end = CGPoint(x: pivot.x + length * sin(angle), y: pivot.y - length * cos(angle))
-            let bend = CGPoint(x: (pivot.x + end.x) / 2 - CGFloat(angle) * 18, y: (pivot.y + end.y) / 2)
-            c.setStrokeColor(CGColor(srgbRed: 0.93, green: 0.90, blue: 0.84, alpha: 1))
-            c.setLineWidth(2.5)
-            c.setLineCap(.round)
-            c.move(to: pivot)
-            c.addQuadCurve(to: end, control: bend)
-            c.strokePath()
-            // Two feathers trailing behind, then the pompom.
-            let behind = CGFloat(-cos(share * 2 * .pi)) // which way it's moving
-            for (k, tint) in [(1.0, CGColor(srgbRed: 0.40, green: 0.78, blue: 0.86, alpha: 1)), (-1.0, CGColor(srgbRed: 0.98, green: 0.80, blue: 0.30, alpha: 1))] {
-                c.saveGState()
-                c.translateBy(x: end.x, y: end.y)
-                c.rotate(by: CGFloat(angle) + .pi / 2 + CGFloat(k) * 0.35 + behind * 0.25)
-                c.setFillColor(tint)
-                c.fillEllipse(in: CGRect(x: 4, y: -5, width: 34, height: 10))
-                c.restoreGState()
-            }
-            c.setFillColor(CGColor(srgbRed: 0.98, green: 0.42, blue: 0.345, alpha: 1))
-            c.fillEllipse(in: CGRect(x: end.x - 15, y: end.y - 15, width: 30, height: 30))
-            c.setFillColor(CGColor(srgbRed: 1, green: 0.66, blue: 0.58, alpha: 1))
-            c.fillEllipse(in: CGRect(x: end.x - 9, y: end.y - 2, width: 10, height: 10))
-            // A video's progress bar.
-            c.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.3))
-            c.fill(CGRect(x: 14, y: 10, width: w - 28, height: 4))
-            c.setFillColor(CGColor(srgbRed: 0.95, green: 0.25, blue: 0.25, alpha: 1))
-            c.fill(CGRect(x: 14, y: 10, width: (w - 28) * CGFloat(0.35 + 0.04 * share), height: 4))
-            return c.makeImage()
+        guard let c = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let w = CGFloat(W), h = CGFloat(H)
+        // A dim room, lighter toward the middle.
+        let room = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: [CGColor(srgbRed: 0.24, green: 0.22, blue: 0.30, alpha: 1),
+                                                                                          CGColor(srgbRed: 0.08, green: 0.07, blue: 0.11, alpha: 1)] as CFArray, locations: [0, 1])!
+        c.drawRadialGradient(room, startCenter: CGPoint(x: w / 2, y: h * 0.55), startRadius: 0, endCenter: CGPoint(x: w / 2, y: h * 0.55), endRadius: w * 0.6, options: .drawsAfterEndLocation)
+        // The floor.
+        c.setFillColor(CGColor(srgbRed: 0.18, green: 0.14, blue: 0.13, alpha: 1))
+        c.fill(CGRect(x: 0, y: 0, width: w, height: h * 0.16))
+        // The string, from a stick above the picture, swinging.
+        let angle = 0.75 * sin(share * 2 * .pi)
+        let pivot = CGPoint(x: w / 2, y: h + 4), length = h * 0.68
+        let end = CGPoint(x: pivot.x + length * sin(angle), y: pivot.y - length * cos(angle))
+        let bend = CGPoint(x: (pivot.x + end.x) / 2 - CGFloat(angle) * 18, y: (pivot.y + end.y) / 2)
+        c.setStrokeColor(CGColor(srgbRed: 0.93, green: 0.90, blue: 0.84, alpha: 1))
+        c.setLineWidth(2.5)
+        c.setLineCap(.round)
+        c.move(to: pivot)
+        c.addQuadCurve(to: end, control: bend)
+        c.strokePath()
+        // Two feathers trailing behind, then the pompom.
+        let behind = CGFloat(-cos(share * 2 * .pi)) // which way it's moving
+        for (k, tint) in [(1.0, CGColor(srgbRed: 0.40, green: 0.78, blue: 0.86, alpha: 1)), (-1.0, CGColor(srgbRed: 0.98, green: 0.80, blue: 0.30, alpha: 1))] {
+            c.saveGState()
+            c.translateBy(x: end.x, y: end.y)
+            c.rotate(by: CGFloat(angle) + .pi / 2 + CGFloat(k) * 0.35 + behind * 0.25)
+            c.setFillColor(tint)
+            c.fillEllipse(in: CGRect(x: 4, y: -5, width: 34, height: 10))
+            c.restoreGState()
         }
+        c.setFillColor(CGColor(srgbRed: 0.98, green: 0.42, blue: 0.345, alpha: 1))
+        c.fillEllipse(in: CGRect(x: end.x - 15, y: end.y - 15, width: 30, height: 30))
+        c.setFillColor(CGColor(srgbRed: 1, green: 0.66, blue: 0.58, alpha: 1))
+        c.fillEllipse(in: CGRect(x: end.x - 9, y: end.y - 2, width: 10, height: 10))
+        // A video's progress bar.
+        c.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.3))
+        c.fill(CGRect(x: 14, y: 10, width: w - 28, height: 4))
+        c.setFillColor(CGColor(srgbRed: 0.95, green: 0.25, blue: 0.25, alpha: 1))
+        c.fill(CGRect(x: 14, y: 10, width: (w - 28) * CGFloat(0.35 + 0.04 * share), height: 4))
+        return c.makeImage()
+    }
+}
+
+/// Her phone as layers: the phone, and over it what's on the glass, laid down at the phone's angle and cut to the glass's shape.
+/// Scrolling and the video run on the graphics chip, so they stay smooth whatever she's doing, and nothing is drawn while they move.
+@MainActor
+final class Handset {
+    let layer = CALayer()
+    private let phone = CALayer(), glass = CALayer(), cutout = CALayer(), page = CALayer()
+    private var sideways = false, shape: CGFloat = 1, fitted: (width: CGFloat, scale: CGFloat)?
+
+    init() {
+        phone.shadowColor = .black
+        phone.shadowOpacity = 0.3
+        phone.minificationFilter = .trilinear
+        page.minificationFilter = .trilinear
+        page.anchorPoint = .zero
+        page.bounds.size = CGSize(width: 100, height: 100) // any size: `fit` stretches it over the glass
+        glass.mask = cutout
+        glass.addSublayer(page)
+        layer.addSublayer(phone)
+        layer.addSublayer(glass)
+    }
+
+    /// Puts a picture on the glass, standing still. A page shows its top; a video is turned a quarter so its width runs the long way.
+    func show(_ content: CGImage, on base: CGImage, sideways: Bool) {
+        page.removeAllAnimations()
+        phone.contents = base
+        cutout.contents = PhoneScreen.glass
+        page.contents = content
+        page.contentsRect = sideways ? CGRect(x: 0, y: 0, width: 1, height: 1) : Self.window(content, scrolled: 0)
+        shape = CGFloat(base.height) / CGFloat(base.width)
+        self.sideways = sideways
+        fitted = nil
+    }
+
+    func clear() {
+        layer.removeAllAnimations()
+        page.removeAllAnimations()
+        page.contents = nil
+    }
+
+    /// The part of a tall page that's on the glass, `scrolled` of the way down (0 to 1). Measured from the bottom.
+    private static func window(_ content: CGImage, scrolled: CGFloat) -> CGRect {
+        let see = PhoneScreen.screenful(of: content)
+        return CGRect(x: 0, y: (1 - see) * (1 - scrolled), width: 1, height: see)
+    }
+
+    static let steps = 4, step = 2.4, glide = 0.7
+
+    /// Down the page and back up like someone reading: a flick of the paw, a pause, another flick.
+    func scroll(_ content: CGImage) {
+        guard PhoneScreen.screenful(of: content) < 1 else { return }
+        let stops = Array(0...Self.steps) + (0..<Self.steps).reversed(), total = Double(stops.count - 1) * Self.step
+        var values: [CGRect] = [], times: [NSNumber] = []
+        for (i, s) in stops.enumerated() {
+            let at = Self.window(content, scrolled: CGFloat(s) / CGFloat(Self.steps))
+            values.append(at); times.append(NSNumber(value: Double(i) * Self.step / total)) // gets there
+            if i < stops.count - 1 { values.append(at); times.append(NSNumber(value: (Double(i + 1) * Self.step - Self.glide) / total)) } // stays a moment
+        }
+        let a = CAKeyframeAnimation(keyPath: "contentsRect")
+        a.values = values
+        a.keyTimes = times
+        a.timingFunctions = (1..<values.count).map { _ in CAMediaTimingFunction(name: .easeInEaseOut) }
+        a.duration = total
+        a.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        run(a)
+    }
+
+    nonisolated static let loop = 1.1, frames = 33 // thirty a second
+
+    /// A video that loops, from its frames.
+    func play(_ frames: [CGImage]) {
+        let a = CAKeyframeAnimation(keyPath: "contents")
+        a.values = frames
+        a.calculationMode = .discrete
+        a.duration = Self.loop
+        run(a)
+    }
+
+    private func run(_ a: CAAnimation) {
+        a.repeatCount = .infinity
+        a.isRemovedOnCompletion = false
+        page.add(a, forKey: "move")
+    }
+
+    /// How big she holds it. Only does something when that changes, so it can be called every tick.
+    func fit(width w: CGFloat, scale: CGFloat) {
+        guard fitted?.width != w || fitted?.scale != scale else { return }
+        fitted = (w, scale)
+        let size = CGSize(width: w, height: w * shape), all = CGRect(origin: .zero, size: size)
+        layer.bounds.size = size
+        for l in [phone, glass, cutout] { l.frame = all }
+        phone.shadowRadius = 1.5 * scale
+        phone.shadowOffset = CGSize(width: 0, height: -1.5 * scale)
+        let s = [PhoneScreen.bottomLeft, PhoneScreen.bottomRight, PhoneScreen.topRight, PhoneScreen.topLeft].map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }
+        // Where the picture's bottom left, bottom right, top right and top left go.
+        page.position = .zero
+        page.transform = Self.lay(page.bounds.size, onto: sideways ? [s[1], s[2], s[3], s[0]] : s)
+    }
+
+    /// The tilt that puts a flat picture's corners (bottom left, bottom right, top right, top left) on four points.
+    static func lay(_ size: CGSize, onto q: [CGPoint]) -> CATransform3D {
+        let ax = q[1].x - q[2].x, ay = q[1].y - q[2].y, bx = q[3].x - q[2].x, by = q[3].y - q[2].y
+        let sx = q[0].x - q[1].x + q[2].x - q[3].x, sy = q[0].y - q[1].y + q[2].y - q[3].y, d = ax * by - bx * ay
+        let g = (sx * by - bx * sy) / d, h = (ax * sy - sx * ay) / d
+        var t = CATransform3DIdentity
+        t.m11 = (q[1].x - q[0].x + g * q[1].x) / size.width; t.m12 = (q[1].y - q[0].y + g * q[1].y) / size.width; t.m14 = g / size.width
+        t.m21 = (q[3].x - q[0].x + h * q[3].x) / size.height; t.m22 = (q[3].y - q[0].y + h * q[3].y) / size.height; t.m24 = h / size.height
+        t.m41 = q[0].x; t.m42 = q[0].y
+        return t
     }
 }
 
 /// What she's doing with her phone between ticks.
 @MainActor
 final class Browsing {
-    let layer = CALayer()
+    let handset = Handset()
+    var layer: CALayer { handset.layer }
+    var showing = 0              // goes up each time something else goes on her phone
     let picture = PagePicture()
     var startedAt = 0.0
     var nextLook = 0.0           // when to ask the browser again
@@ -510,26 +690,20 @@ extension Pet {
     func showBrowsePhone(_ s: PhoneShows, for seconds: Double, demo: Bool = false) {
         guard let base = PhoneScreen.blank() else { return }
         let b = browsing, wasUp = b.isUp
-        let sideways: Bool, art: [CGImage]
+        b.picture.cancel()
+        let sideways: Bool, content: CGImage
         switch s {
         case .video:
-            sideways = true
-            art = PhoneScreen.stringToy().compactMap { PhoneScreen.phone(base, showing: $0, sideways: true) }
-        case .site(let p):
-            sideways = false
-            art = stride(from: 0.0, through: 1.0, by: 0.25).compactMap { PhoneScreen.screenful(of: p, scrolled: $0) }.compactMap { PhoneScreen.phone(base, showing: $0, sideways: false) }
+            guard let first = PhoneScreen.first else { return }
+            (sideways, content) = (true, first)
+        case .site(let p): (sideways, content) = (false, p)
         }
-        guard let first = art.first else { return }
-        if b.layer.superlayer == nil {
-            cat.layer?.addSublayer(b.layer)
-            b.layer.shadowColor = .black
-            b.layer.shadowOpacity = 0.3
-            b.layer.minificationFilter = .trilinear
-        }
+        if b.layer.superlayer == nil { cat.layer?.addSublayer(b.layer) }
         b.layer.removeAllAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        b.layer.contents = first
+        b.handset.show(content, on: base, sideways: sideways)
+        b.showing += 1
         b.layer.isHidden = false
         placeBrowsePhone()
         CATransaction.commit()
@@ -547,22 +721,21 @@ extension Pet {
             turn.fromValue = -1.2; turn.toValue = 0; turn.damping = 9; turn.stiffness = 120; turn.duration = turn.settlingDuration
             b.layer.add(turn, forKey: "turn")
         }
-        guard art.count > 1 else { return }
-        let move = CAKeyframeAnimation(keyPath: "contents")
-        move.values = art
-        move.calculationMode = .discrete
-        move.duration = sideways ? 1.1 : Double(art.count) * 2.4 // a video swings, a page scrolls slowly
-        move.autoreverses = !sideways
-        move.repeatCount = .infinity
-        move.isRemovedOnCompletion = false
-        b.layer.add(move, forKey: "move")
+        guard sideways else { return b.handset.scroll(content) }
+        let mine = b.showing
+        Task { [weak self] in
+            let frames = await Task.detached(priority: .userInitiated) { PhoneScreen.stringToy(frames: Handset.frames) }.value
+            guard let b = self?.browsing, b.isUp, b.showing == mine else { return } // put away, or something else is on it now
+            b.handset.play(frames)
+        }
     }
 
     func putPhoneAway() {
         let b = browsing
-        b.layer.removeAllAnimations()
+        b.picture.cancel()
+        b.handset.clear()
         b.layer.isHidden = true
-        b.layer.contents = nil
+        b.showing += 1
         b.demoUntil = 0
         if b.wasDemo { b.restUntil = now + 10 }
         else if now - b.upSince < 8 { b.shown = ""; b.restUntil = now + 3 } // cut short (she had to move, or you looked away): that one didn't count
@@ -572,16 +745,13 @@ extension Pet {
 
     /// Where the call phone goes: on the floor by her paws, to her right, or her left when there's no room.
     private func placeBrowsePhone() {
-        guard let art = browsing.layer.contents else { return }
-        let image = art as! CGImage // only ever set to one
-        let w = catSize.width * 0.4, h = w * CGFloat(image.height) / CGFloat(image.width), right = feet.x + catSize.width * 0.5 < screenArea.maxX
+        let w = catSize.width * 0.4, right = feet.x + catSize.width * 0.5 < screenArea.maxX
         let l = browsing.layer
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        l.bounds.size = CGSize(width: w, height: h)
-        l.position = CGPoint(x: catSize.width * (right ? 0.8 : 0.2), y: h / 2 - 3)
-        l.shadowRadius = 1.5 * scale
-        l.shadowOffset = CGSize(width: 0, height: -1.5 * scale)
+        browsing.handset.fit(width: w, scale: scale)
+        let p = CGPoint(x: catSize.width * (right ? 0.8 : 0.2), y: l.bounds.height / 2 - 3)
+        if l.position != p { l.position = p }
         CATransaction.commit()
     }
 
@@ -639,29 +809,6 @@ extension Pet {
                                                             "about:blank", "https://user@example.com/"].allSatisfy { Browsers.page($0) == nil })
         expect("Firefox is never asked", Browsers.browser("org.mozilla.firefox") == nil)
         guard let base = PhoneScreen.blank() else { return expect("her phone's art loads", false) }
-        let toy = PhoneScreen.stringToy()
-        let looks = Set(toy.compactMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) })
-        expect("the string toy swings", toy.count == 10 && looks.count > 5)
-        for (i, f) in toy.prefix(3).enumerated() { save(PhoneScreen.phone(base, showing: f, sideways: true), "browse-video-\(i).png") }
-        // A pretend page: colored bands, so scrolling shows.
-        let page = CGContext(data: nil, width: 320, height: 1200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue).flatMap { c -> CGImage? in
-            for i in 0..<12 {
-                c.setFillColor(CGColor(srgbRed: Double(i) / 12, green: 0.6, blue: 1 - Double(i) / 12, alpha: 1))
-                c.fill(CGRect(x: 0, y: i * 100, width: 320, height: 100))
-            }
-            return c.makeImage()
-        }
-        let top = page.flatMap { PhoneScreen.screenful(of: $0, scrolled: 0) }, bottom = page.flatMap { PhoneScreen.screenful(of: $0, scrolled: 1) }
-        expect("a page scrolls on her phone", top != nil && bottom != nil && top?.height == bottom?.height && top?.height == 704)
-        let shown = top.flatMap { PhoneScreen.phone(base, showing: $0, sideways: false) }
-        save(shown, "browse-page.png")
-        expect("her phone keeps its shape", shown?.width == base.width * 2 && shown?.height == base.height * 2)
-        // One flat color fills the glass right up to the frame, and nothing else changes.
-        let flat = CGContext(data: nil, width: 100, height: 220, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue).flatMap { c -> CGImage? in
-            c.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 100, height: 220)); return c.makeImage()
-        }
         func pixels(_ i: CGImage?) -> [UInt8] {
             var px = [UInt8](repeating: 0, count: base.width * base.height * 4)
             guard let i else { return px }
@@ -671,9 +818,50 @@ extension Pet {
             }
             return px
         }
+        let toy = PhoneScreen.stringToy(frames: Handset.frames)
+        let looks = Set(toy.compactMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) })
+        expect("the string toy swings", toy.count == Handset.frames && looks.count > Handset.frames / 2)
+        /// Her phone as the graphics chip draws it, `after` seconds into what it's playing.
+        func drawn(_ content: CGImage, on base: CGImage, sideways: Bool, after: [Double] = [0], _ start: (Handset) -> Void = { _ in }) -> [CGImage] {
+            let h = Handset()
+            h.show(content, on: base, sideways: sideways)
+            h.fit(width: CGFloat(base.width * 2), scale: 0)
+            start(h)
+            return Self.photograph(h.layer, after: after)
+        }
+        if let first = toy.first {
+            let film = drawn(first, on: base, sideways: true, after: [0, 0.15, 0.3]) { $0.play(toy) }
+            for (i, f) in film.enumerated() { save(f, "browse-video-\(i).png") }
+            expect("the video plays on her phone", film.count == 3 && Set(film.map(pixels)).count == 3)
+        }
+        // A pretend page: colored bands, so scrolling shows.
+        let page = CGContext(data: nil, width: 320, height: 1200, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue).flatMap { c -> CGImage? in
+            for i in 0..<12 {
+                c.setFillColor(CGColor(srgbRed: Double(i) / 12, green: 0.6, blue: 1 - Double(i) / 12, alpha: 1))
+                c.fill(CGRect(x: 0, y: i * 100, width: 320, height: 100))
+            }
+            return c.makeImage()
+        }
+        if let page {
+            // Down the page: still while she reads, moving in between, never jumping.
+            let times = Array(stride(from: 0.0, through: Handset.step, by: 1.0 / 30)), film = drawn(page, on: base, sideways: false, after: times) { $0.scroll(page) }
+            save(film.first, "browse-page.png"); save(film.last, "browse-page-scrolled.png")
+            let moves = zip(film, film.dropFirst()).filter { pixels($0) != pixels($1) }.count
+            print("     \(moves) different pictures in one flick")
+            expect("a screenful of the page fits her phone's shape", abs(PhoneScreen.screenful(of: page) * 1200 - 704) < 1)
+            expect("her phone keeps its shape", film.first?.width == base.width * 2 && film.first?.height == base.height * 2)
+            expect("a page scrolls smoothly on her phone", film.count == times.count && moves >= 15)
+            expect("and stays put while she reads", moves <= Int(Handset.glide * 30) + 2)
+        }
+        // One flat color fills the glass right up to the frame, and nothing else changes.
+        let flat = CGContext(data: nil, width: 100, height: 220, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue).flatMap { c -> CGImage? in
+            c.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 100, height: 220)); return c.makeImage()
+        }
         if let u = Bundle.main.url(forResource: "phone-blank", withExtension: "png"), let light = NSImage(contentsOf: u)?.cgImage(forProposedRect: nil, context: nil, hints: nil), let flat {
             for sideways in [false, true] {
-                let before = pixels(light), after = pixels(PhoneScreen.phone(light, showing: flat, sideways: sideways))
+                let before = pixels(light), after = pixels(drawn(flat, on: light, sideways: sideways).first)
                 var glass = 0, bare = 0, spilled = 0
                 for k in stride(from: 0, to: before.count, by: 4) {
                     let cream = before[k] > 240 && before[k + 1] > 225 && before[k + 2] > 205 && before[k] > before[k + 2] + 12
@@ -688,13 +876,76 @@ extension Pet {
         checkJoiningIn()
     }
 
+    /// Pictures of a layer that isn't in a window, drawn by the graphics chip the way the screen is, tilts and all.
+    private static func photograph(_ layer: CALayer, after times: [Double]) -> [CGImage] {
+        let w = Int(layer.bounds.width), h = Int(layer.bounds.height)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]; d.storageMode = .shared
+        guard w > 0, h > 0, let gpu = MTLCreateSystemDefaultDevice(), let queue = gpu.makeCommandQueue(), let texture = gpu.makeTexture(descriptor: d) else { return [] }
+        let r = CARenderer(mtlTexture: texture, options: [kCARendererColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, kCARendererMetalCommandQueue: queue])
+        let start = CACurrentMediaTime()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.position = CGPoint(x: w / 2, y: h / 2)
+        r.layer = layer
+        r.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        CATransaction.commit()
+        CATransaction.flush()
+        return times.compactMap { t in
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[0].storeAction = .store
+            guard let b = queue.makeCommandBuffer(), let e = b.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+            e.endEncoding()
+            b.commit()
+            r.beginFrame(atTime: start + t, timeStamp: nil)
+            r.addUpdate(r.bounds)
+            r.render()
+            r.endFrame()
+            guard let done = queue.makeCommandBuffer() else { return nil }
+            done.commit()
+            done.waitUntilCompleted()
+            var px = [UInt8](repeating: 0, count: w * h * 4)
+            px.withUnsafeMutableBytes { p in // it draws from the bottom row up
+                for y in 0..<h { texture.getBytes(p.baseAddress! + (h - 1 - y) * w * 4, bytesPerRow: w * 4, from: MTLRegionMake2D(0, y, w, 1), mipmapLevel: 0) }
+            }
+            return px.withUnsafeMutableBytes { p in
+                CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)?.makeImage()
+            }
+        }
+    }
+
     /// `--check-browse DIR`: the same, plus google.com loaded for real, saved as browse-google.png. Needs the internet.
     func checkBrowsingLive(into dir: String) async {
         checkBrowsing(into: dir)
-        let page = await withCheckedContinuation { done in browsing.picture.take(URL(string: "https://www.google.com/")!) { done.resume(returning: $0) } }
-        let shown = PhoneScreen.blank().flatMap { base in page.flatMap { PhoneScreen.screenful(of: $0, scrolled: 0) }.flatMap { PhoneScreen.phone(base, showing: $0, sideways: false) } }
-        print(shown != nil ? "ok  " : "FAIL", "a real page lands on her phone")
+        let homepage = URL(string: "https://www.google.com/")!
+        let started = ContinuousClock.now
+        let page = await withCheckedContinuation { done in browsing.picture.take(homepage) { done.resume(returning: $0) } }
+        let elapsed = started.duration(to: .now)
+        var shown: CGImage?
+        if let page, let base = PhoneScreen.blank() {
+            let h = Handset()
+            h.show(page, on: base, sideways: false)
+            h.fit(width: CGFloat(base.width * 2), scale: 0)
+            shown = Self.photograph(h.layer, after: [0]).first
+        }
+        print(shown != nil ? "ok  " : "FAIL", "a real page lands on her phone (\(browsing.picture.renderer), \(elapsed))")
         if let shown { try? NSBitmapImageRep(cgImage: shown).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "browse-google.png")) }
+
+        print(browsing.picture.renderer == "Blood Browser" && page != nil ? "ok  " : "FAIL",
+              "the bundled Blood Browser renders the homepage")
+        // Force a failed helper to exercise the fallback independently.
+        let retry = PagePicture(executable: URL(filePath: "/usr/bin/false"))
+        var cancelled = 0
+        retry.take(homepage) { if $0 == nil { cancelled += 1 } }
+        let start = ContinuousClock.now
+        let second = await withCheckedContinuation { done in retry.take(homepage) { done.resume(returning: $0) } }
+        print(cancelled == 1 ? "ok  " : "FAIL", "a replaced screenshot finishes once with nil")
+        print(second != nil && retry.renderer == "WebKit" ? "ok  " : "FAIL",
+              "WebKit takes over after a failed helper (\(start.duration(to: .now)))")
     }
 
     /// When she pulls out her phone by herself, with a pretend browser and clock.
