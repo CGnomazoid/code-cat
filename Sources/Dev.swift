@@ -211,10 +211,16 @@ extension Pet {
                 let p = Process()
                 p.executableURL = URL(filePath: "/usr/bin/tccutil")
                 p.arguments = ["reset", "All", Reset.bundleID]
-                do { try p.run(); p.waitUntilExit() } catch {}
-                for f in Advanced.Feature.allCases { UserDefaults.standard.set(false, forKey: f.rawValue) } // back to needing none
+                do {
+                    try p.run(); p.waitUntilExit()
+                    if p.terminationStatus != 0 { record.error("resetting permissions: tccutil ended with \(p.terminationStatus)") }
+                } catch { record.error("resetting permissions: \(error.localizedDescription, privacy: .public)") }
+                for f in Advanced.Feature.allCases {
+                    UserDefaults.standard.set(false, forKey: f.rawValue) // back to needing none
+                    UserDefaults.standard.removeObject(forKey: f.rawValue + "Asked")
+                }
                 UserDefaults.standard.set(true, forKey: "advancedSetUp")
-                for k in ["browseOffered", "browseAsked"] { UserDefaults.standard.removeObject(forKey: k) } // so the offer and the Mac's question come again
+                for k in ["askedForScreen", "guideWaiting", "browseOffered", "browseAsked"] { UserDefaults.standard.removeObject(forKey: k) } // so each offer and the Mac's questions come like the first time
                 Reset.relaunch()
             },
             guide: { [weak self] page in self?.restartWelcome(); self?.welcome.model?.page = page },
