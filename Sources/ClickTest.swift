@@ -34,15 +34,14 @@ enum ClickTest {
         func listed(_ said: String) async -> String {
             if way == .first || way == .pick {
                 guard Choices.worthAsking(said, window.controls) else { steps.append("first: no need"); skipped = true; return said }
-                let list = Choices.shortlist(window.controls, for: said, limit: Choices.limit), start = Date()
-                let i = await Choices.ask(said, in: window.app, list)
-                steps.append("first: \(i.map { list[$0].line } ?? "nothing") (\(String(format: "%.1f", Date().timeIntervalSince(start))) s)")
-                i.map { Choices.note(list[$0], for: said) }
-                if way == .pick { if let i { pressed = [list[i].path ?? list[i].label]; guessed = Choices.isGuess(list[i], for: said) }; return said }
-                return i.map { Choices.mention(list[$0], in: window.app, said) } ?? said
+                let start = Date(), c = await Choices.pick(said, in: window.app, from: window.controls)
+                steps.append("first: \(c?.line ?? "nothing") (\(String(format: "%.1f", Date().timeIntervalSince(start))) s)")
+                if let c { Choices.note(c, for: said) }
+                if way == .pick { if let c { pressed = [c.path ?? c.label]; guessed = Choices.isGuess(c, for: said) }; return said }
+                return c.map { Choices.mention($0, in: window.app, said) } ?? said
             }
             guard way == .prompt else { return said }
-            list = Choices.shortlist(window.controls, for: said, limit: Choices.limit)
+            list = Choices.lists(window.controls, for: said, limit: 120)[0]
             return "What can be clicked in \(window.app) now:\n" + list.enumerated().map { "\($0 + 1) \($1.line)" }.joined(separator: "\n")
                 + "\n\nTo click one, use screen to click, with only its number as the target. If none fits, say so.\n\n\(said)"
         }
@@ -63,11 +62,11 @@ enum ClickTest {
             }
             if let f = found.first, way == .names || way == .prompt || Choices.sure(target, f) { return press(f) }
             if way == .choose || way == .first {
-                let list = Choices.shortlist(window.controls, for: Reach.said + " " + target, limit: Choices.limit)
-                if let i = await Choices.ask(Reach.said, looking: target, in: window.app, list) { steps.append("chose \(list[i].line)")
-                    if list.filter({ $0.label == list[i].label && $0.path == list[i].path }).count > 1 { return "Nothing was done: several things are called “\(list[i].label)”. Ask them which one they mean. Don't pick for them." }
-                    Choices.note(list[i], for: Reach.said)
-                    return press(list[i])
+                if let c = await Choices.pick(Reach.said, looking: target, in: window.app, from: window.controls) {
+                    steps.append("chose \(c.line)")
+                    if window.controls.filter({ $0.label == c.label && $0.path == c.path }).count > 1 { return "Nothing was done: several things are called “\(c.label)”. Ask them which one they mean. Don't pick for them." }
+                    Choices.note(c, for: Reach.said)
+                    return press(c)
                 }
                 steps.append("chose nothing")
                 if let f = found.first, AX.score(f.label, AX.tidy(target).words) >= 50 { return press(f) }
@@ -137,10 +136,9 @@ enum ClickTest {
         if let said = after("--find"), let name = after("--app") {
             guard let a = Reach.running(named: name), AX.mayUse(a.bundleIdentifier), AX.offLimitsReason(a) == nil else { print("Can't read \(name)."); return false }
             await AX.wake(a)
-            let start = Date(), all = await Choices.read(a).all, read = Date(), list = Choices.shortlist(all, for: said, limit: Choices.limit)
-            let i = await Choices.ask(said, in: a.localizedName ?? name, list)
-            let place = i.flatMap { AX.found(list[$0], in: a) }?.frame != nil
-            print("\(said): \(i.map { list[$0].line } ?? "nothing")\(i == nil ? "" : place ? "" : " (no place on screen)") | \(list.count) of \(all.count) listed, read in \(String(format: "%.1f s, picked in %.1f s", read.timeIntervalSince(start), Date().timeIntervalSince(read)))")
+            let start = Date(), all = await Choices.read(a).all, read = Date()
+            let c = await Choices.pick(said, in: a.localizedName ?? name, from: all), place = c.flatMap { AX.found($0, in: a) }?.frame != nil
+            print("\(said): \(c?.line ?? "nothing")\(c == nil ? "" : place ? "" : " (no place on screen)") | \(all.count) there, read in \(String(format: "%.1f s, picked in %.1f s", read.timeIntervalSince(start), Date().timeIntervalSince(read)))")
             return true
         }
         let runs = after("--runs").flatMap(Int.init) ?? 3, only = after("--only"), loud = args.contains("-v")
@@ -202,9 +200,9 @@ enum ClickTest {
         expect(Choices.worthAsking("click the spam button", few) && Choices.worthAsking("save this as a PDF", few), "one that isn't there by that name does")
         expect(!["what's the weather?", "press command+s", "open Calculator", "type hello", "thanks!", "put Notes on the left half"].contains { Choices.worthAsking($0, few) }, "talking, keys, apps and windows don't")
         let many = (1...200).flatMap { m("History", "Page \($0)") } + few
-        let short = Choices.shortlist(many, for: "export this", limit: 20)
+        let short = Choices.lists(many, for: "export this", limit: 20)[0]
         expect(short.count == 20 && short.contains { $0.label == "Archive" } && short.contains { $0.label == "Export as PDF…" }, "a long list keeps the buttons and what fits")
-        expect(Choices.shortlist(few, for: "anything", limit: 20).count == 3, "a short list keeps everything")
+        expect(Choices.lists(many, for: "export this", limit: 20).joined().count == many.count, "nothing is left out, only put off")
         expect(Choices.sure("File > Export as PDF", few[2]) && Choices.sure("second Reply All", few[1]) && !Choices.sure("spam", few[0]), "a name that's really on it is taken at its word")
         expect(few[0].line == "“Archive” button, toolbar", "a line says the name, the kind and the place")
     }

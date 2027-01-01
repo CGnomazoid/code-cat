@@ -37,16 +37,20 @@ enum Choices {
     nonisolated private static let dull: Set<String> = ["the", "and", "for", "with", "that", "this", "click", "press", "button", "please", "can", "you", "could", "item", "menu", "one",
                                                         "open", "show", "make", "get", "put", "let", "want", "need", "from", "just", "now"]
 
-    /// Everything when it fits. Otherwise the ones that share words with what was asked come first, then a dialog's own buttons,
-    /// then the rest from the top. They keep their order on screen.
-    nonisolated static func shortlist(_ all: [Control], for said: String, limit: Int) -> [Control] {
+    /// Everything in lists of `limit`, likeliest first: what shares words with the request, then a dialog's own buttons, then the rest
+    /// of the window, then other menu commands. “Zip this up” is Compress, so those count too. Inside a list they keep their order on screen.
+    nonisolated static func lists(_ all: [Control], for said: String, limit: Int) -> [[Control]] {
         let want = stems(said)
-        func shared(_ c: Control) -> Int { stems(c.path ?? c.label).intersection(want).count }
-        guard all.count > limit else { return all }
-        // A menu command with no word in common comes last, but still goes in when there's room: “get rid of my changes” is Revert to Original.
-        let best = all.enumerated().map { i, c in (i, shared(c) * 10 + (c.dialog ? 5 : 0) + (c.path != nil ? 0 : ["AXRow", "AXCell", "AXLink"].contains(c.role) ? 1 : 2)) }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }.prefix(limit).map(\.0).sorted()
-        return best.map { all[$0] }
+        func rank(_ c: Control) -> Int {
+            stems(c.path ?? c.label).intersection(want).count * 10 + (c.dialog ? 5 : 0) + (c.path.map { passing($0) ? -1 : 0 } ?? (["AXRow", "AXCell", "AXLink"].contains(c.role) ? 1 : 2))
+        }
+        let best = all.enumerated().map { ($0, rank($1)) }.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }.map(\.0)
+        return stride(from: 0, to: best.count, by: limit).map { best[$0..<min($0 + limit, best.count)].sorted().map { all[$0] } }
+    }
+
+    /// Menus filled with pages, windows and other apps' commands, not things the app does.
+    nonisolated private static func passing(_ path: String) -> Bool {
+        path.hasPrefix("History > ") || path.hasPrefix("Bookmarks > ") || path.hasPrefix("Window > ") || path.contains(" > Services > ") || path.contains(" > Open Recent > ") || path.contains(" > Recent")
     }
 
     // MARK: Guesses
@@ -76,6 +80,15 @@ enum Choices {
         guard let r = try? await session.respond(to: prompt, schema: schema, includeSchemaInPrompt: false, options: GenerationOptions(sampling: .greedy)) else { return nil }
         guard let line = try? r.content.value(String.self, forProperty: "choice"), let i = lines.firstIndex(of: line) else { return nil }
         return i
+    }
+
+    /// The control that does it, or nil. When nothing on the first list fits, it gets the next, up to three.
+    static func pick(_ said: String, looking target: String? = nil, in app: String, from all: [Control]) async -> Control? {
+        for list in lists(all, for: [said, target ?? ""].joined(separator: " "), limit: limit).prefix(3) {
+            if let i = await ask(said, looking: target, in: app, list) { return list[i] }
+            if Task.isCancelled || Reach.stopped && Reach.busy { return nil }
+        }
+        return nil
     }
 
     /// Whether a name she was given is really on this control, so there's nothing to ask about.
@@ -109,17 +122,15 @@ enum Choices {
         await AX.wake(app)
         let all = await read(app).all
         guard worthAsking(said, all), !Task.isCancelled else { return said }
-        let name = app.localizedName ?? "the app", list = shortlist(all, for: said, limit: limit)
-        guard let i = await ask(said, in: name, list) else { return said }
-        note(list[i], for: said)
-        return mention(list[i], in: name, said)
+        let name = app.localizedName ?? "the app"
+        guard let c = await pick(said, in: name, from: all) else { return said }
+        note(c, for: said)
+        return mention(c, in: name, said)
     }
 
     /// After a name that isn't on anything: the control that does what was asked, or nil.
     static func instead(of target: String, in app: NSRunningApplication) async -> Control? {
-        let list = shortlist(await read(app).all, for: Reach.said + " " + target, limit: limit)
-        guard let i = await ask(Reach.said, looking: target, in: app.localizedName ?? "the app", list) else { return nil }
-        let c = list[i]
+        guard let c = await pick(Reach.said, looking: target, in: app.localizedName ?? "the app", from: await read(app).all) else { return nil }
         // It thought for a second or two; the window may have moved on.
         guard let e = c.element, c.path != nil || (name(e, c.role) == c.label && AX.frame(e) != nil) else { return nil }
         note(c, for: Reach.said)
