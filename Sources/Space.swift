@@ -199,6 +199,7 @@ extension Pet {
     /// Every second she checks whether the windows changed. She looks properly once they've settled, or every 20 seconds.
     /// With Stay Put on she goes nowhere by herself; if she's on a window then, she stays on it.
     func updateRoaming(_ t: Double, mouse: CGPoint) {
+        if onTask { return } // working for you, right where the work is
         let roams = store.bool(forKey: "roam"), pinned = roaming.perch?.pinned == true
         if roaming.perch != nil, !perches, !pinned { getDown() }
         if stayPut || pinned { if roaming.perch != nil { updatePerch(t, mouse: mouse) }; return }

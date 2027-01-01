@@ -19,6 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await MacActions.selfCheck(); exit(0) }
             return
         }
+        if let i = args.firstIndex(of: "--check-hands") {
+            Task { await Reach.selfCheck(Array(args.dropFirst(i + 1))) }
+            return
+        }
         if let i = args.firstIndex(of: "--check-lookups") {
             Task { await Lookups.selfCheck(Array(args.dropFirst(i + 1))); exit(0) }
             return

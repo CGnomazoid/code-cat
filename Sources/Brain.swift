@@ -131,9 +131,12 @@ final class Chat {
         var system = inCharacter ? Self.persona(petName, kind, canSave: asPet && brain == .apple)
             : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
         // Another pet, or a new name or kind: the conversation starts over as that pet.
-        if system != spokeAs { apple = nil; spokeAs = system }
+        // A new set of tools starts over too, so she knows what she can do now.
+        let toolKey = "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)\(Advanced.isOn(.actions, store))"
+        if system + toolKey != spokeAs { apple = nil; spokeAs = system + toolKey }
         if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
         if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
+        if brain == .apple, gate != nil { system += " " + Self.screenGuide() }
         log.reset()
         log.whenLooking { line in Task { @MainActor in onLooking?(line) } }
         asking = message(text, picture)
@@ -170,6 +173,12 @@ final class Chat {
         tools.append(CheckMacTool(log: log))
         if asPet, kind.species == nil { tools.append(RememberKindTool(path: DesktopApp.settings.string(forKey: "pet"))) }
         if let gate, Advanced.isOn(.actions, store) { tools.append(MacActionTool(gate: gate, log: log)) }
+        if gate != nil {
+            if Reach.canRead || Reach.canSee { tools.append(ScreenTool(log: log)) }
+            if Reach.canSwitch { tools.append(WindowTool(log: log)) }
+            tools.append(WatchTool(log: log))
+            if Reach.canAct, !Lessons.saved().isEmpty { tools.append(LessonTool(log: log)) }
+        }
         for attempt in 0..<2 {
             // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.
             if apple == nil || attempt > 0 {
@@ -241,6 +250,21 @@ final class Chat {
         let check = "Use checkMac for disk space, battery, memory, network address, uptime, macOS version or busy apps."
         return canAct ? check + " When they ask you to open, show, play, switch or run something, use macAction, not the lookup tools: open an app, a website (like youtube.com) or part of System Settings, show a folder, Dark or Light Mode, volume, Music, or one of their shortcuts (Home scenes are shortcuts). Only shortcuts are asked first; the rest just happen. Don't tell them to do it themselves when macAction can. Only say it's done if the tool says so."
             : check + " You can't open apps or websites or change settings here. If asked, say you could if they turn on Do things on your Mac in Settings > Advanced."
+    }
+
+    /// Using the screen, watching for things, and lessons. Only what's switched on is mentioned.
+    private static func screenGuide() -> String {
+        var s = "Use watch when they want to know when a download, a build or an app finishes, or when a web page changes."
+        if Reach.canRead || Reach.canSee {
+            s += " To work on their screen, use screen one step per call and read each result before the next: readWindow first when you need to know what's there, showWhere to point something out, click for a button, link or tab, chooseMenu for a menu command (like File > Export), "
+            s += Reach.canAct ? "typeText to type (it never presses Return), pressKeys for keys like command+s or return. For a task with several steps, do them in order and stop if one fails." : "and say you can point but not click until they turn on Click and type for you in Settings > Advanced."
+            s += " Never type or read passwords. Only say a step worked if the tool says so."
+        } else {
+            s += " You can't see or click things on their screen unless they turn on Read what's on screen in Settings > Advanced."
+        }
+        if Reach.canSwitch { s += " Use windows to switch to, hide, quit or arrange apps." }
+        if Reach.canAct, !Lessons.saved().isEmpty { s += " Use lessons for tasks they taught you." }
+        return s
     }
 
     private func askServer(_ text: String, _ picture: CGImage?, _ system: String?, _ onText: (String) -> Void) async throws -> String {
