@@ -13,6 +13,7 @@ enum Choices {
         var path: String?            // "File > Export…" for menu commands
         var element: AXUIElement?    // nil in the click test
         var words = ""               // of the dialog it's in
+        var state = ""               // "on", "selected", or what's in the box
         var kind: String { AX.Found.kinds[role] ?? "item" }
         /// One line of the list. Long names are cut: the model only needs enough to tell them apart.
         var line: String {
@@ -58,6 +59,7 @@ enum Choices {
     /// What she took without any of their words being on it, like Clean Up for “my desk is a mess”. In the click test about a quarter
     /// of those were wrong, so she asks before pressing one.
     private(set) static var guesses: Set<String> = []
+    static func forget() { guesses = [] }
     static func isGuess(_ c: Control, for said: String) -> Bool { stems(c.path ?? c.label).isDisjoint(with: stems(said)) }
     static func note(_ c: Control, for said: String) { if isGuess(c, for: said) { guesses.insert(c.label) } }
 
@@ -132,9 +134,14 @@ enum Choices {
     static func instead(of target: String, in app: NSRunningApplication) async -> Control? {
         guard let c = await pick(Reach.said, looking: target, in: app.localizedName ?? "the app", from: await read(app).all) else { return nil }
         // It thought for a second or two; the window may have moved on.
-        guard let e = c.element, c.path != nil || (name(e, c.role) == c.label && AX.frame(e) != nil) else { return nil }
+        guard stillThere(c) else { return nil }
         note(c, for: Reach.said)
         return c
+    }
+
+    static func stillThere(_ c: Control) -> Bool {
+        guard let e = c.element else { return false }
+        return c.path != nil || (AX.frame(e) != nil && (name(e, c.role) == c.label || c.label == unnamedBox(c.role)))
     }
 
     /// The request with what the list turned up. She still decides, and still goes through the same steps to click it.
@@ -161,13 +168,26 @@ enum Choices {
         return ""
     }
 
+    private static func unnamedBox(_ role: String) -> String? { role == "AXTextArea" ? "Main text" : role == "AXTextField" ? "Text box" : nil }
+
+    private static func state(_ e: AXUIElement, _ role: String) -> String {
+        switch role {
+        case "AXCheckBox": (AX.value(e, "AXValue") as? NSNumber).map { $0.intValue == 0 ? "off" : "on" } ?? ""
+        case "AXRadioButton": (AX.value(e, "AXValue") as? NSNumber)?.intValue == 1 ? "selected" : ""
+        case "AXRow": AX.bool(e, "AXSelected") == true ? "selected" : ""
+        case "AXTextField", "AXTextArea", "AXComboBox": String((AX.string(e, "AXValue") ?? "").prefix(60))
+        default: ""
+        }
+    }
+
     /// The named controls in the front window and the app's menu commands. `unnamed` counts the ones with no name at all.
     /// A busy window can take a second or two, so it lets her move in between.
-    static func read(_ a: NSRunningApplication) async -> (all: [Control], unnamed: Int) {
+    /// `forTyping` also gives text boxes without a name, menus that are open in the window, and what's on, selected or filled in.
+    static func read(_ a: NSRunningApplication, forTyping: Bool = false, window: AXUIElement? = nil) async -> (all: [Control], unnamed: Int) {
         var breath = Breath()
         var out: [Control] = [], unnamed = 0, seen = 0
         let end = ProcessInfo.processInfo.systemUptime + 1.5
-        if let w = AX.frontWindow(of: a) {
+        if let w = window ?? AX.frontWindow(of: a) {
             var queue: [(AXUIElement, String, Bool, String)] = [(w, "", false, "")]
             while !queue.isEmpty, seen < 4000, ProcessInfo.processInfo.systemUptime < end {
                 await breath.take()
@@ -175,13 +195,14 @@ enum Choices {
                 let r = AX.role(e), sub = AX.subrole(e)
                 if let p = places[r] { place = p }
                 if r == "AXSheet" || sub == "AXDialog" || sub == "AXSystemDialog" { dialog = true; place = "dialog"; words = AX.text(of: e, limit: 600, nodes: 120) }
-                if listed.contains(r), !AX.isSecure(e), AX.frame(e) != nil {
-                    let l = name(e, r)
-                    if !l.isEmpty { out.append(Control(role: r, label: l, place: place, enabled: AX.isEnabled(e), dialog: dialog, element: e, words: words)) }
+                if listed.contains(r) || forTyping && r == "AXMenuItem", !AX.isSecure(e), AX.frame(e) != nil {
+                    var l = name(e, r)
+                    if l.isEmpty, forTyping { l = unnamedBox(r) ?? "" }
+                    if !l.isEmpty { out.append(Control(role: r, label: l, place: place, enabled: AX.isEnabled(e), dialog: dialog, element: e, words: words, state: forTyping ? state(e, r) : "")) }
                     else if ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXLink"].contains(r),
                             !["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(sub) { unnamed += 1 }
                 }
-                if r != "AXMenu" && r != "AXMenuBar" { queue += AX.children(e).map { ($0, place, dialog, words) } }
+                if r != "AXMenu" && r != "AXMenuBar" || forTyping && r == "AXMenu" { queue += AX.children(e).map { ($0, place, dialog, words) } }
             }
         }
         out += await AX.menuItems(of: a).map { Control(role: "AXMenuItem", label: $0.path.last ?? "", path: $0.path.joined(separator: " > "), element: $0.item) }

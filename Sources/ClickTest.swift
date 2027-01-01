@@ -23,8 +23,9 @@ enum ClickTest {
 
     // MARK: The window she's in
 
-    @MainActor final class Stage {
-        let window: Window, way: Way
+    @MainActor class Stage {
+        var window: Window
+        let way: Way
         var pressed: [String] = [], guessed = false, skipped = false, steps: [String] = []
         var list: [Choices.Control] = []
         var onPress: (() -> Void)?
@@ -47,7 +48,7 @@ enum ClickTest {
         }
 
         /// What a step would do. Words back to the model are the ones the real steps use.
-        func step(_ action: String, _ target: String) async -> String {
+        func step(_ action: String, _ target: String, _ text: String = "") async -> String {
             steps.append("\(action) “\(target)”")
             if steps.count > 8 { return "That's a lot of steps. Stop here and tell them how far you got." }
             guard ["click", "chooseMenu", "showWhere"].contains(action) else {
@@ -76,7 +77,11 @@ enum ClickTest {
             return "Couldn't find “\(target)” in \(window.app). Some things that are there: " + names.prefix(18).joined(separator: ", ") + "."
         }
 
-        private func press(_ c: Choices.Control) -> String {
+        /// For `SmallSteps`: what the window says, and pressing a line of the list.
+        var seen: String { "" }
+        func take(_ c: Choices.Control) async -> String { press(c) }
+
+        func press(_ c: Choices.Control) -> String {
             guard c.enabled else { return "“\(c.label)” is greyed out, so it can't be clicked right now." }
             if pressed.isEmpty { guessed = Choices.guesses.contains(c.label) }
             pressed.append(c.path ?? c.label)

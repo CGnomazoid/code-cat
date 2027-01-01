@@ -412,7 +412,7 @@ enum Reach {
     }
 
     /// Types into the box they're in, or into the one named. Never in password boxes, and never presses Return.
-    static func type(_ text: String, into said: String) async -> String {
+    static func type(_ text: String, into said: String, box: AXUIElement? = nil) async -> String {
         if let s = begin() { return s }
         guard canAct else { return needHands }
         let (app, problem) = front()
@@ -421,7 +421,16 @@ enum Reach {
         guard await mayWork(in: app) else { return stopped ? stoppedLine : notAllowed(app) }
         guard !text.isEmpty else { return "Nothing to type." }
         var into = "the text box"
-        if !said.trimmingCharacters(in: .whitespaces).isEmpty {
+        if let box {
+            if AX.isSecure(box) { return "That's a password box. You never type passwords; they'll need to type it themselves." }
+            let r = AX.frame(box)
+            if let r { await show(r) }
+            if stopped { return stoppedLine }
+            await activate(app)
+            if !AX.set(box, "AXFocused", true), let r { passThrough { Keys.click(at: CGPoint(x: r.midX, y: r.midY)) } }
+            into = "“\(said)”"
+            try? await Task.sleep(for: .milliseconds(150))
+        } else if !said.trimmingCharacters(in: .whitespaces).isEmpty {
             let f: AX.Found
             switch Which.pick(said, in: app, typing: true) {
             case .one(let x): f = x
@@ -709,6 +718,10 @@ extension Reach {
         expect(Which.ordinal("second Reply").map { $0.rest == "reply" && $0.n == 1 } == true, "second Reply")
         print("\n== Picking from a list")
         await ClickTest.selfCheck(expect)
+        print("\n== One small step at a time")
+        SmallSteps.selfCheck(expect)
+        expect(TaskTest.solvable(), "every test task can be done")
+        await TaskTest.readsWindow(expect)
         print("\n== Opening first")
         expect(appToOpen("Open Dictionary, then type purr in the search box") == "Dictionary", "Open Dictionary, then…")
         expect(appToOpen("open the TextEdit app and choose File > New") == "TextEdit", "open the TextEdit app and…")

@@ -254,6 +254,9 @@ final class Chat {
         let key = persona + step.road.rawValue + tools.map(\.name).joined() + "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)"
         if key != spokeAs { apple = nil; spokeAs = key }
         road = step.road
+        // Work in an app goes one small decision at a time. What isn't that carries on below, with all her tools.
+        if step.road == .screen, gate != nil, let a = await SmallSteps.run(step.text, log) { onText(a); return a }
+        try Task.checkCancellation()
         // For the screen, the button that fits is looked up first. By itself she often says she can't, without looking.
         let text = step.road == .screen && gate != nil ? await Choices.lookFirst(step.text, log) : step.text
         try Task.checkCancellation()

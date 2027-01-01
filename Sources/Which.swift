@@ -66,6 +66,8 @@ enum Which {
     /// What she asked about, until they answer.
     private struct Open { let names: Set<String>; let app: String; let said: String; let at: Double }
     @MainActor private static var open: Open?
+    /// She asked which one a moment ago, and what they say now is likely the answer.
+    @MainActor static var isWaiting: Bool { open.map { ProcessInfo.processInfo.systemUptime - $0.at < 300 } ?? false }
 
     /// What they mean by this name in this app, or the ones it could be.
     @MainActor static func pick(_ said: String, in a: NSRunningApplication, menusOnly: Bool = false, typing: Bool = false) -> Pick {
