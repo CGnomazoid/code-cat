@@ -161,7 +161,18 @@ final class Bar: NSView, NSTextFieldDelegate {
     func showAssistant(_ brain: Brain) {
         assistant.toolTip = "Actions for \(brain.name)"
         assistant.setAccessibilityLabel(assistant.toolTip)
-        assistant.image = NSImage(systemSymbolName: brain.icon, accessibilityDescription: brain.name)?.fitted(to: 15)
+        let mark: NSImage?
+        switch brain {
+        case .claude:
+            let url = Bundle.main.url(forResource: "claude-mark", withExtension: "png", subdirectory: "assistant-icons")
+            mark = url.flatMap { NSImage(contentsOf: $0) }
+        case .chatGPT:
+            mark = BrainArt.image(brain)
+        default:
+            mark = nil
+        }
+        assistant.image = mark?.fitted(to: 19)
+            ?? NSImage(systemSymbolName: brain.icon, accessibilityDescription: brain.name)?.fitted(to: 15)
         assistant.layer?.backgroundColor = accent.cgColor
         assistant.layer?.cornerRadius = 15
     }
