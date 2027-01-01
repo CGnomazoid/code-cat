@@ -89,7 +89,7 @@ enum ShowOff {
         if !SystemLanguageModel.default.isAvailable { return "I need Apple Intelligence for this. You can turn it on in System Settings." }
         if !Advanced.isOn(.actions, pet.store) || !Reach.canAct { return "To show off, I need Do things on your Mac and Click and type for you, in Settings > Advanced." }
         if ![dictionary, textEdit].allSatisfy(AX.mayUse) {
-            return "Your Mac hasn't let me into Dictionary and TextEdit yet, so I didn't start. Click Allow next to Click and type for you in Settings > Advanced, then try again."
+            return "Your Mac hasn't let me into Dictionary and TextEdit yet, so I didn't start. Click Allow next to Accessibility in Settings > Advanced, then try again."
         }
         // macOS can list it as open after quietly closing it, so what counts is a window.
         if let t = Reach.running(textEdit), !AX.elements(AX.app(t), "AXWindows").isEmpty { return "I write in TextEdit for this. Quit it first, so I stay out of your documents." }
