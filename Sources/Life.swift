@@ -125,7 +125,7 @@ extension Pet {
         NSAnimationContext.runAnimationGroup({ c in
             c.duration = 0.45
             c.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().setFrameOrigin(CGPoint(x: icon.x - windowWidth / 2, y: icon.y - barSpace - catSize.height * 0.3))
+            panel.animator().setFrameOrigin(CGPoint(x: icon.x - windowWidth / 2, y: icon.y - below - catSize.height * 0.3))
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             guard let self else { return }

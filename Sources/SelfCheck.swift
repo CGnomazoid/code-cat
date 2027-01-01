@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import ScreenCaptureKit
 import SwiftUI
 
 extension Pet {
@@ -25,28 +26,64 @@ extension Pet {
             && CharacterVoices.voice(for: nil, in: store) == defaultVoice)
         store.removeObject(forKey: "petVoices")
         func bare(_ m: Bar.Mode) { bar.apply(m); layoutBar(animated: false) }
+        /// Glass only shows in a real picture of the window, with something behind it: half a white page, half a busy one.
+        func real(_ name: String) async {
+            let b = NSWindow(contentRect: panel.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            b.isReleasedWhenClosed = false
+            b.contentView = NSHostingView(rootView: GlassBackdrop())
+            b.orderFrontRegardless(); panel.orderFrontRegardless(); defer { b.close() }
+            try? await Task.sleep(for: .milliseconds(450))
+            guard Screenshot.isAllowed, let screen = panel.screen ?? NSScreen.main, let now = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else { return print("no real picture of", name) }
+            let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            guard let display = now.displays.first(where: { $0.displayID == id }) else { return print("no real picture of", name) }
+            let c = SCStreamConfiguration(), f = panel.frame
+            c.sourceRect = CGRect(x: f.minX - screen.frame.minX, y: screen.frame.maxY - f.maxY, width: f.width, height: f.height)
+            c.width = Int(f.width) * 2; c.height = Int(f.height) * 2; c.showsCursor = false
+            let both = now.windows.filter { [b.windowNumber, panel.windowNumber].contains(Int($0.windowID)) }
+            if let p = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: display, including: both), configuration: c) {
+                try? Screenshot.png(p)?.write(to: URL(filePath: dir).appending(path: "real-\(name).png"))
+            }
+        }
         if on(.bar) {
+        let usual = feet; move(feet: CGPoint(x: screenArea.midX, y: screenArea.midY)) // clear of every edge
         sit(); bare(.handle); shot("1-handle")
         bare(.buttons); show(sprites.frame(.idle, 2)); shot("2-buttons")
-        bar.onAssistant(); layoutBar(animated: false)
-        expect("assistant opens its actions", bar.mode == .assistant)
-        shot("2-assistant")
-        let hadVoice = bar.hasVoice
-        bar.hasVoice = !hadVoice; layoutBar(animated: false); shot("2-buttons-\(hadVoice ? "no-voice" : "voice")")
-        bar.hasVoice = hadVoice; layoutBar(animated: false)
-        bar.onAssistant(); layoutBar(animated: false)
-        expect("assistant returns to pet actions", bar.mode == .buttons)
+        do { // Her box comes up with the buttons, and a click in it brings the keyboard.
+            let spot = NSPoint(x: bar.frame.minX + 120, y: bar.frame.minY + 58), hit = bar.hitTest(spot)
+            expect("her box shows with the buttons, and takes a click", !bar.field.isHidden && hit === bar && bar.field.frame.minY > 38)
+            await real("empty")
+            bar.setText("Plan a picnic for six on Sunday"); shot("2-buttons-draft"); await real("draft")
+            let was = bar.onAssistant, wasSend = bar.onSend
+            var toThem: [String?] = [], toHer: [String] = []
+            bar.onAssistant = { toThem.append($0) }; bar.onSend = { toHer.append($0) }
+            func button(_ id: String) -> NSButton? { bar.subviews.compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == id } }
+            button("assistant")?.performClick(nil)
+            _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            bar.setText("  "); button("assistant")?.performClick(nil)
+            expect("the assistant button gets the words, Return gives them to her", toThem == ["Plan a picnic for six on Sunday", nil] && toHer == ["Plan a picnic for six on Sunday"])
+            bar.onAssistant = was; bar.onSend = wasSend; bar.setText("")
+            // Near the bottom of the screen the box stays on it, and she doesn't move.
+            let before = feet, low = CGPoint(x: before.x, y: screenArea.minY + barSpace)
+            move(feet: low); bare(.handle); bare(.buttons)
+            expect("near the bottom of the screen, her box is on it and she's on top of the box", panel.frame.minY + bar.frame.minY >= screenArea.minY && bar.frame.maxY <= cat.frame.minY && lift > 0)
+            shot("2-buttons-low"); bare(.handle)
+            expect("and when it closes she's back where she was", feet == low && lift == 0 && paws == low)
+            move(feet: before); bare(.buttons)
+        }
         bare(.compose)
         sit()
         bar.voiceMode = true
         bar.listening = true
         bar.setText("What should we do today?")
         for index in 0..<55 { bar.meter(abs(sin(CGFloat(index) * 0.4)) * 0.8) }
-        shot("2-voice")
-        bar.listening = false
+        shot("2-voice"); await real("voice")
         bar.voiceMode = false
+        for index in 0..<55 { bar.meter(abs(sin(CGFloat(index) * 0.4)) * 0.8) }
+        shot("2-dictating"); await real("dictating")
+        bar.listening = false
         bar.setText("")
         bare(.handle)
+        move(feet: usual)
         for (n, s) in ["The cat's", "The cat's eyes follow", "The cat's eyes follow the cursor right"].enumerated() {
             bar.field.stringValue = s
             bar.apply(.handle); compose(); layoutBar(animated: false)
@@ -393,15 +430,17 @@ extension Pet {
         if on(.bar) {
         compose()
         _ = wait(2, mouse: spot) { bar.mode == .compose }
-        expect("the pencil opens the text box", bar.mode == .compose && run == nil)
+        expect("clicking the box starts a message", bar.mode == .compose && run == nil)
         }
         if on(.chats) {
-            // While her own answer is open, her button carries on with her and the pencil goes back to the assistant.
-            func herAnswer() { closeBubble(); setBar(.handle); say("Hello."); talkingToPet = true; bar.askWho = sprites.name; setBar(.buttons) }
+            // While her own answer is open, her button carries on with her and the assistant button goes to the assistant.
+            func herAnswer() { closeBubble(); setBar(.handle); say("Hello."); talkingToPet = true; setBar(.buttons) }
             herAnswer(); bar.onPet()
-            expect("her button carries on the chat with her", talkingToPet && bubble.isOpen && bar.mode == .compose && bar.askWho == sprites.name)
-            herAnswer(); bar.onCompose()
-            expect("the pencil writes to the assistant again", !talkingToPet && !bubble.isOpen && bar.mode == .compose && bar.askWho != sprites.name)
+            expect("her button carries on the chat with her", talkingToPet && bubble.isOpen && bar.mode == .compose && bar.petName == sprites.name)
+            let picked = brain; brain = .ollama // one with no app, so nothing opens
+            herAnswer(); bar.onAssistant(nil)
+            expect("the assistant button leaves her chat", !talkingToPet && !bubble.isOpen && bar.mode == .compose)
+            brain = picked
             closeBubble(); setBar(.handle)
             checkPetChats(shot: { name in
                 guard let v = self.bubble.panel.contentView else { return }
@@ -420,7 +459,7 @@ extension Pet {
             let before = store.string(forKey: "brain"), first = brain
             store.set([first.rawValue], forKey: "picked")
             expect("Siri and Apple Intelligence wait until you pick them", [Brain.siri, .apple].allSatisfy { $0 == first || !$0.isSetUp(store) })
-            bar.canSwitch = false; shot("8-tab-alone")
+            shot("8-tab-alone")
             store.set(Brain.allCases.map(\.rawValue), forKey: "picked"); compose()
             let ready = Brain.allCases.filter { $0 == brain || $0.isReady(store) }
             func press(_ s: Selector) { _ = bar.control(bar.field, textView: NSTextView(), doCommandBy: s) }
@@ -525,17 +564,17 @@ extension Pet {
             bar.micIsOn = false; bar.listening = true; let early = bar.field.placeholderAttributedString?.string
             bar.micIsOn = true; let on = bar.field.placeholderAttributedString?.string; bar.listening = false
             expect("only says Listening once the microphone is on", early == "Getting ready…" && on == "Listening…")
-            bar.micIsOn = true; bar.listening = true; bar.askWho = "Claude"
-            let savedBrain = brain; brain = .apple; bar.askWho = "Apple Intelligence"
+            bar.micIsOn = true; bar.listening = true; bar.petName = sprites.name
+            let savedBrain = brain; brain = .apple
             send("/new")
             let afterSlashHint = bar.field.placeholderAttributedString?.string
-            expect("clears Listening hint after sending a slash command", !bar.listening && afterSlashHint == "Ask Apple Intelligence")
-            brain = savedBrain
+            expect("clears Listening hint after sending a slash command", !bar.listening && afterSlashHint == "Ask \(sprites.name)")
+            brain = savedBrain; closeBubble(); setBar(.handle)
             bar.voiceMode = true; bar.statusHint = "Thinking…"
             let thinkingHint = bar.field.placeholderAttributedString?.string
             bar.voiceMode = false
             let afterVoiceHint = bar.field.placeholderAttributedString?.string
-            expect("voice mode shows Thinking and restores Ask hint when ended", thinkingHint == "Thinking…" && afterVoiceHint == "Ask \(bar.askWho)")
+            expect("voice mode shows Thinking and restores Ask hint when ended", thinkingHint == "Thinking…" && afterVoiceHint == "Ask \(bar.petName)")
             expect("only Apple Speech and TinyASR are available, defaulting to Apple", DictationEngine.allCases == [.apple, .tiny] && DictationEngine.selected(UserDefaults(suiteName: "codecat-default-check-\(getpid())")!) == .apple)
             expect("plainSpeech strips markdown", VoiceSpeaker.plainSpeech("**Hello** `world` [link](https://example.com)") == "Hello world link")
             sit()
@@ -1695,10 +1734,10 @@ extension Pet {
         store.set(Brain.allCases.map(\.rawValue), forKey: "picked")
         defer { closeBubble(); setBar(.handle); bar.setText(""); petChats = was; store.set(picked, forKey: "picked"); try? FileManager.default.removeItem(at: file) }
 
-        compose(); let others = bar.canSwitch; setBar(.handle)
         startPetTalk()
         let first = brain; switchBrain(1)
-        expect("no Tab to switch while you talk to her", others && !bar.canSwitch && brain == first && talkingToPet)
+        expect("Tab picks another assistant without leaving her chat", brain != first && talkingToPet && bar.mode == .compose)
+        switchBrain(-1)
         expect("the first time, only her text box opens", !bubble.isOpen && bar.mode == .compose)
         barShot("8-talk-to-pet")
 
@@ -2193,5 +2232,16 @@ extension Dictation {
             }
         }
         return ok
+    }
+}
+
+/// Something to see her glass box against: a white page with words on the left, color on the right.
+private struct GlassBackdrop: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(String(repeating: "The quick brown cat naps over the lazy window. ", count: 30)).font(.system(size: 13)).foregroundStyle(.black)
+                .padding(8).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
+            LinearGradient(colors: [.teal, .blue, .purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
     }
 }
