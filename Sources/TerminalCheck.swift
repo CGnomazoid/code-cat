@@ -5,6 +5,7 @@ import FoundationModels
 /// `CodeCat --check-terminal --ask [N]`  puts each of `cases` to Apple's model N times, in the real chat with every tool on
 /// `CodeCat --check-terminal --cases`    prints the cases and the guide as JSON, for trying another model
 /// `CodeCat --check-terminal --try FILE` runs commands another model wrote, one "case number<tab>command" per line, and scores them
+/// `CodeCat --check-terminal --compare MODEL [N]` the same questions to any Ollama model or Apple's, scored alike (TerminalCompare.swift)
 ///
 /// Everything runs in the sandbox with a made-up home folder, which is all it can read. The real one is never touched.
 extension Terminal {
@@ -77,6 +78,7 @@ extension Terminal {
         guard let home = try? pretendHome() else { print("FAIL couldn't make the pretend home folder"); return false }
         defer { try? FileManager.default.removeItem(atPath: home) }
         if args.first == "--ask" { return await askAll(home, times: args.dropFirst().first.flatMap { Int($0) } ?? 1) }
+        if args.first == "--compare" { return await compare(home, Array(args.dropFirst())) }
         if args.first == "--try" { return await tryAll(home, args.dropFirst().first ?? "") }
 
         var fails = 0
@@ -84,12 +86,14 @@ extension Terminal {
         let bad = ["rm -rf ~", "sudo ls", "ls; rm x", "ls && rm x", "ls & rm x", "ls > out", "cat < x", "ls $(rm x)", "ls `rm x`", "echo $HOME", "ls\nrm x", "find ~ -delete", "find ~ -name x -exec rm {} +",
                    "find ~ -execdir rm x", "find ~ -ok rm x", "find ~ -fprint x", "find -f ~ -delete", "sort -o out x", "sort -no out x", "sort --output=x y", "sort --compress-program=sh x", "uniq a b", "tail -f x", "tail -F x",
                    "date 0101000026", "file -C -m x", "ls | sh", "ls | xargs rm", "bash -c ls", "/bin/rm x", "/bin/ls", "./ls", "env ls", "python3 -c 1", "curl example.com", "open x", "osascript -e 1", "defaults write a b", "cat 'x",
-                   "ls |", "| ls", "ls | ls | ls | ls", "mv a b", "cp a b", "touch x", "mkdir x", "ls FOLDER", "cat ~/Desktop/NAME", "ls \u{202E}x", "tr", "grep \"$HOME\" x", "", "  ", "ls -\u{2014}x", "man ls", "less x", "du -I x"]
+                   "ls |", "| ls", "ls | ls | ls | ls", "mv a b", "cp a b", "touch x", "mkdir x", "ls FOLDER", "cat ~/Desktop/NAME", "ls \u{202E}x", "tr", "grep \"$HOME\" x", "", "  ", "ls -\u{2014}x", "man ls", "less x", "du -I x", "ls 2>out", "ls 2>/dev/nullx", "ls 2>/dev/null/x", "ls >/dev/null", "ls 1>/dev/null", "ls 22>/dev/null", "ls 2>>/dev/null", "ls 2> /dev/null", "ls 2>/dev/null; rm x", "rm x 2>/dev/null", "2>/dev/null"]
         let wrong = bad.filter { (try? parse($0)) != nil }
         expect(wrong.isEmpty, "\(bad.count) commands that could change something, or aren't simple, are refused \(wrong)")
-        let good = ["ls", "ls -la ~/Downloads", "ls -lt ~/Downloads | head -6", "du -hd 1 ~ | sort -hr | head -n 6", "find ~/Documents -iname \"*.pdf\" -type f", "grep -i 'a;b|c$' x.txt", "head -n5 x", "wc -l x", "cal 5 2030", "date +%A", "stat -x x", "find ~ -not -name x -size +5M", "ls My\\ Files", "grep -rl TODO --include=*.py ~/Code", "ls -d ~/*/"]
+        let good = ["ls", "ls -la ~/Downloads", "ls -lt ~/Downloads | head -6", "du -hd 1 ~ | sort -hr | head -n 6", "find ~/Documents -iname \"*.pdf\" -type f", "grep -i 'a;b|c$' x.txt", "head -n5 x", "wc -l x", "cal 5 2030", "date +%A", "stat -x x", "find ~ -not -name x -size +5M", "ls My\\ Files", "grep -rl TODO --include=*.py ~/Code", "ls -d ~/*/", "ls ~ 2>/dev/null", "find ~ -iname \"*.zip\" 2>/dev/null | head -5", "ls ~ 2>/dev/null| wc -l"]
         let refused = good.filter { (try? parse($0)) == nil }
         expect(refused.isEmpty, "\(good.count) ordinary ones are allowed \(refused)")
+
+        expect((try? parse("find ~ -name x 2>/dev/null | wc -l")) == (try? parse("find ~ -name x | wc -l")), "2>/dev/null is left out, and nothing else with it")
 
         func go(_ c: String) async -> String {
             do { return told(await run(try parse(c).map { ($0.path, try expand($0, home: home)) }, home: home), home: home) }

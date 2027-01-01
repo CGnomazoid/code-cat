@@ -83,7 +83,10 @@ enum Terminal {
         var steps: [[Word]] = [], words: [Word] = [], word: Word?
         var quote: Character?, escaped = false
         func end() { if let w = word { words.append(w); word = nil } }
-        for ch in c {
+        let all = Array(c), quiet = Array("/dev/null")
+        var skip = 0
+        for (i, ch) in all.enumerated() {
+            if skip > 0 { skip -= 1; continue }
             guard let v = ch.unicodeScalars.first, v.value >= 32, v.value != 127 else { throw Refusal(why: "Use one command on one line.") }
             // Look-alikes that would read one way in her bubble and mean another.
             guard !ch.unicodeScalars.contains(where: { $0.properties.generalCategory == .format }) else { throw Refusal(why: "That command has hidden characters in it.") }
@@ -94,6 +97,10 @@ enum Terminal {
                 else if q == "\"", ch == "$" || ch == "`" { throw Refusal(why: "Don't use \(ch). Write the real folder or file name.") }
                 else { word!.add(ch, true) }
                 continue
+            }
+            // Coding models end nearly everything with 2>/dev/null, which hides error messages. There's no shell to do it, so it's left out.
+            if ch == ">", let w = word, w.text == "2", w.quoted == [false], all[(i + 1)...].starts(with: quiet), i + 10 == all.count || " |".contains(all[i + 10]) {
+                word = nil; skip = quiet.count; continue
             }
             switch ch {
             case "'", "\"": quote = ch; word = word ?? Word()
