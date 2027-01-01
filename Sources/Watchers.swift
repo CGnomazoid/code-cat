@@ -39,7 +39,12 @@ final class Watchers {
         case .build: return await w.watchBuild()
         case .app: return await w.watchApp(detail)
         case .page: return await w.watchPage(detail)
-        case .timer: return w.startTimer(said: said, detail: detail)
+        case .timer:
+            // Asked about a timer or to stop one, the small model sometimes sets another instead.
+            let s = said.lowercased()
+            if s.range(of: "how (long|much time)|time (is )?left", options: .regularExpression) != nil { return w.list() }
+            if s.range(of: "^\\W*(please )?(cancel|stop|delete|clear|turn off)\\b", options: .regularExpression) != nil { return w.stop("timer") }
+            return w.startTimer(said: said, detail: detail)
         case .list: return w.list()
         case .stop: return w.stop(detail)
         }
@@ -80,7 +85,9 @@ final class Watchers {
 
     /// A timer or a reminder. It lives only as long as Code Cat runs, and she says so.
     func startTimer(said: String, detail: String) -> String {
-        guard let t = Self.timer(said, now: .now) ?? Self.timer(detail, now: .now) ?? Self.timer("in " + detail, now: .now) else {
+        // The model's own number only counts when they said one: it likes to make them up.
+        let gave = said.isEmpty || said.range(of: "\\d|minute|hour|second|\\bmins?\\b|\\bsecs?\\b|noon|midnight|o'clock", options: [.regularExpression, .caseInsensitive]) != nil
+        guard let t = Self.timer(said, now: .now) ?? (gave ? Self.timer(detail, now: .now) ?? Self.timer("in " + detail, now: .now) : nil) else {
             return "Ask how long, like 10 minutes, or what time today, like 5:30. Nothing was set."
         }
         let seconds = t.due.timeIntervalSinceNow

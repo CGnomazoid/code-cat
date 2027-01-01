@@ -97,6 +97,14 @@ enum MacActions {
         }
     }
 
+    /// Plainly "skip this song": done here, whichever tool the small model reached for. Nil for anything else.
+    @MainActor static func skipped() async -> String? {
+        guard Reach.said.range(of: "^\\W*(?:please )?(?:skip|next)(?: (?:this|the))?(?: (?:song|track|one))?(?: please)?\\W*$", options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        if let r = Reach.rehearsal { return r("macAction nextTrack “” (they asked to skip)") }
+        guard Advanced.isOn(.actions, Reach.pet?.store ?? .standard), let plan = await plan(.nextTrack, "") else { return nil }
+        return await plan.run()
+    }
+
     // MARK: Which way a request goes
 
     /// Words that ask for one of her ready-made actions and that the router's own rules would miss or only answer.
@@ -478,6 +486,7 @@ struct MacActionTool: Tool {
         var detail: String
     }
     func call(arguments: Arguments) async throws -> String {
+        if let done = await MacActions.skipped() { return done }   // it asks for the last one, or to "play skip"
         // "press command+s" sometimes lands here. A shortcut is never an app's name.
         if let k = Keys.parse(arguments.detail), !k.flags.isEmpty { return await ScreenTool.pressKeys(arguments.detail, log) }
         switch arguments.action {
@@ -487,9 +496,7 @@ struct MacActionTool: Tool {
         var detail = arguments.detail
         // The small model writes the site into what to look for, or drops it, so their own words say both.
         if case .searchWeb = arguments.action { detail = MacActions.searched(await Reach.said) ?? detail }
-        var action = arguments.action
-        // "Skip this song" sometimes comes out as the one before.
-        if case .previousTrack = action, await Reach.said.range(of: "\\b(skip|next)\\b", options: [.regularExpression, .caseInsensitive]) != nil { action = .nextTrack }
+        let action = arguments.action
         if let r = await Reach.rehearsal { return r("macAction \(action) “\(detail)”") }
         let kind: MacActions.Kind = switch action {
         case .openApp: .openApp

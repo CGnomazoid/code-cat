@@ -20,6 +20,7 @@ struct ScreenTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
+        if let done = await MacActions.skipped() { return done }   // and sometimes here, as a button to press
         if case .undo = arguments.action {} else { await Reach.openFirst() }
         var t = arguments.target.trimmingCharacters(in: .whitespacesAndNewlines)
         // "File" and "Duplicate" apart: one menu command.
@@ -132,11 +133,7 @@ struct WatchTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         // "Skip this song" sometimes lands here, as a web page to watch.
-        if [.pageChanges, .appQuits].contains(arguments.action), await Reach.said.range(of: "^\\W*(?:please )?(?:skip|next)(?: (?:this|the))?(?: (?:song|track|one))?(?: please)?\\W*$", options: [.regularExpression, .caseInsensitive]) != nil {
-            if let r = await Reach.rehearsal { return r("macAction nextTrack “” (they asked to skip)") }
-            guard let plan = await MacActions.plan(.nextTrack, "") else { return "Couldn't skip." }
-            return await plan.run()
-        }
+        if let done = await MacActions.skipped() { return done }
         if let r = await Reach.rehearsal { return r("watch \(arguments.action) “\(arguments.detail)”") }
         let d = arguments.detail.trimmingCharacters(in: .whitespacesAndNewlines)
         let kind: Watchers.Ask = switch arguments.action {
