@@ -111,6 +111,8 @@ final class Chat {
     private var unsure: (said: String, between: [Road])?
     /// How an action asks first. Set by the pet; without it she can only check things, not do them.
     var gate: ActionGate?
+    /// What the pet remembers about them. Only for Apple's model on this Mac, and only when she's answering, not clicking. See Memories.swift.
+    var memories: [MemoryNote] = []
 
     init(brain: Brain, store: UserDefaults, asPet: Bool = false) { self.brain = brain; self.store = store; self.asPet = asPet }
 
@@ -250,11 +252,18 @@ final class Chat {
 
     private func take(_ step: Router.Step, _ picture: CGImage?, _ turns: [PetChat.Turn], _ persona: String, _ onText: (String) -> Void) async throws -> String {
         let (tools, guide) = kit(step.road)
+        let plain = persona
+        var persona = persona
+        if step.road == .talk, !memories.isEmpty {
+            persona += Memories.prompt(memories)
+            log.keepPrivate(Set(memories.flatMap { Memories.telling($0.text) }).subtracting((turns.map(\.asked) + [step.text]).flatMap(Memories.spoken)))
+        }
         // Another pet, a new name or kind, other tools, or another way to go: a new session, which reads what was said so far.
         let key = persona + step.road.rawValue + tools.map(\.name).joined() + "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)"
         if key != spokeAs { apple = nil; spokeAs = key }
         road = step.road
-        let text = step.text, instructions = persona + " " + guide
+        let text = step.text
+        var instructions = persona + " " + guide
         for attempt in 0..<2 {
             // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.
             if apple == nil || attempt > 0 {
@@ -275,6 +284,8 @@ final class Chat {
                     throw PetProblem(errorDescription: "That was too much for me to read at once. Try asking a shorter question.")
                 case .guardrailViolation(_):
                     apple = nil // a refusal sticks to the conversation otherwise
+                    // It may only be something in her memories, like an allergy, so once more without them.
+                    if attempt == 0, plain != persona { instructions = plain + " " + guide; spokeAs = ""; continue }
                     throw PetProblem(errorDescription: "Apple's model won't answer that one. Try asking another way.")
                 case .unsupportedLanguageOrLocale(_):
                     throw PetProblem(errorDescription: "Apple's model doesn't speak this language yet.")

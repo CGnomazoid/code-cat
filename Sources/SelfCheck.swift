@@ -1075,9 +1075,10 @@ extension Pet {
             // Settings wears the same colors.
             welcome.close()
             let dictation = store.object(forKey: "advDictation")
-            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true), (4, .chatGPT, false), (9, .claude, true)] {
+            for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true), (4, .chatGPT, false), (9, .claude, true), (10, .claude, false), (10, .chatGPT, true)] {
                 store.set(b.rawValue, forKey: "brain"); brainChanged()
                 if tab == SettingsView.Page.voice.rawValue { store.set(true, forKey: "advDictation") }
+                if tab == SettingsView.Page.memory.rawValue, b == .claude { for s in ["My name is Sam", "My sister is Amy", "I'm vegetarian, and I can't have peanuts or anything made in the same kitchen as peanuts"] { memories.add(s) } } else { memories.deleteAll() }
                 showSettings(tab: tab)
                 settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 try? await Task.sleep(for: .milliseconds(700))
@@ -1778,6 +1779,34 @@ extension Pet {
         let kept = (try? FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path))?.filter { $0.hasPrefix(file.deletingPathExtension().lastPathComponent + ".unreadable") } ?? []
         expect("an unreadable file is set aside", broken.all.isEmpty && kept.count == 1)
         kept.forEach { try? FileManager.default.removeItem(at: file.deletingLastPathComponent().appending(path: $0)) }
+        petChats = PetChats(file: file)
+        checkMemoryBubble(shot: shot, expect: expect)
+    }
+
+    /// Telling her to remember, forget and list things, in her bubble. Asks no model.
+    private func checkMemoryBubble(shot: (String) -> Void, expect: (String, Bool) -> Void) {
+        let file = FileManager.default.temporaryDirectory.appending(path: "codecat-memories-\(UUID().uuidString).json"), was = memories
+        memories = Memories(file: file)
+        defer { memories = was; try? FileManager.default.removeItem(at: file) }
+        startPetTalk(); send("Remember that my sister is Amy")
+        expect("\"remember that\" is kept right away", memories.all.map(\.text) == ["My sister is Amy"] && !bubble.model.busy && bubble.model.offers.map(\.title) == ["Undo"])
+        expect("and the chat keeps what was said", petChats.current(for: sprites.name)?.turns.last?.asked == "Remember that my sister is Amy")
+        shot("memory-kept")
+        bubble.model.offers.first?.act()
+        expect("Undo takes it back", memories.all.isEmpty && bubble.model.offers.isEmpty)
+        memories.add("My sister is Amy"); memories.add("I'm vegetarian")
+        send("What do you remember about me?")
+        expect("she lists what she knows, with a button to the list", bubble.model.answer.contains("Amy") && bubble.model.offers.map(\.title) == ["Open My List"])
+        shot("memory-list")
+        send("forget my sister")
+        expect("\"forget\" forgets", memories.all.map(\.text) == ["I'm vegetarian"])
+        bubble.model.offers.first?.act()
+        expect("and Undo brings it back", memories.all.map(\.text) == ["My sister is Amy", "I'm vegetarian"])
+        bubble.model.offers = []; bubble.model.answer = "Lentil soup, with plenty of cumin."
+        bubble.model.noted = .init(text: "I'm vegetarian") {}
+        shot("memory-noted")
+        closeBubble()
+        expect("the note under her answer goes with the bubble", bubble.model.noted == nil)
     }
 
     /// Asks Apple's model for real: `--check-talk DIR pet`. She has to remember after the chat is loaded from its file.
@@ -1789,6 +1818,7 @@ extension Pet {
         }
         talkToPet()
         guard talkingToPet else { return print("FAIL can't talk:", bubble.model.answer) }
+        store.set(false, forKey: Memories.key) // just the chats first
         await say("My favorite color is teal. Reply in one short sentence.")
         send("/exit")
         petChats = PetChats(file: FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(getpid()).json"))
@@ -1798,6 +1828,14 @@ extension Pet {
         send("/new")
         await say("What is my favorite color? If I haven't told you, say unknown.")
         print(bubble.model.answer.lowercased().contains("teal") ? "FAIL" : "ok  ", "a new chat starts clean")
+        store.set(true, forKey: Memories.key)
+        await say("My favorite color is teal. Reply in one short sentence.")
+        for _ in 0..<100 where memories.all.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+        print(bubble.model.noted != nil && memories.all.map(\.text) == ["My favorite color is teal"] ? "ok  " : "FAIL", "keeps what was said in passing, and shows it")
+        send("/new")
+        await say("What is my favorite color? One word.")
+        print(bubble.model.answer.lowercased().contains("teal") ? "ok  " : "FAIL", "and knows it in a new chat")
+        memories.deleteAll(); store.removeObject(forKey: Memories.key)
         petChats.deleteAll()
         exit(0)
     }

@@ -28,6 +28,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { exit(await Router.selfCheck(Array(args.dropFirst(i + 1))) ? 0 : 1) }
             return
         }
+        if let i = args.firstIndex(of: "--check-memory") {
+            Task { exit(await Memories.selfCheck(Array(args.dropFirst(i + 1))) ? 0 : 1) }
+            return
+        }
         if let i = args.firstIndex(of: "--check-hands") {
             Task { await Reach.selfCheck(Array(args.dropFirst(i + 1))) }
             return
