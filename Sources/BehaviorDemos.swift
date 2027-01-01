@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The Demo buttons beside the behaviors in Settings > General, and beside Browse along with you in Advanced. Each one shows the behavior once, right now,
+/// The Demo buttons beside the behaviors in Settings > General, and under Automation's ⓘ in Advanced. Each one shows the behavior once, right now,
 /// even with its switch off. None needs a permission, except the music one, which asks the music app to shuffle:
 /// the Mac asks once about controlling it, and only when that button is pressed.
 enum BehaviorDemo { case purr, notice, call, music, thought, browse, video }
