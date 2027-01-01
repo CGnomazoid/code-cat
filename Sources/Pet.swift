@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreAudio
 import FoundationModels
 import UniformTypeIdentifiers
@@ -90,12 +91,17 @@ final class Pet: NSObject, NSWindowDelegate {
         : FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(getpid()).json")) // the checks never touch yours
     var lookingShown = false  // her bubble says "Searching…" until the answer starts
     var pendingAction: ((Bool) -> Void)?  // an action waiting on Do It or Not Now
+    var onTask = false   // clicking or typing for you: she stays where the work is
+    var tiny = false, shrunk: CGFloat = 1   // pointer-sized for a task, and how far along she is; see Tiny.swift
+    var workBubble: (feet: CGPoint, cat: CGSize)?   // where her bubble stays meanwhile
+    lazy var watchers = Watchers(pet: self)
+    lazy var teacher = Teacher(pet: self)
 
     // The window is wide and mostly empty so the text box can slide sideways near a screen edge.
     let windowWidth: CGFloat = 700
     private(set) var barSpace: CGFloat = 46
     var scale: CGFloat
-    var catSize: CGSize { CGSize(width: 96 * scale, height: 104 * scale) }
+    var catSize: CGSize { CGSize(width: 96 * scale * shrunk, height: 104 * scale * shrunk) }
     /// How far below a window's top edge her picture ends when she sits on it, so her paws are on the edge and her tail hangs over.
     var sink: CGFloat { (catSize.height * 0.09).rounded() }
 
@@ -118,7 +124,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var eyesClosed = false
     var nextEyes = 0.0
     var run: Run?
-    var lastTick = 0.0
+    var lastTick = 0.0, lastSize = 0.0
     var dozing = false               // stays that way until she's clicked, carried, called or needed
     var scene: Scene?                // licking, yawning, sleeping
     struct Scene { let name: String; let strip: Sprites.Strip; let loopFrom: Int?; var at = 0 }
@@ -223,7 +229,7 @@ final class Pet: NSObject, NSWindowDelegate {
         sprites.paint(Hand(store))
         BubblePaint.shared.load(store)
         cat.setAccessibilityLabel(sprites.name)
-        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "menuBar": false, "thoughts": true, "perch": true, "hideFullScreen": true, FullScreen.key: FullScreen.defaultSkip, "autoSend": true])
+        store.register(defaults: ["purr": true, "notice": true, "calls": true, "music": true, "menuBar": false, "thoughts": true, "perch": true, "hideFullScreen": true, FullScreen.key: FullScreen.defaultSkip, "autoSend": true, "offerExplain": true])
         DesktopApp.settings = store
         if store == .standard { Advanced.carryOver(store) } else { store.set(false, forKey: "perch"); fullScreenApp = { _ in nil } } // the checks turn these on where they test them
         root.addSubview(cat)
@@ -232,6 +238,8 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.onDown = { [weak self] in
             self?.dragging = true
             self?.stopRunning()
+            Reach.stop() // clicking her stops whatever she's doing on your Mac
+            if self?.teacher.recording == true { self?.teacher.finish(save: true) } // or ends a lesson she's watching
         }
         cat.onDrag = { [weak self] dx in
             guard let self else { return }
@@ -251,6 +259,7 @@ final class Pet: NSObject, NSWindowDelegate {
                 self.savePosition()
                 self.roaming.placed = self.now
                 self.play(.jump)
+                self.offerExplain() // dropped on a window: What's This?
             } else {
                 if self.openWaitingSession() { return }
                 self.strokes.begin(at: self.now)
@@ -328,6 +337,7 @@ final class Pet: NSObject, NSWindowDelegate {
         bubble.model.deleteChats = { [weak self] in self?.deletePetChats() }
         panel.orderFrontRegardless()
         play(.wave)
+        Reach.setUp(self)
 
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         t.tolerance = 0.008
@@ -361,7 +371,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// The nearest spot to `p` where all of her fits.
     func fit(_ p: CGPoint, in a: NSRect) -> CGPoint {
         let half = catSize.width / 2
-        return CGPoint(x: min(max(p.x, a.minX + half), a.maxX - half), y: min(max(p.y, a.minY + barSpace), a.maxY - catSize.height))
+        return CGPoint(x: min(max(p.x, a.minX + half), a.maxX - half), y: min(max(p.y, a.minY + (tiny ? 0 : barSpace)), a.maxY - catSize.height))
     }
 
     func move(feet p: CGPoint) { panel.setFrameOrigin(CGPoint(x: p.x - windowWidth / 2, y: p.y - barSpace)) }
@@ -554,7 +564,8 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     /// Asks a model that answers in her bubble. The text box stays open for a follow-up.
-    func ask(_ text: String, onFinished: ((String?, Error?) -> Void)? = nil) {
+    /// `context` goes to the model with the question but isn't shown or kept, like the words of a window she was asked about.
+    func ask(_ text: String, context: String? = nil, onFinished: ((String?, Error?) -> Void)? = nil) {
         stopDictation()
         bar.setText("")
         let picture = bar.picture
@@ -576,7 +587,7 @@ final class Pet: NSObject, NSWindowDelegate {
         bubble.open()
         play(.paw, loop: true)
         lookingShown = false
-        chat?.ask(text, picture: picture, as: sprites.name, onLooking: { [weak self] line in
+        chat?.ask(context.map { text + "\n\n" + $0 } ?? text, picture: picture, as: sprites.name, onLooking: { [weak self] line in
             guard let self, self.pendingAction == nil, self.bubble.model.busy, self.bubble.model.answer.isEmpty || self.lookingShown else { return }
             self.lookingShown = true
             self.bubble.model.answer = line
@@ -587,6 +598,7 @@ final class Pet: NSObject, NSWindowDelegate {
             self.bubble.model.answer = all
         }, onEnd: { [weak self] problem in
             guard let self else { return }
+            Reach.finish()
             self.bubble.model.busy = false
             if problem == nil { self.keepAnswer() }
             if problem == nil, let log = self.chat?.log { self.bubble.model.offers = Self.lookupOffers(log) }
@@ -614,6 +626,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Stop, partway through an answer: what's there stays, and so does the chat.
     func stopAnswer() {
         endVoiceMode()
+        Reach.stop(); Reach.finish()
         pendingAction?(false)
         if !lookingShown { keepAnswer() }
         chat?.stop(at: lookingShown ? "" : bubble.model.answer) // a "Searching…" line isn't part of her answer
@@ -622,6 +635,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func closeBubble() {
+        Reach.stop(); Reach.finish()
         pendingAction?(false)
         chat?.cancel()
         chat = nil
@@ -1000,12 +1014,22 @@ final class Pet: NSObject, NSWindowDelegate {
         case .music: break // the Mac asks the first time she listens
         case .browse: askBrowser() // the Mac asks about the browser in front, or one that's open
         case .actions: break // the Mac asks about System Events the first time she switches Dark Mode
+        case .read, .hands: if !AX.everywhere { askForHands() } // she works in whatever app they're in
         }
+    }
+
+    /// For Read what's on screen and Click and type for you: the Mac's own question, then the Accessibility list with a card beside it.
+    func askForHands() {
+        AX.askForEverywhere()
+        askForAccess(to: nil, to: "work in your apps")
     }
 
     /// Opens the right page of System Settings, with a card beside it showing what to switch on.
     func askForAccess() {
-        AccessGuide.show(for: brain.app ?? .claude, cat: sprites.hasGaze ? sprites.gaze(14) : sprites.frame(.idle, 0)) { [weak self] in self?.play(.jump) }
+        askForAccess(to: brain.app ?? .claude, to: "press Send for you")
+    }
+    func askForAccess(to app: DesktopApp?, to job: String) {
+        AccessGuide.show(for: app, to: job, cat: sprites.hasGaze ? sprites.gaze(14) : sprites.frame(.idle, 0)) { [weak self] in self?.play(.jump) }
     }
 
     // MARK: Animation
@@ -1047,8 +1071,8 @@ final class Pet: NSObject, NSWindowDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         sprite.contents = image
-        sprite.shadowRadius = 3 * scale
-        sprite.shadowOffset = CGSize(width: 0, height: -2 * scale)
+        sprite.shadowRadius = 3 * scale * shrunk
+        sprite.shadowOffset = CGSize(width: 0, height: -2 * scale * shrunk)
         // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
         let s = catSize
         sprite.frame = petting ? CGRect(x: s.width * 17 / 192, y: s.height * 0.011, width: s.width * 0.97, height: s.height * 0.97)
@@ -1102,7 +1126,9 @@ final class Pet: NSObject, NSWindowDelegate {
         checkClaude(t)
         checkFullScreen(t)
         updateDropTarget(t, mouse: mouse)
-        bubble.place(feet: feet, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY))
+        updateSize(min(max(t - lastSize, 0), 0.1)); lastSize = t
+        if let b = workBubble { bubble.place(feet: b.feet, cat: b.cat, in: screenArea(at: b.feet)) }
+        else { bubble.place(feet: feet, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)) }
         updateThought(t)
         updateToy(t)
         updateGoingHome(t)
@@ -1303,6 +1329,35 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         if canAskForThought { add("Any Thoughts?", #selector(askForThought), to: m) }
         add("Talk to \(sprites.name)…", #selector(talkToPet), to: m)
+        if Reach.busy { add("Stop", #selector(stopTask), to: m) }
+        if canExplain { add("What's This?", #selector(explainFrontWindow), to: m) }
+        if Advanced.ready(.hands, store) || teacher.recording {
+            let lessons = NSMenu(), saved = Lessons.saved()
+            for l in saved {
+                add(l.name, #selector(runLesson(_:)), to: lessons)
+                lessons.items.last?.representedObject = l.id.uuidString
+            }
+            if !saved.isEmpty { lessons.addItem(.separator()) }
+            add(teacher.recording ? "Done Teaching" : "Teach Me Something…", #selector(toggleTeaching), to: lessons)
+            if !saved.isEmpty {
+                let forget = NSMenu()
+                for l in saved {
+                    add(l.name, #selector(forgetLesson(_:)), to: forget)
+                    forget.items.last?.representedObject = l.id.uuidString
+                }
+                lessons.addItem(withTitle: "Forget", action: nil, keyEquivalent: "").submenu = forget
+            }
+            m.addItem(withTitle: "Lessons", action: nil, keyEquivalent: "").submenu = lessons
+        }
+        if !watchers.all.isEmpty {
+            let watching = NSMenu()
+            for w in watchers.all {
+                add("Stop Watching \(w.says)", #selector(stopWatch(_:)), to: watching)
+                watching.items.last?.representedObject = w.id.uuidString
+            }
+            if watchers.all.count > 1 { watching.addItem(.separator()); add("Stop All", #selector(stopAllWatches), to: watching) }
+            m.addItem(withTitle: "Watching", action: nil, keyEquivalent: "").submenu = watching
+        }
         m.addItem(.separator())
         if canListen {
             add("React to This Music…", #selector(listenToMusic), to: m)
@@ -1364,8 +1419,10 @@ final class Pet: NSObject, NSWindowDelegate {
             #selector(openWelcome): "sparkles", #selector(addPet): "plus", #selector(sharePet): "square.and.arrow.up", #selector(writeThoughts): "pencil.line",
             #selector(openPhone): "iphone", #selector(showPets): "folder", #selector(showWaiting): "terminal", #selector(checkForUpdates): "arrow.down.circle",
             #selector(unloadLocalModel): "eject", #selector(openAdvanced): "wand.and.sparkles", #selector(openSettings): "gearshape",
-            #selector(supportDeveloper): "heart", #selector(tuckAway): "menubar.arrow.up.rectangle", #selector(quit): "power"]
-        let folders = ["Play With Me": "pawprint", "Where Should I Sit?": "macwindow", "Assistant": "bubble.left", "Choose Pet": "cat"]
+            #selector(supportDeveloper): "heart", #selector(tuckAway): "menubar.arrow.up.rectangle", #selector(quit): "power",
+            #selector(stopTask): "stop.circle", #selector(explainFrontWindow): "questionmark.circle", #selector(toggleTeaching): "graduationcap",
+            #selector(runLesson(_:)): "play", #selector(forgetLesson(_:)): "xmark", #selector(stopWatch(_:)): "eye.slash", #selector(stopAllWatches): "eye.slash"]
+        let folders = ["Play With Me": "pawprint", "Where Should I Sit?": "macwindow", "Assistant": "bubble.left", "Choose Pet": "cat", "Lessons": "list.bullet.rectangle", "Watching": "eye", "Forget": "trash"]
         for i in m.items where i.image == nil {
             if let b = (i.representedObject as? String).flatMap(Brain.init(rawValue:)), i.action == #selector(chooseBrain(_:)) {
                 i.image = (BrainArt.image(b)?.copy() as? NSImage) ?? NSImage(systemSymbolName: b.icon, accessibilityDescription: nil)
@@ -1391,6 +1448,7 @@ final class Pet: NSObject, NSWindowDelegate {
         settings.close() // opens fresh, on the right tab
         showSettings(tab: SettingsView.Page.advanced.rawValue)
     }
+    @objc func stopTask() { Reach.stop() }
     @objc func supportDeveloper() { NSWorkspace.shared.open(Support.page) }
 
     func resize(to size: Double) {
@@ -1548,6 +1606,7 @@ final class Pet: NSObject, NSWindowDelegate {
             makePet: { [weak self] in self?.openWelcome() },
             restartGuide: { [weak self] in self?.restartWelcome() },
             allowAccess: { [weak self] in self?.askForAccess() }, allowScreen: { [weak self] in self?.askForScreen() },
+            allowHands: { [weak self] in self?.askForHands() }, teach: { [weak self] in self?.startTeaching() },
             turnOn: { [weak self] in self?.turnOn($0) },
             updates: updates, update: { [weak self] in self?.updateNow() },
             dev: devActions), tab: tab)

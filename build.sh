@@ -1,6 +1,6 @@
 #!/bin/zsh
 # ./build.sh            build "Code Cat.app"
-# ./build.sh check DIR [AUDIO]  build, draw each state to PNGs in DIR, transcribe AUDIO
+# ./build.sh check DIR [AUDIO]  build, run every part of --check with pictures in DIR, transcribe AUDIO. For small changes use ./check.sh
 set -e
 cd "$(dirname "$0")"
 [[ -n "$CC_NESTED" ]] || { export CC_STEPS=4 CC_STEP=0; }
@@ -64,6 +64,7 @@ cat > "$A/Info.plist" <<'P'
 <key>NSAudioCaptureUsageDescription</key><string>Code Cat listens to your music app only to follow the beat and how loud it gets, so your pet can bob along. Nothing is recorded.</string>
 <key>NSMicrophoneUsageDescription</key><string>Code Cat listens only while you dictate. Your speech is turned into text on this Mac.</string>
 <key>NSAppleEventsUsageDescription</key><string>Code Cat asks your music app to shuffle only when you press Demo next to Bob along when music plays. With Browse along with you on, it asks your browser only for the address of the page in front, so your pet can browse the same site on its phone. With Do things on your Mac on, it asks System Events to switch Dark or Light Mode, and Music to play, pause or skip, only when you say yes.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Code Cat looks in Downloads only when you ask your pet to tell you when a download finishes. It only reads the file names.</string>
 <key>NSAppleMusicUsageDescription</key><string>With Do things on your Mac on, Code Cat plays songs from Apple Music when you ask your pet for one that isn't in your library.</string>
 </dict></plist>
 P

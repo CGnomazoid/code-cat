@@ -27,6 +27,8 @@ struct SettingsActions {
     var restartGuide: () -> Void
     var allowAccess: () -> Void
     var allowScreen: () -> Void
+    var allowHands: () -> Void = {}
+    var teach: () -> Void = {}
     /// Turns on an Advanced feature, which is when the Mac asks for its permission.
     var turnOn: (Advanced.Feature) -> Void
     var updates: Updates
@@ -290,6 +292,9 @@ private struct AdvancedSettings: View {
     @AppStorage("beat") private var beat = false
     @AppStorage("advBrowse") private var browse = false
     @AppStorage("advActions") private var macActions = false
+    @AppStorage("advRead") private var read = false
+    @AppStorage("advHands") private var hands = false
+    @AppStorage("offerExplain") private var offerExplain = true
     @AppStorage("autoSend") private var autoSend = true
     @AppStorage("music") private var music = true
     @AppStorage("brain") private var brain = Brain.claude
@@ -330,6 +335,18 @@ private struct AdvancedSettings: View {
             feature(.actions, $macActions) {} footer: {
                 Text("Right-click \(g.her) and choose Talk to, then ask, like \"open youtube.com\", \"play my Focus playlist\" or \"run Movie Night\". \(g.She) picks from a short list and says what \(g.she) did. Before running a shortcut, \(g.she) shows its name and waits for Do It, since a shortcut can do anything. Shortcuts must already be in your Shortcuts app. Nothing is deleted, sent or bought, unless one of your shortcuts does that. Checks like disk space and battery work even with this off.")
             }
+            feature(.read, $read) {
+                if read { Toggle("Offer to explain a window when I drop \(g.her) on it", isOn: $offerExplain) }
+            } footer: {
+                Text("Ask \(g.her) \"where's Export?\" or \"what does this window say?\". Right-click \(g.her) and choose What's This? for the window you're in. Without this, and with Peek at the screen on, \(g.she) finds words by reading a screenshot instead. Password boxes are never read.")
+            }
+            feature(.hands, $hands) {
+                if hands, allowed.contains(.hands) {
+                    ButtonRow("Lessons") { Button("Teach a Task…") { actions.teach() } }
+                }
+            } footer: {
+                Text("Ask, like \"click Export\", \"choose File > Duplicate\", \"type hello in the search box\", \"press command+s\" or \"put Safari on the left half\". \(g.She) runs over, lights up what \(g.she)'ll press, and asks first before anything that sends, deletes, buys or quits. Press Escape or click \(g.her) to stop. \(g.She) stays out of password and permission windows. Without this, \(g.she) points instead of clicking. What you type while teaching \(g.her) is kept in the lesson, on this Mac only; password boxes are skipped.")
+            }
             Section {
                 ButtonRow("Welcome guide") {
                     Button("Start Over…") { askToRestart = true }
@@ -345,7 +362,7 @@ private struct AdvancedSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [press, screen, beat, browse, macActions, autoSend]) { actions.toggled() }
+        .onChange(of: [press, screen, beat, browse, macActions, read, hands, autoSend]) { actions.toggled() }
         .task(id: brain) {
             while !Task.isCancelled {
                 let now = Set(Advanced.Feature.allCases.filter { $0 == .press ? app.trusted : Advanced.allowed($0) })
@@ -363,7 +380,11 @@ private struct AdvancedSettings: View {
             }
             if on.wrappedValue, ![.music, .browse, .actions].contains(f) {
                 ButtonRow(f == .press ? "Accessibility for \(app.name)" : f.permission) {
-                    if allowed.contains(f) { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    if [.read, .hands].contains(f), AX.asksPerApp, !AX.everywhere {
+                        Text(AXIsProcessTrusted() ? "Only some apps" : "Not allowed yet").foregroundStyle(.secondary)
+                        Button("Allow…") { allow(f) }
+                    }
+                    else if allowed.contains(f) { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     else { Button("Allow…") { allow(f) } }
                 }
             }
@@ -375,6 +396,7 @@ private struct AdvancedSettings: View {
         switch f {
         case .press: actions.allowAccess()
         case .screen: actions.allowScreen()
+        case .read, .hands: actions.allowHands()
         case .dictation, .music, .browse, .actions: break
         }
     }
@@ -484,6 +506,7 @@ private struct BrainSettings: View {
     @Environment(\.palette) private var palette
     @AppStorage("serverURL") private var serverURL = ""
     @AppStorage("serverModel") private var serverModel = ""
+    @AppStorage(ServerHands.key) private var serverHands = false
     @State private var key = ""
     @State private var models: [String] = []
     @State private var status: String?
@@ -522,6 +545,11 @@ private struct BrainSettings: View {
                         else { Picker("Available models", selection: $serverModel) { ForEach(models, id: \.self) { Text($0).tag($0) } }.labelsHidden().tint(palette.accent) }
                     }
                 } footer: { Text(status ?? "Your messages go to this server. The key is kept in your Keychain.") }
+                Section {
+                    Toggle("Let it use your Mac", isOn: $serverHands)
+                } footer: {
+                    Text("This model can then do what's switched on in Settings > Advanced, like Read what's on screen and Click and type for you. The words in windows it reads go to this server. Your pet still asks before anything that sends, deletes, buys or quits, and Escape stops it.")
+                }
             }
             if brain.app == nil {
                 Section {

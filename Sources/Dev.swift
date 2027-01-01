@@ -71,6 +71,7 @@ struct DevActions {
     var think: () -> Void
     var findSpot: () -> Void
     var nap: () -> Void
+    var showOff: () -> Void
     var facts: () -> String
 }
 
@@ -144,6 +145,9 @@ struct DevSettings: View {
                     Button("Find a Spot") { actions.findSpot() }
                     Button("Nap on a Window") { actions.nap() }
                 }
+                row("Computer use", "\(g.She) looks up a word, writes it down in TextEdit and arranges the windows, all from plain requests, and checks each one. Press Escape to stop.") {
+                    Button("Show Off") { actions.showOff() }
+                }
                 row("Claude Code") {
                     Button("Finished") { actions.hear("done") }
                     Button("Failed") { actions.hear("failed") }
@@ -211,10 +215,16 @@ extension Pet {
                 let p = Process()
                 p.executableURL = URL(filePath: "/usr/bin/tccutil")
                 p.arguments = ["reset", "All", Reset.bundleID]
-                do { try p.run(); p.waitUntilExit() } catch {}
-                for f in Advanced.Feature.allCases { UserDefaults.standard.set(false, forKey: f.rawValue) } // back to needing none
+                do {
+                    try p.run(); p.waitUntilExit()
+                    if p.terminationStatus != 0 { record.error("resetting permissions: tccutil ended with \(p.terminationStatus)") }
+                } catch { record.error("resetting permissions: \(error.localizedDescription, privacy: .public)") }
+                for f in Advanced.Feature.allCases {
+                    UserDefaults.standard.set(false, forKey: f.rawValue) // back to needing none
+                    UserDefaults.standard.removeObject(forKey: f.rawValue + "Asked")
+                }
                 UserDefaults.standard.set(true, forKey: "advancedSetUp")
-                for k in ["browseOffered", "browseAsked"] { UserDefaults.standard.removeObject(forKey: k) } // so the offer and the Mac's question come again
+                for k in ["askedForScreen", "guideWaiting", "browseOffered", "browseAsked"] { UserDefaults.standard.removeObject(forKey: k) } // so each offer and the Mac's questions come like the first time
                 Reset.relaunch()
             },
             guide: { [weak self] page in self?.restartWelcome(); self?.welcome.model?.page = page },
@@ -233,6 +243,7 @@ extension Pet {
             think: { [weak self] in self?.think(anyway: true) },
             findSpot: { [weak self] in self?.findSpotNow() },
             nap: { [weak self] in self?.napNow() },
+            showOff: { [weak self] in if let self { Task { await ShowOff.perform(self) } } },
             facts: { [weak self] in
                 guard let self else { return "" }
                 let i = Bundle.main.infoDictionary ?? [:]

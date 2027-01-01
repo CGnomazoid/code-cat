@@ -97,7 +97,11 @@ enum MacActions {
             guard let app = findApp(d) else { return nil }
             let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
             return Plan(says: "Open \(name)") {
-                NSWorkspace.shared.openApplication(at: app, configuration: .init())
+                guard let a = try? await NSWorkspace.shared.openApplication(at: app, configuration: .init()) else { return "\(name) didn't open." }
+                // Until it's in front, or her next step would land in the app that was there before.
+                for _ in 0..<50 where !(a.isFinishedLaunching && NSWorkspace.shared.frontmostApplication?.processIdentifier == a.processIdentifier) {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
                 return "Opened \(name)."
             }
         case .openWebsite:
@@ -332,6 +336,8 @@ struct CheckMacTool: Tool {
 struct MacActionTool: Tool {
     let gate: ActionGate
     let log: LookupLog
+    /// For a model on a server, which may have read something in a window that wants to be sent off in an address.
+    var asksForWebsites = false
     let name = "macAction"
     static let about = "Does one thing on this Mac: open an app, a website or part of System Settings, show a folder, Dark or Light Mode, volume, control Music, or run one of their shortcuts (which can set Home scenes)."
     var description: String { Self.about }
@@ -342,6 +348,10 @@ struct MacActionTool: Tool {
         var detail: String
     }
     func call(arguments: Arguments) async throws -> String {
+        // "press command+s" sometimes lands here. A shortcut is never an app's name.
+        if let k = Keys.parse(arguments.detail), !k.flags.isEmpty { return await ScreenTool.pressKeys(arguments.detail, log) }
+        if case .openApp = arguments.action { await MainActor.run { Reach.didOpen = true } }
+        if let r = await Reach.rehearsal { return r("macAction \(arguments.action) “\(arguments.detail)”") }
         let kind: MacActions.Kind = switch arguments.action {
         case .openApp: .openApp
         case .openWebsite: .openWebsite
@@ -365,7 +375,7 @@ struct MacActionTool: Tool {
             }
             return "Couldn't find \"\(arguments.detail)\" to do that with. Ask them what they meant."
         }
-        if plan.asks {
+        if plan.asks || (asksForWebsites && kind == .openWebsite) {
             guard await gate.confirm(plan.says) else { return "They said not now, so nothing was done. Don't try again unless they ask." }
         } else {
             log.onLooking(plan.says + "…")

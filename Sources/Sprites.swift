@@ -3,6 +3,7 @@ import AppKit
 
 /// Rows of a pet sheet, top to bottom. The sheet is 8 columns of 192x208 cells.
 /// Rows 9 and 10, when present, are sixteen gaze directions clockwise from straight up.
+/// Full sheets add four rows of turns and three rows for grooming, yawning and sleep.
 /// ChatGPT's version 3 sheets have 17 rows: four frames per animation, a neutral gaze pose in row 0
 /// column 6, and six more running directions at the end, which aren't used here.
 enum Anim: Int, CaseIterable {
@@ -24,15 +25,15 @@ final class Sprites {
 
     private var neutral: CGImage?   // facing you, drawn to match the gaze poses
 
-    var hasGaze: Bool { frames.count >= 11 }
+    private(set) var hasGaze = false
     private var isVersion3: Bool { frames.count == 17 }
     /// Seconds per frame. Version 3 has half the frames, so each stays up longer.
     func pace(_ a: Anim) -> Double { a.frameTime * (isVersion3 ? 1.6 : 1) }
     var hasPettingArt: Bool { !petting.isEmpty }
     private(set) var hand = Hand.drawn
     /// Every picture with the hand in it, in the order of hand-mask.png.
-    var handFrames: [CGImage] { petting.flatMap { $0 } + (moments.last ?? []) }
-    var hasMorePetting: Bool { !moments.isEmpty }
+    var handFrames: [CGImage] { petting.flatMap { $0 } + (hasMorePetting ? moments[3] : []) }
+    var hasMorePetting: Bool { moments.count == 4 }
 
     static func astra() throws -> Sprites {
         guard let main = Bundle.main.url(forResource: "spritesheet", withExtension: "png"),
@@ -60,8 +61,14 @@ final class Sprites {
         petting = p; hand = h
     }
 
-    /// The same pet with only its main sheet, like the ones people bring.
-    func plain() -> Sprites { let s = Sprites(name: name); s.frames = frames; s.counts = counts; return s }
+    /// The same pet with only the original animations and gaze poses.
+    func plain() -> Sprites {
+        let s = Sprites(name: name)
+        s.frames = frames
+        s.counts = counts
+        s.hasGaze = hasGaze
+        return s
+    }
     private init(name: String) { self.name = name }
 
     convenience init(sheet: URL, name: String) throws {
@@ -71,10 +78,19 @@ final class Sprites {
 
     init(picture: Data, name: String) throws {
         self.name = name
-        let (cells, filled) = try Self.cut(CGImageSourceCreateWithData(picture as CFData, nil), rows: [17, 11, 9])
+        let (cells, filled) = try Self.cut(CGImageSourceCreateWithData(picture as CFData, nil), rows: [18, 17, 11, 9])
         frames = cells
+        hasGaze = cells.count >= 11 && filled[9...10].joined().allSatisfy { $0 }
         // Rows can be shorter than eight frames; the rest of the row is empty.
         counts = filled.map { ($0.lastIndex(of: true) ?? -1) + 1 }
+        if frames.count == 18 {
+            turns = (11...14).map { row in
+                zip(cells[row], filled[row]).map { $1 ? $0 : nil }
+            }
+            if filled[15...17].joined().allSatisfy({ $0 }) {
+                moments = Array(cells[15...17])
+            }
+        }
         if isVersion3 {
             counts = filled.map { ($0.prefix(4).lastIndex(of: true) ?? -1) + 1 }
             if filled[0][6] { neutral = cells[0][6] }
@@ -92,7 +108,7 @@ final class Sprites {
         let shape = Double(raw.height) / Double(raw.width)
         guard raw.width >= 768, raw.width <= 8192,
               let rows = options.first(where: { abs(shape / (Double($0) * 208 / 1536) - 1) < 0.01 }) else {
-            throw PetProblem(errorDescription: "This picture is the wrong shape. A pet sheet is 1536 × 2288 pixels, and this is \(raw.width) × \(raw.height).")
+            throw PetProblem(errorDescription: "This picture is the wrong shape. A full pet sheet is 1536 × 3744 pixels, and this is \(raw.width) × \(raw.height).")
         }
         let w = 1536, h = rows * 208
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -165,7 +181,7 @@ final class Sprites {
         return CGRect(x: Double(l) / Double(w), y: Double(h - chin) / Double(h), width: Double(r - l + 1) / Double(w), height: Double(chin - top) / Double(h))
     }()
 
-    // MARK: Astra's extra moments, each frame with how long it stays
+    // MARK: Extra moments, each frame with how long it stays
 
     typealias Strip = [(image: CGImage, time: Double)]
 
@@ -178,7 +194,7 @@ final class Sprites {
     var yawn: Strip? { strip(1, [(1, 0.2), (2, 0.2), (3, 0.5), (4, 0.55), (5, 0.28), (6, 0.4)]) }
     var lieDown: Strip? { strip(2, [(0, 0.6), (1, 0.35), (2, 0.6), (3, 0.6)]) }
     var asleep: Strip? { strip(2, [(4, 0.9), (5, 0.5), (6, 0.8), (7, 0.5)]) }
-    var pat: Strip? { strip(3, [(4, 0.3), (5, 0.3), (6, 0.35), (7, 0.7), (6, 0.25)]) }
+    var pat: Strip? { hasMorePetting ? strip(3, [(4, 0.3), (5, 0.3), (6, 0.35), (7, 0.7), (6, 0.25)]) : nil }
     var getUp: Strip? { strip(2, [(3, 0.18), (2, 0.2), (1, 0.16)]) }
 
     /// A pet missing a row falls back to sitting.

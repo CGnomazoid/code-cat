@@ -6,20 +6,24 @@ import ApplicationServices
 ///
 /// macOS 27.3 replaced the Accessibility list of switches with "System & App Protection Override":
 /// a + button, then a choice between a few apps ("Choose Apps", nothing scary) and the whole Mac ("Override System Protections",
-/// a red page with five OK buttons). The card asks for the few, and says how to get back from the red page. Older Macs get the old steps.
+/// a red page with five OK buttons). Paste and send only needs the few, so its card says how to get back from the red page.
+/// Reading, clicking and typing work in whatever app they're in, so that card asks for the whole Mac, and says what it means.
+/// Older Macs get the old steps.
 @MainActor
 enum AccessGuide {
     private static var guide: Guide?
 
-    static func show(for app: DesktopApp, cat: CGImage?, onGranted: @escaping () -> Void) {
+    /// Without an app, it's for every app.
+    static func show(for app: DesktopApp?, to job: String, cat: CGImage?, onGranted: @escaping () -> Void) {
+        if guide?.app?.bundleID != app?.bundleID { dismiss() } // about another app
         if let guide {
             guide.onGranted = onGranted
             guide.openSettings()
             return
         }
-        let access = Access(apps: [app]) // only the one she's talking to
+        let access = Access(apps: app.map { [$0] } ?? []) // only the one she's talking to
         if access.state == .full { return onGranted() }
-        let g = Guide(cat: cat, access: access, onGranted: onGranted)
+        let g = Guide(cat: cat, access: access, job: job, onGranted: onGranted)
         guide = g
         g.onEnd = { guide = nil }
         g.start()
@@ -28,8 +32,8 @@ enum AccessGuide {
     static func dismiss() { guide?.end() }
 
     /// The card by itself, for the checks.
-    static func picture(for app: DesktopApp, cat: CGImage?, perApp: Bool) -> (png: Data?, words: String) {
-        let c = GuideCard(cat: cat, apps: [app], perApp: perApp)
+    static func picture(for app: DesktopApp?, cat: CGImage?, perApp: Bool) -> (png: Data?, words: String) {
+        let c = GuideCard(cat: cat, apps: app.map { [$0] } ?? [], job: app == nil ? "work in your apps" : "press Send for you", perApp: perApp)
         c.appearance = NSAppearance(named: .darkAqua)
         c.point(.right, column: 0, row: 60)
         c.layoutSubtreeIfNeeded()
@@ -38,19 +42,30 @@ enum AccessGuide {
         return (rep.representation(using: .png, properties: [:]), c.spoken)
     }
     static var isOpen: Bool { guide != nil }
+
+    /// Where the + is, from the window's left edge (from 27.3).
+    static let plusColumn: CGFloat = 263
+    /// Beside System Settings, never on its list: nobody can tell how long the list is, and the + and − are at its end.
+    /// Without room on either side it covers the right end of the window, which leaves the + and − free.
+    static func beside(_ w: NSRect, box: CGFloat, gap: CGFloat, in room: NSRect) -> (onLeft: Bool, x: CGFloat) {
+        if w.maxX + gap + box <= room.maxX { return (false, w.maxX + gap) }
+        if w.minX - gap - box >= room.minX { return (true, w.minX - gap - box) }
+        return (false, room.maxX - box)
+    }
 }
 
 /// What the person has allowed so far.
 @MainActor
 private struct Access {
     enum State { case none, listed, some, full }
-    let apps: [DesktopApp]
+    let apps: [DesktopApp] // none: every app
 
     static var perApp: Bool { if #available(macOS 27.3, *) { true } else { false } }
 
     var state: State {
         guard AXIsProcessTrusted() else { return .none }
         guard #available(macOS 27.3, *) else { return .full }
+        if apps.isEmpty { return AX.everywhere ? .full : .listed }
         // Here the plain answer is already yes when any one app may be allowed, so ask about ours.
         let ok = apps.filter {
             AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: $0.bundleID] as CFDictionary)
@@ -66,6 +81,7 @@ private final class Guide {
     var onGranted: () -> Void
     var onEnd: () -> Void = {}
     private let access: Access
+    var app: DesktopApp? { access.apps.first }
     private let card: GuideCard
     private let panel: GuidePanel
     private var follow: Timer?
@@ -78,10 +94,10 @@ private final class Guide {
     private var granted = false
     private var announced = false
 
-    init(cat: CGImage?, access: Access, onGranted: @escaping () -> Void) {
+    init(cat: CGImage?, access: Access, job: String, onGranted: @escaping () -> Void) {
         self.access = access
         self.onGranted = onGranted
-        card = GuideCard(cat: cat, apps: access.apps)
+        card = GuideCard(cat: cat, apps: access.apps, job: job)
         panel = GuidePanel(contentRect: NSRect(origin: .zero, size: card.frame.size),
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .floating
@@ -128,7 +144,7 @@ private final class Guide {
         guard !granted else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let state = access.state
-        card.stepOneDone = state != .none
+        card.stepOneDone = state != .none && !access.apps.isEmpty // on the list for a few apps isn't enough for every app
         someSince = state == .some ? someSince ?? now : nil
         // With several AI apps, leave time to add the next one, but one is enough.
         if state == .full || someSince.map({ now - $0 > 15 }) == true { return succeed() }
@@ -202,20 +218,19 @@ private final class Guide {
         }
         let w = t.window, room = screen.visibleFrame.insetBy(dx: 8, dy: 8), box = card.box.frame.size, gap = GuideCard.gutter
         // The + is at the list's left end; before 27.3 the switches were at its right end.
-        let column = Access.perApp ? w.minX + 263 : w.maxX - 50
+        let column = Access.perApp ? w.minX + AccessGuide.plusColumn : w.maxX - 50
         let under = CGPoint(x: Access.perApp ? column - 23 : column + 23 - box.width, y: max(w.minY + 16, room.minY))
         let headerAndTwoApps: CGFloat = 260
-        let fits = w.maxY - headerAndTwoApps >= under.y + box.height + GuideCard.catSpace
+        let fits = !Access.perApp && w.maxY - headerAndTwoApps >= under.y + box.height + GuideCard.catSpace
             && under.x >= room.minX && under.x + box.width <= room.maxX
+        let beside = AccessGuide.beside(w, box: box.width, gap: gap, in: room)
         let side: Side = fits && !aside && t.dialog == nil ? .under
-            : w.maxX + gap + box.width <= room.maxX ? .right
-            : w.minX - gap - box.width >= room.minX ? .left : .under
-        // Beside, it points at a dialog's bottom row of buttons, or where the + is once a long list is scrolled down.
-        let row = t.dialog.map { $0.minY + 34 } ?? w.minY + 34
+            : beside.onLeft ? .left : .right
+        // Beside, it points at a dialog's bottom row of buttons, or just at the window: the + moves with the length of the list.
+        let row = t.dialog.map { $0.minY + 34 } ?? w.midY
         var p = switch side {
         case .under: under
-        case .right: CGPoint(x: w.maxX + gap, y: row - 40)
-        case .left: CGPoint(x: w.minX - gap - box.width, y: row - 40)
+        case .right, .left: CGPoint(x: beside.x, y: t.dialog == nil ? row - box.height / 2 : row - 40)
         }
         p.x = min(max(p.x, room.minX), room.maxX - box.width)
         p.y = min(max(p.y, room.minY), room.maxY - box.height - GuideCard.catSpace)
@@ -244,6 +259,7 @@ private final class GuideCard: NSView {
 
     var onClose: () -> Void = {}
     var onAside: () -> Void = {}
+    private let job: String
     let box = NSView()
     let spoken: String
     private let cat = NSImageView()
@@ -263,7 +279,8 @@ private final class GuideCard: NSView {
         }
     }
 
-    init(cat image: CGImage?, apps: [DesktopApp], perApp asked: Bool? = nil) {
+    init(cat image: CGImage?, apps: [DesktopApp], job: String = "press Send for you", perApp asked: Bool? = nil, listed: Bool = AXIsProcessTrusted()) {
+        self.job = job
         let name = Self.appName, names = apps.map(\.name).joined(separator: " and ")
         let perApp = asked ?? Access.perApp
         // At step 3, + opens a Finder window to find the app in. The installed ones are here to drag in instead.
@@ -272,7 +289,14 @@ private final class GuideCard: NSView {
         } : []
         let one, two, drag: String
         var three: String?, oops: String?
-        if perApp {
+        if perApp, apps.isEmpty {
+            one = listed ? "**\(name)** is in the list for just some apps. Select it, click **−**, then click **+** and pick it again."
+                : "Click **+** under the list and pick **\(name)**."
+            two = "Click **Override System Protections**, not Choose Apps."
+            three = "Your Mac shows a red warning. Read it, and click **OK** on each page only if you're happy with it."
+            oops = "The warning is real: \(name) will be able to read and control every app. It still asks before sending, deleting or buying, and stays out of passwords."
+            drag = "Not in the **+** menu? Pick **Choose App…** and drag this icon into that window."
+        } else if perApp {
             one = "Click **+** under the list and pick **\(name)**."
             two = "Click **Choose Apps**. That way it can only use \(names), not your whole Mac."
             let each = apps.count > 1 ? "each" : "it"
@@ -285,7 +309,7 @@ private final class GuideCard: NSView {
             two = "Not in the list? Drag this icon into it."
             drag = "Drag me into the list"
         }
-        let title = "Let \(name) press Send for you"
+        let title = "Let \(name) \(job)"
         spoken = [title, one, two, three, oops, drag].compactMap { $0 }.joined(separator: ". ").replacingOccurrences(of: "**", with: "")
         numberOne = Self.number(1)
         super.init(frame: .zero)
@@ -397,7 +421,7 @@ private final class GuideCard: NSView {
         let tick = NSImageView(image: Self.symbol("checkmark.circle.fill", 40))
         tick.contentTintColor = Brand.orangeOnDark
         tick.setAccessibilityElement(false)
-        let line = Self.text("\(Self.appName) can press Send and Voice now.", size: 13)
+        let line = Self.text(job.hasPrefix("press Send") ? "\(Self.appName) can press Send and Voice now." : "\(Self.appName) can \(job) now.", size: 13)
         line.alignment = .center
         let message = NSStackView(views: [tick, Self.text("All set!", size: 16, weight: .semibold), line])
         message.orientation = .vertical

@@ -1,6 +1,6 @@
 import AppKit
 
-/// The prompts that have ChatGPT make a pet, and where its app keeps the pet maker.
+/// Pet creation prompts for ChatGPT and Claude.
 enum PetMaker {
     /// ChatGPT's own pet-making skill. It's added the first time someone chooses Create pet.
     static let skill = URL.homeDirectory.appending(path: ".codex/skills/hatch-pet/SKILL.md")
@@ -29,24 +29,56 @@ enum PetMaker {
             .compactMap { $0 }.joined(separator: "\n")
     }
 
-    /// For the ChatGPT app, whose skill knows the layout and saves the pet where Code Cat looks.
+    /// For the ChatGPT app, which can use its pet skill for the design.
     static func prompt(name: String, details: String, style: String, gender: Gender = .unset) -> String {
         """
-        Use $hatch-pet to make a desktop pet from the photo I attached.
+        Use $hatch-pet to design a desktop pet from the photo I attached. For the downloadable Code Cat version, follow the full layout below instead of the skill's shorter sheet. Use code to assemble and verify the PNG.
 
         \(about(name, details, style, gender))
 
-        - Match the photo: same markings, colors, ears, eyes and body shape. If the two sides look different, don't mirror them.
-        - No clothes or accessories unless they're in the photo.
-        - Make the idle animation a slow blink, sitting and facing me, with both eyes fully closed in the third frame.
+        \(layout)
 
-        In pet.json, also add "species" (what kind of animal it is, in a word or two, like hamster) and "description" (one short line about its look and personality).
+        In pet.json, set displayName, spritesheetPath to spritesheet.png and thoughtsPath to thoughts.txt. Also add "species" (what kind of animal it is, in a word or two, like hamster) and "description" (one short line about its look and personality).
 
         THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Save that block as thoughts.txt, next to pet.json."))
 
         \(handOff)
         """
     }
+
+    /// The full sheet keeps the original 11 rows, then adds turns and quiet moments.
+    private static let layout = """
+        Draw one transparent RGBA PNG named spritesheet.png, exactly 1536 × 3744 pixels. Use an 8-column, 18-row grid of 192 × 208 cells. Number rows from 1 at the top, columns from 1 at the left. Fill all 144 cells. Render each pose on its own transparent canvas and paste at x=(column−1)×192, y=(row−1)×208.
+
+        Match the photo’s colors, markings, ears, eyes and body shape. Keep asymmetric markings on the correct side. Only include accessories shown in the photo.
+        Use the same scale throughout. Center the pet, with its feet at y=201 in each cell except when airborne. Leave at least 7 pixels clear around the silhouette. No text, grid, shadows, scenery or props.
+        Keep the sitting body fixed during blinks and head turns. Leave room above and beside the head for Code Cat to tilt it to music.
+
+        Rows 1–9, eight frames each, left to right:
+        1. Sitting facing the viewer. Eyes open, half closed, fully closed, half open, open, open, open, open. Match the head position in columns 1 and 3 exactly.
+        2. Run right in profile, one complete stride.
+        3. Run left in profile, one complete stride, preserving asymmetric markings.
+        4. Sit, raise a front paw, wave twice, lower it.
+        5. Crouch, push off, rise, peak, descend, touch down, crouch, stand.
+        6. Sad: lower ears and head, pause, recover.
+        7. Wait hopefully: sit tall, look up, perk ears, settle.
+        8. Bat with a front paw: reach, swipe, withdraw, repeat.
+        9. Curious: lean forward, sniff twice, settle.
+
+        Rows 10–15 use the same seated pose as row 1 column 1. Turn the head AND aim the eyes toward these screen directions, in column order:
+        10. Up, up slightly right, up-right, right slightly up, right, right slightly down, down-right, down slightly right.
+        11. Down, down slightly left, down-left, left slightly down, left, left slightly up, up-left, up slightly left.
+        12. One third of the way from facing forward to each pose in row 10.
+        13. Two thirds of the way to each pose in row 10.
+        14. One third of the way to each pose in row 11.
+        15. Two thirds of the way to each pose in row 11.
+
+        16. Groom: sit, lift paw, bring to mouth, lick, pull back, lick, lower paw, sit.
+        17. Yawn: sit, squint, open mouth, stretch wide, hold, close mouth, relax, sit.
+        18. Sleep: sit drowsily, crouch, tuck paws, curl up with eyes closed, breathe out, rise slightly, breathe in, settle. Keep the last four poses curled up with eyes shut, changing the chest height subtly for a seamless breathing loop.
+
+        Preview the sheet on a light background. Check the final PNG for transparent margins and all 144 populated cells. Preview the direction rows, the blink and the sleep loop. Fix any missing or misplaced poses before delivery.
+        """
 
     /// The same ending for every maker: one file to download, which Code Cat's Import takes as it is.
     /// Cloud chats can't reach this Mac, and left to themselves they tell people to unzip it into folders with Terminal.
@@ -61,26 +93,10 @@ enum PetMaker {
 
         \(about(name, details, style, gender))
 
-        THE IMAGE: one PNG named spritesheet.png, exactly 1536 x 2288 pixels, with a transparent background. It's a grid of 8 columns and 11 rows. Every cell is 192 x 208 pixels and holds one frame. Stand the pet on the same ground line in every cell, about 7 pixels above the cell's bottom, and keep all of it inside its cell with space around it. Leave unused cells empty.
-
-        ROWS, top to bottom, frames left to right:
-        1. Sitting, facing me, blinking slowly: 7 frames, both eyes fully closed in frame 3.
-        2. Running to the right, side view: 8 frames.
-        3. Running to the left: row 2 mirrored.
-        4. Sitting and waving one front paw: 4 frames.
-        5. Jumping: crouch, leap, land: 5 frames.
-        6. Sad: ears and head droop, then recover: 8 frames.
-        7. Waiting: sitting up, looking at me hopefully: 6 frames.
-        8. Batting at something with a paw: 6 frames.
-        9. Curious: leaning in and sniffing: 6 frames.
-        10. Sitting still while only the head looks around, clockwise: up, up and slightly right, up-right, right and slightly up, right, right and slightly down, down-right, down and slightly right.
-        11. The same, carrying on clockwise: down, down and slightly left, down-left, left and slightly down, left, left and slightly up, up-left, up and slightly left.
+        \(layout)
 
         HOW:
-        - Match the photo: same colors, markings, ears and body shape. No clothes or accessories unless they're in the photo.
         - Build the pet from a few shapes with settings for each pose (head tilt, where the eyes look, eyes open or closed, paw raised, legs swinging), so every frame is the same pet.
-        - No text, grid lines, shadows or scenery.
-        - Before you finish, draw the whole sheet on a light background, look at it, and fix anything that looks wrong or touches a cell's edge.
 
         THEN ITS THOUGHTS: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Save that block as thoughts.txt."))
 
@@ -106,26 +122,9 @@ enum PetMaker {
 
         \(about(name, details, style, gender))
 
-        THE IMAGE: one PNG, exactly 1536 x 2288 pixels, with a transparent background. It's a grid of 8 columns and 11 rows. Every cell is 192 x 208 pixels and holds one frame.
+        Use code to draw or assemble the frames and export the PNG for download.
 
-        ROWS, top to bottom, 8 frames each, left to right:
-        1. Sitting, facing me, blinking slowly. Eyes fully closed in frame 3.
-        2. Running to the right, side view.
-        3. Running to the left, side view.
-        4. Sitting and waving one front paw.
-        5. Jumping: crouch, leap, land.
-        6. Sad: ears and head droop.
-        7. Waiting: sitting up, looking at me hopefully.
-        8. Batting at something with a paw.
-        9. Curious: leaning in and sniffing.
-        10. Sitting still while the head looks around, clockwise: up, up and slightly right, up-right, right and slightly up, right, right and slightly down, down-right, down and slightly right.
-        11. The same, carrying on clockwise: down, down and slightly left, down-left, left and slightly down, left, left and slightly up, up-left, up and slightly left.
-
-        RULES:
-        - Match the photo: same markings, colors, ears, eyes and body shape in every frame.
-        - Same size and same ground line in every frame. In rows 10 and 11 only the head moves.
-        - Keep the whole pet inside its own cell, with empty space around it.
-        - No text, grid lines, shadows, scenery or extra objects.
+        \(layout)
 
         AFTER THE IMAGE: \(OwnThoughts.ask(name: name, about: details, gender: gender, then: "Show the block after the image, so I can copy it. I'll paste it into Code Cat: right-click my pet, then Choose Pet > Write New Thoughts > Paste Thoughts."))
         """
