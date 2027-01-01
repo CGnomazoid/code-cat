@@ -17,11 +17,78 @@ enum AX {
         return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: bundleID] as CFDictionary)
     }
 
+    /// From macOS 27.3 the plain "trusted" is yes once any one app is allowed, so it says nothing about the others.
+    static var asksPerApp: Bool { if #available(macOS 27.3, *) { true } else { false } }
+
+    /// Allowed in every app, not just some.
+    static var everywhere: Bool {
+        guard AXIsProcessTrusted() else { return false }
+        guard #available(macOS 27.3, *) else { return true }
+        return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionTargetBundleIdentifier as String: kAXTrustedCheckTargetAllApplications] as CFDictionary)
+    }
+
+    /// The Mac's own question about every app, the access other computer-use apps have. It can show nothing when Code Cat is
+    /// already on the list for a few apps, so the card in System Settings goes with it.
+    static func askForEverywhere() {
+        var ask: [String: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        if #available(macOS 27.3, *) { ask[kAXTrustedCheckOptionTargetBundleIdentifier as String] = kAXTrustedCheckTargetAllApplications }
+        _ = AXIsProcessTrustedWithOptions(ask as CFDictionary)
+    }
+
+    private static var woken: [pid_t: Double] = [:]
+
+    /// Electron apps (Claude, Slack, VS Code) keep their windows' contents hidden until asked. Asks, and waits for them to show up.
+    static func wake(_ a: NSRunningApplication) async {
+        let pid = a.processIdentifier, e = app(a), fresh = woken[pid] == nil
+        guard AXUIElementSetAttributeValue(e, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success else { return }
+        let used = ProcessInfo.processInfo.systemUptime
+        woken[pid] = used
+        if fresh {
+            for _ in 0..<12 {
+                if let w = frontWindow(of: a), showsPage(w) { break }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+        }
+        // It slows the app a little, so not for longer than needed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            MainActor.assumeIsolated {
+                guard woken[pid] == used else { return }
+                woken[pid] = nil
+                AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXManualAccessibility" as CFString, kCFBooleanFalse)
+            }
+        }
+    }
+
+    /// Whether a window's web page has filled in. Its title bar is there from the start, so that says nothing.
+    private static func showsPage(_ w: AXUIElement) -> Bool {
+        var queue = [w], seen = 0, inPage = false
+        while !queue.isEmpty, seen < 400 {
+            let e = queue.removeFirst(); seen += 1
+            let r = role(e)
+            if r == "AXWebArea", !inPage { inPage = true; queue = children(e); continue }
+            if inPage, ["AXButton", "AXLink", "AXStaticText", "AXTextArea"].contains(r) { return true }
+            queue += children(e)
+        }
+        return false
+    }
+
     // MARK: Reading one element
+
+    /// How long a busy app gets to answer, in seconds, so it can't freeze her. The limit only holds for the one element
+    /// it's set on, not for what's inside it, so everything that talks to an app sets it. Otherwise it's six seconds each time.
+    static let patience: Float = 0.4
 
     static func value(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
         var v: CFTypeRef?
+        AXUIElementSetMessagingTimeout(e, patience)
         return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
+    }
+
+    /// Whether an app is answering at all right now.
+    static func answers(_ app: AXUIElement) -> Bool {
+        var v: CFTypeRef?
+        AXUIElementSetMessagingTimeout(app, patience)
+        return AXUIElementCopyAttributeValue(app, "AXRole" as CFString, &v) != .cannotComplete
     }
 
     static func string(_ e: AXUIElement, _ name: String) -> String? {
@@ -91,12 +158,17 @@ enum AX {
 
     // MARK: Doing things
 
+    /// True once the app has the press, even if it's too busy to say so: a button that opens a dialog often doesn't answer
+    /// until the dialog closes. Clicking as well would press it twice.
     @discardableResult static func press(_ e: AXUIElement) -> Bool {
-        AXUIElementPerformAction(e, "AXPress" as CFString) == .success
+        AXUIElementSetMessagingTimeout(e, patience)
+        return took(AXUIElementPerformAction(e, "AXPress" as CFString))
     }
+    nonisolated static func took(_ r: AXError) -> Bool { r == .success || r == .cannotComplete }
 
     @discardableResult static func set(_ e: AXUIElement, _ name: String, _ on: Bool) -> Bool {
         let v: CFBoolean = on ? kCFBooleanTrue : kCFBooleanFalse
+        AXUIElementSetMessagingTimeout(e, patience)
         return AXUIElementSetAttributeValue(e, name as CFString, v) == .success
     }
 
@@ -105,6 +177,7 @@ enum AX {
         let top = flip(r)
         var pt = top.origin, sz = top.size
         guard let p = AXValueCreate(.cgPoint, &pt), let s = AXValueCreate(.cgSize, &sz) else { return false }
+        AXUIElementSetMessagingTimeout(w, patience)
         let a = AXUIElementSetAttributeValue(w, "AXSize" as CFString, s)
         let b = AXUIElementSetAttributeValue(w, "AXPosition" as CFString, p)
         AXUIElementSetAttributeValue(w, "AXSize" as CFString, s)
@@ -122,7 +195,7 @@ enum AX {
 
     static func app(_ a: NSRunningApplication) -> AXUIElement {
         let e = AXUIElementCreateApplication(a.processIdentifier)
-        AXUIElementSetMessagingTimeout(e, 0.4) // a busy app shouldn't freeze her
+        AXUIElementSetMessagingTimeout(e, patience)
         return e
     }
 
@@ -146,7 +219,8 @@ enum AX {
         return e
     }
 
-    static func focused() -> AXUIElement? { element(systemWide, "AXFocusedUIElement") }
+    /// What has the keyboard in this app. Asked of the app itself: the Mac-wide question isn't answered when only some apps are allowed.
+    static func focused(in a: NSRunningApplication) -> AXUIElement? { element(app(a), "AXFocusedUIElement") }
 
     /// The window an element is in, and that window's title.
     static func windowOf(_ e: AXUIElement) -> AXUIElement? {

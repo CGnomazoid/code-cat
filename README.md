@@ -66,7 +66,7 @@ Floating, walking, napping, moving out of the way, thinking, screenshots and han
 | **Read what's on screen** | Ask "where's Export?" and she runs over and points at it. She reads the front window to answer questions about it, and explains a window when you drop her on it (or right-click › **What's This?**). | Accessibility | With Peek at the screen on, she finds words by reading a screenshot instead. Otherwise she can't see into apps. |
 | **Click and type for you** | She runs over and clicks buttons and menu items, types into the box you're in, presses shortcuts, arranges windows, and learns a task by watching you do it once (right-click › **Lessons**). She asks before anything that sends, deletes, buys or quits. | Accessibility | She points instead of clicking. |
 
-If you take a permission away, its switch turns off and she goes back to the way without it. For Accessibility, a little card shows you what to click; if you see a red page about your whole Mac, click **Cancel**.
+If you take a permission away, its switch turns off and she goes back to the way without it. For Accessibility, a little card shows you what to click. Reading the screen and clicking for you need it for every app, and your Mac shows a red warning about that. Pasting and sending only needs it for your assistant, so there, click **Cancel** if you see the red page.
 
 </details>
 

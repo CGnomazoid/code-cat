@@ -71,6 +71,7 @@ struct DevActions {
     var think: () -> Void
     var findSpot: () -> Void
     var nap: () -> Void
+    var showOff: () -> Void
     var facts: () -> String
 }
 
@@ -143,6 +144,9 @@ struct DevSettings: View {
                 row("Empty space", "Checks right away, even with the switch off. \(g.She) says so if \(g.she) stays.") {
                     Button("Find a Spot") { actions.findSpot() }
                     Button("Nap on a Window") { actions.nap() }
+                }
+                row("Computer use", "\(g.She) looks up a word, writes it down in TextEdit and arranges the windows, all from plain requests, and checks each one. Press Escape to stop.") {
+                    Button("Show Off") { actions.showOff() }
                 }
                 row("Claude Code") {
                     Button("Finished") { actions.hear("done") }
@@ -233,6 +237,7 @@ extension Pet {
             think: { [weak self] in self?.think(anyway: true) },
             findSpot: { [weak self] in self?.findSpotNow() },
             nap: { [weak self] in self?.napNow() },
+            showOff: { [weak self] in if let self { Task { await ShowOff.perform(self) } } },
             facts: { [weak self] in
                 guard let self else { return "" }
                 let i = Bundle.main.infoDictionary ?? [:]

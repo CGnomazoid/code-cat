@@ -97,7 +97,11 @@ enum MacActions {
             guard let app = findApp(d) else { return nil }
             let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
             return Plan(says: "Open \(name)") {
-                NSWorkspace.shared.openApplication(at: app, configuration: .init())
+                guard let a = try? await NSWorkspace.shared.openApplication(at: app, configuration: .init()) else { return "\(name) didn't open." }
+                // Until it's in front, or her next step would land in the app that was there before.
+                for _ in 0..<50 where !(a.isFinishedLaunching && NSWorkspace.shared.frontmostApplication?.processIdentifier == a.processIdentifier) {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
                 return "Opened \(name)."
             }
         case .openWebsite:
@@ -342,6 +346,10 @@ struct MacActionTool: Tool {
         var detail: String
     }
     func call(arguments: Arguments) async throws -> String {
+        // "press command+s" sometimes lands here. A shortcut is never an app's name.
+        if let k = Keys.parse(arguments.detail), !k.flags.isEmpty { return await ScreenTool.pressKeys(arguments.detail, log) }
+        if case .openApp = arguments.action { await MainActor.run { Reach.didOpen = true } }
+        if let r = await Reach.rehearsal { return r("macAction \(arguments.action) “\(arguments.detail)”") }
         let kind: MacActions.Kind = switch arguments.action {
         case .openApp: .openApp
         case .openWebsite: .openWebsite

@@ -27,10 +27,38 @@ enum Reach {
     struct Done { let says: String; let at: Date; let undo: (@MainActor () async -> Bool)? }
     static private(set) var history: [Done] = []
 
-    static var canRead: Bool { pet.map { Advanced.ready(.read, $0.store) || Advanced.ready(.hands, $0.store) } ?? false }
-    static var canAct: Bool { pet.map { Advanced.ready(.hands, $0.store) } ?? false }
+    static var canRead: Bool { rehearsal != nil ? true : pet.map { Advanced.ready(.read, $0.store) || Advanced.ready(.hands, $0.store) } ?? false }
+    static var canAct: Bool { rehearsal != nil ? true : pet.map { Advanced.ready(.hands, $0.store) } ?? false }
     static var canSee: Bool { pet.map { Advanced.ready(.screen, $0.store) } ?? false }
-    static var canSwitch: Bool { pet.map { Advanced.isOn(.actions, $0.store) || Advanced.ready(.hands, $0.store) } ?? false }
+    static var canSwitch: Bool { rehearsal != nil ? true : pet.map { Advanced.isOn(.actions, $0.store) || Advanced.ready(.hands, $0.store) } ?? false }
+
+    /// Whether the last step changed anything on screen. Nil when she couldn't tell.
+    static private(set) var lastChanged: Bool?
+
+    /// Their own words for this task, to set right a step the small model got wrong.
+    static var said = "" { didSet { didOpen = false } }
+    /// Whether an app was opened or switched to for this request yet.
+    static var didOpen = false
+
+    /// "Open Dictionary, then type purr": the app they asked for first. The small model sometimes skips that step,
+    /// and the typing would land in whatever app is in front. Nil when the request doesn't start that way.
+    static func appToOpen(_ said: String) -> String? {
+        guard let m = said.firstMatch(of: #/^\s*(?:please\s+|can you\s+|could you\s+)?open\s+(?:up\s+)?(?:the\s+)?(.+?)(?:\s+app)?\s*(?:,|\band\b|\bthen\b)/#.ignoresCase()) else { return nil }
+        let name = String(m.1)
+        return MacActions.findApp(name) == nil ? nil : name
+    }
+
+    /// Before her first step on screen.
+    static func openFirst() async {
+        guard !didOpen, let name = appToOpen(said) else { return }
+        didOpen = true
+        if let r = rehearsal { _ = r("macAction openApp “\(name)” (opened for her)"); return }
+        guard canSwitch, let plan = await MacActions.plan(.openApp, name) else { return }
+        _ = await plan.run()
+    }
+
+    /// For the checks: gets each step instead of it happening, and answers for it.
+    static var rehearsal: ((String) -> String)?
 
     static func setUp(_ p: Pet) {
         pet = p
@@ -55,6 +83,7 @@ enum Reach {
         }
         if stopped { return "They stopped you. Do nothing more, and say you stopped." }
         steps += 1
+        lastChanged = nil
         if steps > maxSteps { return "That's a lot of steps. Stop here and tell them how far you got." }
         return nil
     }
@@ -68,7 +97,7 @@ enum Reach {
         spotlight.hide(after: 1.5)
         guard let pet else { return }
         pet.onTask = false
-        if let home = startFeet, hypot(home.x - pet.feet.x, home.y - pet.feet.y) > 60 { pet.goingHome = (home, pet.now + 6) }
+        if let home = startFeet, hypot(home.x - pet.feet.x, home.y - pet.feet.y) > 60 { pet.goingHome = (home, pet.now + (pet.tiny ? 0.8 : 6)) } // small, there's nothing to see by staying
         startFeet = nil
     }
 
@@ -103,13 +132,16 @@ enum Reach {
     // MARK: Moving and showing
 
     /// Runs to stand beside it, so she doesn't cover it. Back when she's there, or stopped.
-    static func walk(to r: CGRect) async {
+    /// To click or type she shrinks to the size of the pointer first; just pointing something out, she stays easy to see.
+    static func walk(to r: CGRect, small: Bool = true) async {
         guard let pet else { return }
-        let w = pet.catSize.width, h = pet.catSize.height
-        let area = pet.screenArea(at: CGPoint(x: r.midX, y: r.midY))
-        var x = r.minX - w * 0.58
-        if x - w / 2 < area.minX { x = r.maxX + w * 0.58 }
-        let to = pet.fit(CGPoint(x: x, y: r.midY - h * 0.45), in: area)
+        if small, canAct {
+            pet.goTiny()
+            let end = ProcessInfo.processInfo.systemUptime + 0.8
+            while !pet.isRightSize, !stopped, ProcessInfo.processInfo.systemUptime < end { try? await Task.sleep(for: .milliseconds(30)) }
+            if stopped { return }
+        }
+        let to = pet.spotBeside(r)
         let far = hypot(to.x - pet.feet.x, to.y - pet.feet.y)
         guard far > 8 else { return }
         if pet.isCalm || pet.hidden { pet.move(feet: to); return }
@@ -120,8 +152,8 @@ enum Reach {
         pet.roaming.placed = pet.now
     }
 
-    static func show(_ r: CGRect, warn: Bool = false, for seconds: Double? = nil) async {
-        await walk(to: r)
+    static func show(_ r: CGRect, warn: Bool = false, for seconds: Double? = nil, small: Bool = true) async {
+        await walk(to: r, small: small)
         guard !stopped else { return }
         spotlight.show(r, warn: warn, for: seconds)
     }
@@ -173,20 +205,40 @@ enum Reach {
     private static var needRead: String { "You can't see into their apps yet. They can turn on Read what's on screen in Settings > Advanced, and then you can find and point at things." }
     private static var needHands: String { "You can point but not click or type yet. They can turn on Click and type for you in Settings > Advanced." }
     private static func notAllowed(_ a: NSRunningApplication) -> String {
-        "The Mac hasn't let Code Cat use \(a.localizedName ?? "that app") yet. They can allow it in System Settings > Privacy & Security > Accessibility."
+        "Nothing was done: the Mac hasn't let Code Cat use \(a.localizedName ?? "that app") yet. They can allow it in System Settings > Privacy & Security > Accessibility, then ask again."
+    }
+
+    private static var asked = -100.0
+
+    /// Whether she may use this app. If not, she asks once for every app, not app by app in the middle of things, and waits.
+    /// Someone who'd rather pick apps can: one that's on the list works too.
+    static func mayWork(in a: NSRunningApplication) async -> Bool {
+        guard let id = a.bundleIdentifier else { return AX.everywhere }
+        if !AX.mayUse(id) {
+            let now = ProcessInfo.processInfo.systemUptime
+            // Not again right after a no, and never for apps she stays out of.
+            guard let pet, AX.offLimitsReason(a) == nil, now - asked > 60 else { return false }
+            asked = now
+            record.notice("Asked for every app, to use \(id, privacy: .public)")
+            pet.askForHands()
+            if pet.bubble.isOpen, pet.pendingAction == nil {
+                pet.lookingShown = true
+                pet.bubble.model.answer = "Your Mac hasn't let me into \(a.localizedName ?? "this app") yet. The window that opened shows how, and I'll carry on after."
+            }
+            while !AX.mayUse(id) {
+                if stopped || Task.isCancelled || !AccessGuide.isOpen || ProcessInfo.processInfo.systemUptime - now > 120 { return false }
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            asked = -100
+            await activate(a) // System Settings is in front now
+        }
+        await AX.wake(a)
+        return true
     }
 
     private static func front() -> (NSRunningApplication?, String?) {
         guard let a = AX.frontApp() else { return (nil, "Couldn't tell which app they're using. Ask them to click on it first.") }
         return (a, nil)
-    }
-
-    /// The best of what's in the window and what's in the menus.
-    static func best(_ said: String, in a: NSRunningApplication) -> AX.Found? {
-        let hits = AX.find(said, in: a), menus = AX.findMenu(said, in: a)
-        let h = hits.first, m = menus.first
-        if let h, let m { return m.score > h.score + 5 || (h.frame == nil && m.score >= 50) ? m : h }
-        return h ?? m
     }
 
     /// When nothing fits, the names of some things that are there, so she can try again or ask.
@@ -211,20 +263,27 @@ enum Reach {
         if let s = begin() { return s }
         let (app, problem) = front()
         guard let app else { return problem! }
-        if canRead, AX.mayUse(app.bundleIdentifier) {
-            guard let f = best(said, in: app), let r = f.frame else { return nothing(said, app) }
-            await show(r, for: 7)
+        if canRead, await mayWork(in: app) {
+            var more = ""
+            let f: AX.Found
+            switch Which.pick(said, in: app) {
+            case .one(let x): f = x
+            case .ask(let all, _): f = all[0]; more = " There are \(all.count) like it, and this is the first. Say so." // pointing does no harm
+            case .none: return nothing(said, app)
+            }
+            guard let r = f.frame else { return nothing(said, app) }
+            await show(r, for: 7, small: false)
             if stopped { return stoppedLine }
             pet?.play(.curious)
             let what = f.path.map { "menu item \($0) (the menu it's in is lit up)" } ?? "\(f.kind) “\(f.label)”"
-            return "You're pointing at the \(what) in \(f.appName). Say briefly where it is."
+            return "You're pointing at the \(what) in \(f.appName). Say briefly where it is." + more
         }
         if canSee, let pet {
             let lines = await ScreenText.lines(in: ScreenText.frontWindowFrame(without: pet.ownPanels), without: pet.ownPanels)
             guard let hit = lines.map({ ($0, AX.score($0.text, AX.tidy(said).words)) }).filter({ $0.1 >= 50 }).max(by: { $0.1 < $1.1 })?.0 else {
                 return "Couldn't spot “\(said)” on their screen."
             }
-            await show(hit.frame, for: 7)
+            await show(hit.frame, for: 7, small: false)
             pet.play(.curious)
             return "You're pointing at the words “\(hit.text)” on their screen. Say briefly where it is."
         }
@@ -237,11 +296,12 @@ enum Reach {
         let (app, problem) = front()
         guard let app else { return problem! }
         if let no = AX.offLimitsReason(app) { return no }
-        if canRead, AX.mayUse(app.bundleIdentifier) {
-            guard let f = best(said, in: app) else {
-                return canSee && canAct ? await clickWords(said, app) : nothing(said, app)
+        if canRead, await mayWork(in: app) {
+            switch Which.pick(said, in: app) {
+            case .one(let f): return await press(f)
+            case .ask(let all, let around): return Which.question(said, all, around)
+            case .none: return canSee && canAct ? await clickWords(said, app) : nothing(said, app)
             }
-            return await press(f)
         }
         if canSee, canAct { return await clickWords(said, app) }
         return canRead ? notAllowed(app) : needRead
@@ -260,7 +320,7 @@ enum Reach {
         let risk = Risk.check(f.label, dialog: f.dialogText) ?? f.path.flatMap { Risk.check($0) }
         if let r = f.frame { await show(r, warn: risk != nil) }
         if stopped { return stoppedLine }
-        guard canAct, AX.mayUse(f.app) else {
+        guard canAct, await mayWork(in: app) else {
             pet.play(.curious); spotlight.hide(after: 5)
             return canAct ? notAllowed(app) + " You pointed at it instead." : "You pointed at “\(name)”. " + needHands
         }
@@ -273,36 +333,46 @@ enum Reach {
         if stopped { return stoppedLine }
         pet.play(.paw)
         try? await Task.sleep(for: .milliseconds(300))
+        if stopped { return stoppedLine }
+        var before = Look(app, el)
         var pressed = AX.press(el)
-        if !pressed, let r = f.frame {
+        // Where it is now: it may have moved while she ran over or waited for a yes.
+        if !pressed, f.path == nil, let r = AX.frame(el) {
             await activate(app)
+            if stopped { return stoppedLine }
+            before = Look(app, el)
             passThrough { Keys.click(at: CGPoint(x: r.midX, y: r.midY)) }
             pressed = true
         }
         spotlight.hide(after: 0.5)
         guard pressed else { pet.play(.sad); return "Pressing “\(name)” didn't work." }
         remember("Clicked “\(name)” in \(f.appName)", undo: undoInApp(app))
-        try? await Task.sleep(for: .milliseconds(250)) // let the app react before the next step looks
-        return "Clicked “\(name)” in \(f.appName)."
+        lastChanged = await before.changed(in: app, el)
+        return "Clicked “\(name)” in \(f.appName)." + Look.note(lastChanged)
     }
 
     /// Without Accessibility's names: a click on words read from a screenshot. Needs both Peek at the screen and Click and type for you.
     private static func clickWords(_ said: String, _ app: NSRunningApplication) async -> String {
         guard let pet else { return "" }
         let lines = await ScreenText.lines(in: ScreenText.frontWindowFrame(without: pet.ownPanels), without: pet.ownPanels)
-        guard let hit = lines.map({ ($0, AX.score($0.text, AX.tidy(said).words)) }).filter({ $0.1 >= 60 }).max(by: { $0.1 < $1.1 })?.0 else {
-            return "Couldn't spot “\(said)” on their screen."
-        }
+        let hits = lines.map { ($0, AX.score($0.text, AX.tidy(said).words)) }.filter { $0.1 >= 60 }
+        guard let top = hits.max(by: { $0.1 < $1.1 }) else { return "Couldn't spot “\(said)” on their screen." }
+        let same = hits.filter { $0.1 == top.1 }.count
+        if same > 1 { return "Nothing was done: those words are on their screen \(same) times, and you can't tell which they mean. Ask them to click it themselves, or to say more of the words on it." }
+        let hit = top.0
         let risk = Risk.check(hit.text)
         await show(hit.frame, warn: risk != nil)
         if stopped { return stoppedLine }
         if risk != nil, !(await confirm("Click “\(hit.text)”")) { spotlight.hide(); return "They said not now, so nothing was clicked." }
         pet.play(.paw)
         await activate(app)
+        if stopped { return stoppedLine }
+        let before = AX.mayUse(app.bundleIdentifier) ? Look(app, nil) : nil
         passThrough { Keys.click(at: CGPoint(x: hit.frame.midX, y: hit.frame.midY)) }
         spotlight.hide(after: 0.5)
         remember("Clicked “\(hit.text)”")
-        return "Clicked the words “\(hit.text)”."
+        lastChanged = await before?.changed(in: app)
+        return "Clicked the words “\(hit.text)”." + Look.note(lastChanged)
     }
 
     /// "File > Export…", or just "Export": the menu lights up and the command runs, without opening the menu.
@@ -312,11 +382,12 @@ enum Reach {
         guard let app else { return problem! }
         if let no = AX.offLimitsReason(app) { return no }
         guard canRead else { return needRead }
-        guard AX.mayUse(app.bundleIdentifier) else { return notAllowed(app) }
-        guard let f = AX.findMenu(said, in: app).first else {
-            return "\(app.localizedName ?? "That app") has no menu command like “\(said)”."
+        guard await mayWork(in: app) else { return stopped ? stoppedLine : notAllowed(app) }
+        switch Which.pick(said, in: app, menusOnly: true) {
+        case .one(let f): return await press(f)
+        case .ask(let all, let around): return Which.question(said, all, around)
+        case .none: return "\(app.localizedName ?? "That app") has no menu command like “\(said)”."
         }
-        return await press(f)
     }
 
     /// Types into the box they're in, or into the one named. Never in password boxes, and never presses Return.
@@ -326,11 +397,17 @@ enum Reach {
         let (app, problem) = front()
         guard let app else { return problem! }
         if let no = AX.offLimitsReason(app) { return no }
-        guard AX.mayUse(app.bundleIdentifier) else { return notAllowed(app) }
+        guard await mayWork(in: app) else { return stopped ? stoppedLine : notAllowed(app) }
         guard !text.isEmpty else { return "Nothing to type." }
         var into = "the text box"
         if !said.trimmingCharacters(in: .whitespaces).isEmpty {
-            guard let f = AX.find(said, in: app, typing: true).first, let el = AX.element(f.id) else { return nothing(said, app) }
+            let f: AX.Found
+            switch Which.pick(said, in: app, typing: true) {
+            case .one(let x): f = x
+            case .ask(let all, let around): return Which.question(said, all, around)
+            case .none: return nothing(said, app)
+            }
+            guard let el = AX.element(f.id) else { return nothing(said, app) }
             if let r = f.frame { await show(r) }
             if stopped { return stoppedLine }
             await activate(app)
@@ -339,9 +416,9 @@ enum Reach {
             try? await Task.sleep(for: .milliseconds(150))
         } else {
             await activate(app)
-            if let f = AX.focused(), let r = AX.frame(f) { await show(r) }
+            if let f = AX.focused(in: app), let r = AX.frame(f) { await show(r) }
         }
-        guard let focus = AX.focused(), AX.pid(focus) == app.processIdentifier else {
+        guard let focus = AX.focused(in: app) else {
             return "The keyboard isn't in a text box in \(app.localizedName ?? "that app"). Ask them to click where the text should go, or name the box."
         }
         if AX.isSecure(focus) || IsSecureEventInputEnabled() {
@@ -350,12 +427,24 @@ enum Reach {
         }
         if stopped { return stoppedLine }
         pet?.play(.paw)
+        let was = AX.value(focus, "AXValue") as? String
         let ok = await Keys.type(text)
         spotlight.hide(after: 0.5)
         guard ok else { return stopped ? stoppedLine : "Stopped typing: macOS started guarding the keyboard, as it does for passwords." }
         let short = text.count > 40 ? String(text.prefix(38)) + "…" : text
         remember("Typed “\(short)” in \(app.localizedName ?? "an app")", undo: undoInApp(app))
-        return "Typed it into \(into) in \(app.localizedName ?? "the app"). Return wasn't pressed, so nothing was sent."
+        lastChanged = await landed(text, in: focus, was: was)
+        return "Typed it into \(into) in \(app.localizedName ?? "the app"). Return wasn't pressed, so nothing was sent. If they asked for keys after this, press them now with pressKeys."
+            + (lastChanged == true ? "" : " But you couldn't see the words show up there, so ask them to check.")
+    }
+
+    /// Whether typed words showed up in the box. Nil when the box doesn't say what's in it.
+    private static func landed(_ text: String, in box: AXUIElement, was: String?) async -> Bool? {
+        for _ in 0..<8 {
+            if let now = AX.value(box, "AXValue") as? String, now != was, !now.isEmpty { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return was == nil ? nil : false
     }
 
     /// A keyboard shortcut, like command+s. Ones that quit, close, delete or send are asked first.
@@ -366,8 +455,8 @@ enum Reach {
         let (app, problem) = front()
         guard let app else { return problem! }
         if let no = AX.offLimitsReason(app) { return no }
-        guard AX.mayUse(app.bundleIdentifier) else { return notAllowed(app) }
-        let search = AX.focused().map { AX.subrole($0) == "AXSearchField" } ?? false
+        guard await mayWork(in: app) else { return stopped ? stoppedLine : notAllowed(app) }
+        let search = AX.focused(in: app).map { AX.subrole($0) == "AXSearchField" } ?? false
         if Keys.risky(combo, app: app.bundleIdentifier ?? "", inSearchField: search) != nil {
             guard await confirm("Press \(combo.says) in \(app.localizedName ?? "this app")") else {
                 return "They said not now, so the keys weren't pressed."
@@ -376,17 +465,20 @@ enum Reach {
         if stopped { return stoppedLine }
         await activate(app)
         pet?.play(.paw)
+        if stopped { return stoppedLine }
+        let before = Look(app, nil)
         Keys.press(combo)
         remember("Pressed \(combo.says) in \(app.localizedName ?? "an app")", undo: combo.key == "z" ? nil : undoInApp(app))
-        try? await Task.sleep(for: .milliseconds(250))
-        return "Pressed \(combo.says) in \(app.localizedName ?? "the app")."
+        lastChanged = await before.changed(in: app)
+        return "Pressed \(combo.says) in \(app.localizedName ?? "the app")." + Look.note(lastChanged)
     }
 
     /// The words in the front window, so she can answer questions about it. Stays on this Mac.
     static func read() async -> String {
         let (app, problem) = front()
         guard let app, let pet else { return problem ?? "" }
-        if canRead, AX.mayUse(app.bundleIdentifier), let w = AX.frontWindow(of: app) {
+        if let no = AX.offLimitsReason(app) { return no }
+        if canRead, await mayWork(in: app), let w = AX.frontWindow(of: app) {
             let words = AX.text(of: w, limit: 2800)
             let title = AX.string(w, "AXTitle").map { " “\($0)”" } ?? ""
             return words.isEmpty ? "The front window of \(app.localizedName ?? "the app")\(title) has no text you can read." :
@@ -398,6 +490,15 @@ enum Reach {
             return words.isEmpty ? "Couldn't read anything in the front window." : "Words in the front window of \(app.localizedName ?? "the app"), read from the screen:\n\(String(words.prefix(2800)))"
         }
         return canRead ? notAllowed(app) : needRead
+    }
+
+    /// For a request about their screen that went to the web page reader: the window, or nil if that's not what they asked.
+    static func readInstead(_ log: LookupLog) async -> String? {
+        let words = AX.norm(said).split(separator: " ")
+        guard canRead || canSee, words.contains("screen") || words.contains("window") else { return nil }
+        if let rehearsal { return rehearsal("screen readWindow (not a web page)") }
+        log.onLooking("Reading the window…")
+        return await read()
     }
 
     /// The last thing she did, taken back if she can.
@@ -470,8 +571,8 @@ enum Reach {
         default: break
         }
         guard canAct else { return needHands }
-        guard AX.mayUse(a.bundleIdentifier) else { return notAllowed(a) }
         if let no = AX.offLimitsReason(a) { return no }
+        guard await mayWork(in: a) else { return stopped ? stoppedLine : notAllowed(a) }
         guard let w = AX.frontWindow(of: a) else { return "\(name) has no window open." }
         let before = AX.frame(w)
         if let r = before { await walk(to: CGRect(x: r.midX - 1, y: r.maxY - 30, width: 2, height: 2)) } // by its title bar
@@ -545,7 +646,7 @@ enum Risk {
 // MARK: Checking by hand
 
 extension Reach {
-    /// ./build.sh, then: "Code Cat.app/Contents/MacOS/CodeCat" --check-hands [words to look for]
+    /// ./build.sh, then: "Code Cat.app/Contents/MacOS/CodeCat" --check-hands [--app NAME] [words to look for], or --check-hands --ask [requests]
     /// Reads the app in front after three seconds (switch to it), and prints what she'd find. It never clicks, types or moves anything.
     @MainActor static func selfCheck(_ words: [String]) async {
         var fails = 0
@@ -572,23 +673,90 @@ extension Reach {
         expect(AX.score("Export…", "export") == 100, "Export… fits export")
         expect(AX.score("Export as PDF…", "export") == 80, "Export as PDF… fits export a little less")
         expect(AX.tidy("the Export button").words == "export" && AX.tidy("the Export button").role == "AXButton", "the Export button")
+        print("\n== Which one")
+        expect(AX.took(.success) && AX.took(.cannotComplete) && !AX.took(.actionUnsupported), "a press the app was too busy to confirm isn't made twice")
+        let rows = ["Acme Billing\nInvoice 2211\nToday", "Dana\nDark mode rollout\nToday"]
+        expect(Which.match("reply to the invoice email", name: "Reply", rows, strict: true) == 0, "the request names the row")
+        expect(Which.match("reply to Dana and then the invoice", name: "Reply", rows, strict: true) == nil, "a request about both rows settles nothing")
+        expect(Which.match("reply to the one from today", name: "Reply", rows, strict: true) == nil, "words in every row settle nothing")
+        expect(Which.match("click Reply", name: "Reply", rows, strict: true) == nil, "just the name settles nothing")
+        expect(Which.position("the second one", of: 3) == 1 && Which.position("2", of: 3) == 1 && Which.position("the last one", of: 3) == 2, "the second one, 2, the last one")
+        expect(Which.position("the blue one", of: 3) == nil && Which.position("the fourth", of: 3) == nil, "the blue one, or one that isn't there")
+        expect(Which.beside("Reply next to Invoice 2211").map { $0.name == "reply" && $0.near == "invoice 2211" } == true, "Reply next to Invoice 2211")
+        expect(Which.ordinal("second Reply").map { $0.rest == "reply" && $0.n == 1 } == true, "second Reply")
+        print("\n== Opening first")
+        expect(appToOpen("Open Dictionary, then type purr in the search box") == "Dictionary", "Open Dictionary, then…")
+        expect(appToOpen("open the TextEdit app and choose File > New") == "TextEdit", "open the TextEdit app and…")
+        expect(appToOpen("open the first link and read it") == nil && appToOpen("click Open, then Done") == nil, "only apps, and only at the start")
+        print("\n== Halves")
+        let both = "Put Safari on the left half and Notes on the right half"
+        expect(WindowTool.side(in: both, for: .fill, app: "Safari") == .leftHalf && WindowTool.side(in: both, for: .center, app: "Notes") == .rightHalf, "two apps, two halves")
+        expect(WindowTool.side(in: both, for: .fill, app: "Mail") == .fill, "an app they didn't name keeps what was picked")
+        expect(WindowTool.side(in: "put it on the left side", for: .rightHalf) == .leftHalf, "one half named")
         print("\n== Permissions")
-        print("Accessibility allowed:", AXIsProcessTrusted(), " Screen Recording:", Screenshot.isAllowed)
+        print("Accessibility: some apps:", AXIsProcessTrusted(), " every app:", AX.everywhere, " Screen Recording:", Screenshot.isAllowed)
         print("Read what's on screen:", canRead, " Click and type for you:", canAct, " Peek:", canSee)
         print("Lessons:", Lessons.names())
-        print("\nSwitch to the app to read. Reading it in 3 seconds…")
-        try? await Task.sleep(for: .seconds(3))
-        guard let app = AX.frontApp() else { print("No app in front."); exit(fails == 0 ? 0 : 1) }
+        for a in NSWorkspace.shared.runningApplications where a.activationPolicy == .regular {
+            print("  \(AX.mayUse(a.bundleIdentifier) ? "allowed    " : "not allowed")", a.localizedName ?? "?")
+        }
+        if words.first == "--ask" { await rehearse(Array(words.dropFirst())); exit(0) }
+        // --app NAME reads that one instead.
+        var words = words, named: NSRunningApplication?
+        if let i = words.firstIndex(of: "--app"), i + 1 < words.count { named = running(named: words[i + 1]); words.removeSubrange(i...(i + 1)) }
+        if named == nil {
+            print("\nSwitch to the app to read. Reading it in 3 seconds…")
+            try? await Task.sleep(for: .seconds(3))
+        }
+        guard let app = named ?? AX.frontApp() else { print("No app in front."); exit(fails == 0 ? 0 : 1) }
         print("\n== \(app.localizedName ?? "?") (\(app.bundleIdentifier ?? "?"))")
         if let no = AX.offLimitsReason(app) { print("Off limits:", no) }
         guard AX.mayUse(app.bundleIdentifier) else { print("The Mac doesn't let Code Cat read this app."); exit(fails == 0 ? 0 : 1) }
+        await AX.wake(app)
         if let w = AX.frontWindow(of: app) { print(String(AX.text(of: w, limit: 1200))) }
+        if let w = AX.frontWindow(of: app) {
+            print("\n-- boxes and controls")
+            var queue = [(w, 0)], seen = 0
+            while !queue.isEmpty, seen < 300 {
+                let (e, d) = queue.removeFirst(); seen += 1
+                if d > 0, !["AXGroup", "AXStaticText", "AXImage"].contains(AX.role(e)) { print("  \(d) \(AX.role(e)) \(AX.subrole(e)) “\(AX.label(e).prefix(40))”\(AX.frame(e) == nil ? " (hidden)" : "")") }
+                queue += AX.children(e).map { ($0, d + 1) }
+            }
+            print("  keyboard is in:", AX.focused(in: app).map { "\(AX.role($0)) \(AX.subrole($0)) “\(AX.label($0))”" } ?? "nothing")
+        }
         for want in words.isEmpty ? ["OK", "File > Close", "search"] : words {
             let found = AX.find(want, in: app).prefix(3).map { "\($0.kind) “\($0.label)” \($0.score)\($0.frame == nil ? " (hidden)" : "")" }
             let menus = AX.findMenu(want, in: app).prefix(3).map { "\($0.path ?? "") \($0.score)\($0.enabled ? "" : " (greyed out)")" }
-            print("\n\(want):\n  window: \(found.isEmpty ? "nothing" : found.joined(separator: "; "))\n  menus: \(menus.isEmpty ? "nothing" : menus.joined(separator: "; "))")
+            said = ""
+            switch Which.pick(want, in: app) {
+            case .one(let f): print("\n\(want): she'd take \(f.kind) “\(f.path ?? f.label)”")
+            case .ask(let all, let around): print("\n\(want): \(Which.question(want, all, around))")
+            case .none: print("\n\(want): she'd take nothing")
+            }
+            print("  window: \(found.isEmpty ? "nothing" : found.joined(separator: "; "))\n  menus: \(menus.isEmpty ? "nothing" : menus.joined(separator: "; "))")
         }
         print("\nNothing was clicked or typed.")
         exit(fails == 0 ? 0 : 1)
+    }
+
+    /// --check-hands --ask: puts each request to Apple's model with every tool on, and prints the steps it picks. Nothing happens for real.
+    @MainActor static func rehearse(_ asks: [String]) async {
+        print("\n== What she'd do")
+        var steps: [String] = []
+        rehearsal = { s in
+            steps.append(s)
+            return s.hasPrefix("screen readWindow") ? "The front window of TextEdit says:\nGroceries: eggs, milk, bread" : "Done."
+        }
+        for said in asks.isEmpty ? ["click Export", "where's the Share button?", "what does this window say?", "choose File > Duplicate", "type hello in the search box",
+                                   "press command+s", "put Safari on the left half", "tell me when my download finishes", "undo that", "open Notes"] : asks {
+            steps = []
+            let chat = Chat(brain: .apple, store: .standard, asPet: true)
+            chat.gate = ActionGate { _ in true }
+            let start = Date()
+            let answer: String = await withCheckedContinuation { k in
+                chat.ask(said, as: "Astra", onText: { _ in }) { e in k.resume(returning: e.map { "ERROR \($0)" } ?? chat.lastAnswer) }
+            }
+            print("\n\(said)\n  steps: \(steps.isEmpty ? "NONE" : steps.joined(separator: "; "))\n  says: \(answer.prefix(220))\n  \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+        }
     }
 }

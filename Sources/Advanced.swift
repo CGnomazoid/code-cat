@@ -74,7 +74,7 @@ enum Advanced {
         case .press: AXIsProcessTrusted()
         case .screen: CGPreflightScreenCaptureAccess()
         case .dictation: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        case .read, .hands: AXIsProcessTrusted()
+        case .read, .hands: AX.asksPerApp || AXIsProcessTrusted() // from 27.3 it can be just some apps, so each one is checked when she needs it
         case .music, .browse, .actions: true // asked per browser or app; one that says no simply does nothing
         }
     }

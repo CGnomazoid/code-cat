@@ -380,7 +380,11 @@ private struct AdvancedSettings: View {
             }
             if on.wrappedValue, ![.music, .browse, .actions].contains(f) {
                 ButtonRow(f == .press ? "Accessibility for \(app.name)" : f.permission) {
-                    if allowed.contains(f) { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    if [.read, .hands].contains(f), AX.asksPerApp, !AX.everywhere {
+                        Text(AXIsProcessTrusted() ? "Only some apps" : "Not allowed yet").foregroundStyle(.secondary)
+                        Button("Allow…") { allow(f) }
+                    }
+                    else if allowed.contains(f) { Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
                     else { Button("Allow…") { allow(f) } }
                 }
             }

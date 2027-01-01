@@ -92,6 +92,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var lookingShown = false  // her bubble says "Searching…" until the answer starts
     var pendingAction: ((Bool) -> Void)?  // an action waiting on Do It or Not Now
     var onTask = false   // clicking or typing for you: she stays where the work is
+    var tiny = false, shrunk: CGFloat = 1   // pointer-sized for a task, and how far along she is; see Tiny.swift
+    var workBubble: (feet: CGPoint, cat: CGSize)?   // where her bubble stays meanwhile
     lazy var watchers = Watchers(pet: self)
     lazy var teacher = Teacher(pet: self)
 
@@ -99,7 +101,7 @@ final class Pet: NSObject, NSWindowDelegate {
     let windowWidth: CGFloat = 700
     private(set) var barSpace: CGFloat = 46
     var scale: CGFloat
-    var catSize: CGSize { CGSize(width: 96 * scale, height: 104 * scale) }
+    var catSize: CGSize { CGSize(width: 96 * scale * shrunk, height: 104 * scale * shrunk) }
     /// How far below a window's top edge her picture ends when she sits on it, so her paws are on the edge and her tail hangs over.
     var sink: CGFloat { (catSize.height * 0.09).rounded() }
 
@@ -122,7 +124,7 @@ final class Pet: NSObject, NSWindowDelegate {
     var eyesClosed = false
     var nextEyes = 0.0
     var run: Run?
-    var lastTick = 0.0
+    var lastTick = 0.0, lastSize = 0.0
     var dozing = false               // stays that way until she's clicked, carried, called or needed
     var scene: Scene?                // licking, yawning, sleeping
     struct Scene { let name: String; let strip: Sprites.Strip; let loopFrom: Int?; var at = 0 }
@@ -369,7 +371,7 @@ final class Pet: NSObject, NSWindowDelegate {
     /// The nearest spot to `p` where all of her fits.
     func fit(_ p: CGPoint, in a: NSRect) -> CGPoint {
         let half = catSize.width / 2
-        return CGPoint(x: min(max(p.x, a.minX + half), a.maxX - half), y: min(max(p.y, a.minY + barSpace), a.maxY - catSize.height))
+        return CGPoint(x: min(max(p.x, a.minX + half), a.maxX - half), y: min(max(p.y, a.minY + (tiny ? 0 : barSpace)), a.maxY - catSize.height))
     }
 
     func move(feet p: CGPoint) { panel.setFrameOrigin(CGPoint(x: p.x - windowWidth / 2, y: p.y - barSpace)) }
@@ -1012,19 +1014,22 @@ final class Pet: NSObject, NSWindowDelegate {
         case .music: break // the Mac asks the first time she listens
         case .browse: askBrowser() // the Mac asks about the browser in front, or one that's open
         case .actions: break // the Mac asks about System Events the first time she switches Dark Mode
-        case .read, .hands: if !AXIsProcessTrusted() { askForHands() }
+        case .read, .hands: if !AX.everywhere { askForHands() } // she works in whatever app they're in
         }
     }
 
-    /// For Read what's on screen and Click and type for you: the Mac's own question, then the Accessibility list.
+    /// For Read what's on screen and Click and type for you: the Mac's own question, then the Accessibility list with a card beside it.
     func askForHands() {
-        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
+        AX.askForEverywhere()
+        askForAccess(to: nil, to: "work in your apps")
     }
 
     /// Opens the right page of System Settings, with a card beside it showing what to switch on.
     func askForAccess() {
-        AccessGuide.show(for: brain.app ?? .claude, cat: sprites.hasGaze ? sprites.gaze(14) : sprites.frame(.idle, 0)) { [weak self] in self?.play(.jump) }
+        askForAccess(to: brain.app ?? .claude, to: "press Send for you")
+    }
+    func askForAccess(to app: DesktopApp?, to job: String) {
+        AccessGuide.show(for: app, to: job, cat: sprites.hasGaze ? sprites.gaze(14) : sprites.frame(.idle, 0)) { [weak self] in self?.play(.jump) }
     }
 
     // MARK: Animation
@@ -1066,8 +1071,8 @@ final class Pet: NSObject, NSWindowDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         sprite.contents = image
-        sprite.shadowRadius = 3 * scale
-        sprite.shadowOffset = CGSize(width: 0, height: -2 * scale)
+        sprite.shadowRadius = 3 * scale * shrunk
+        sprite.shadowOffset = CGSize(width: 0, height: -2 * scale * shrunk)
         // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
         let s = catSize
         sprite.frame = petting ? CGRect(x: s.width * 17 / 192, y: s.height * 0.011, width: s.width * 0.97, height: s.height * 0.97)
@@ -1121,7 +1126,9 @@ final class Pet: NSObject, NSWindowDelegate {
         checkClaude(t)
         checkFullScreen(t)
         updateDropTarget(t, mouse: mouse)
-        bubble.place(feet: feet, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY))
+        updateSize(min(max(t - lastSize, 0), 0.1)); lastSize = t
+        if let b = workBubble { bubble.place(feet: b.feet, cat: b.cat, in: screenArea(at: b.feet)) }
+        else { bubble.place(feet: feet, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)) }
         updateThought(t)
         updateToy(t)
         updateGoingHome(t)

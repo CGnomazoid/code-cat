@@ -36,7 +36,7 @@ extension Pet {
         Task { @MainActor in
             let name = app.localizedName ?? "that"
             var words = ""
-            if Reach.canRead, AX.mayUse(app.bundleIdentifier),
+            if Reach.canRead, await Reach.mayWork(in: app),
                let w = frame.flatMap({ AX.window(of: app, at: $0) }) ?? AX.frontWindow(of: app) {
                 words = (AX.string(w, "AXTitle").map { "Window title: \($0)\n" } ?? "") + AX.text(of: w, limit: 2400)
             } else if Reach.canSee {

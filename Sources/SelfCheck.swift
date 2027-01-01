@@ -213,6 +213,32 @@ extension Pet {
             thought.close(); move(feet: spotBefore); sit()
         }
         }
+        // Pointer-sized while she works for you.
+        if on(.pet) {
+            let big = catSize, from = feet, target = CGRect(x: area.midX, y: area.midY, width: 90, height: 24)
+            let art = sprite.frame
+            onTask = true; goTiny()
+            _ = wait(2, mouse: spot) { isRightSize }
+            expect("shrinks to about the pointer's size for a task", abs(catSize.height - Pet.tinyHeight) < 0.5 && abs(sprite.frame.height - Pet.tinyHeight) < 1 && feet == from && bar.isHidden)
+            expect("her bubble stays where she was", workBubble?.feet == from && workBubble?.cat == big)
+            let to = spotBeside(target), her = CGRect(x: to.x - catSize.width / 2, y: to.y, width: catSize.width, height: catSize.height)
+            expect("stands right beside what she'll click, not on it", her.maxX <= target.minX + 4 && target.minX - her.maxX < 6 && her.midY > target.minY && her.midY < target.maxY)
+            run = Run(to: { to }, speed: 900, until: now + 2.5) { _ in }
+            _ = wait(0.3, mouse: spot); let onTheWay = run != nil && anim == .runLeft && !bar.frame.isEmpty; shot("tiny-run")
+            _ = wait(4, mouse: spot) { run == nil }
+            expect("runs there small", onTheWay && hypot(feet.x - to.x, feet.y - to.y) < 1.5 && tiny)
+            _ = wait(3, mouse: spot)
+            expect("and stays small while the task goes on", tiny && isRightSize)
+            onTask = false; goingHome = (from, now + 0.8)
+            _ = wait(0.5, mouse: spot); let waits = tiny
+            _ = wait(12, mouse: spot) { !tiny && isRightSize }
+            expect("runs home, then grows back", waits && feet == from && catSize == big && abs(sprite.frame.height - art.height) < 0.5 && !bar.isHidden && workBubble == nil); shot("tiny-after")
+            calm = { true }; isCalm = true; onTask = true; goTiny(); _ = wait(0.2, mouse: spot)
+            expect("with Reduce Motion she just changes size", isRightSize && tiny)
+            onTask = false; _ = wait(0.3, mouse: spot); calm = { false }; isCalm = false
+            expect("and back", isRightSize && !tiny && catSize == big)
+            goingHome = nil; move(feet: from); sit()
+        }
         if on(.pet) {
         secondsAway = { 400 }
         _ = wait(60, mouse: spot) { dozing }
@@ -1068,6 +1094,16 @@ extension Pet {
             store.set(offered, forKey: "phoneOffered"); store.set(thinks, forKey: "thoughts"); secondsAway = awayWas; store.set(first, forKey: "brain"); brainChanged()
             let new = AccessGuide.picture(for: .claude, cat: sprites.gaze(14), perApp: true), old = AccessGuide.picture(for: .claude, cat: sprites.gaze(14), perApp: false)
             try? new.png?.write(to: URL(filePath: dir).appending(path: "access-new.png")); try? old.png?.write(to: URL(filePath: dir).appending(path: "access-old.png"))
+            let every = AccessGuide.picture(for: nil, cat: sprites.gaze(14), perApp: true)
+            try? every.png?.write(to: URL(filePath: dir).appending(path: "access-every-app.png"))
+            let room = NSRect(x: 0, y: 0, width: 1512, height: 900), card: CGFloat = 440, gap: CGFloat = 52
+            let clear = [0, 200, 400, 772].allSatisfy { (x: CGFloat) in // System Settings, 740 wide, anywhere on a laptop's screen
+                let w = NSRect(x: x, y: 50, width: 740, height: 800), p = AccessGuide.beside(w, box: card, gap: gap, in: room)
+                let plus = w.minX + AccessGuide.plusColumn
+                return p.x >= 0 && p.x + card <= 1512 && (p.onLeft ? p.x + card < w.minX : p.x > plus + 40)
+            }
+            expect("the card never covers the + and − under a long list", clear)
+            expect("the card for every app says what it allows", every.words.contains("Override System Protections") && every.words.contains("every app") && !every.words.contains("Cancel"))
             expect("the permission card fits this macOS", new.words.contains("Choose Apps") && new.words.contains("At Any Time") && !old.words.contains("Choose Apps") && old.words.contains("switch"))
             leaveGuide(); welcome.close()
             self.place(feet: CGPoint(x: screenArea.minX + 200, y: screenArea.minY + 120)); savePosition()

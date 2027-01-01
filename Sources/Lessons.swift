@@ -18,7 +18,7 @@ struct Lesson: Codable, Identifiable {
         var appName: String
         var role: String?        // for a click: what it was, like AXButton
         var label: String?       // the button's name, the menu path, the keys, or the words typed
-        var spot: CGPoint?       // for a click on something with no name: where in its window, from 0 to 1
+        var spot: CGPoint?       // for a click: where in its window, from 0 to 1. Finds things with no name, and tells apart ones with the same name
 
         var says: String {
             switch kind {
@@ -81,15 +81,26 @@ enum Lessons {
         guard Reach.canAct else { return "You can't click or type yet. They can turn on Click and type for you in Settings > Advanced." }
         Reach.maxSteps = max(20, l.steps.count + 5)
         defer { Reach.maxSteps = 20 }
+        var quiet: [Int] = []
         for (i, step) in l.steps.enumerated() {
             let line = "Step \(i + 1) of \(l.steps.count): \(step.says)…"
             if let log { log.onLooking(line) } else if let pet = Reach.pet, pet.pendingAction == nil { pet.bubble.model.answer = line }
             let (ok, said) = await run(step)
             if Reach.stopped { return Reach.stoppedLine }
             if !ok { return "Stopped at step \(i + 1) of “\(l.name)”: \(said)" }
+            if Reach.lastChanged == false { quiet.append(i + 1) }
             try? await Task.sleep(for: .milliseconds(350)) // a moment for the app to catch up
         }
         return "Did all \(l.steps.count) steps of “\(l.name)”."
+            + (quiet.isEmpty ? "" : " Nothing on screen changed after step \(quiet.map(String.init).joined(separator: ", ")), so it's worth a check.")
+    }
+
+    /// Of several with the same name, the one closest to where they clicked when they taught it. Older lessons don't have the place.
+    private static func nearest(_ all: [AX.Found], to spot: CGPoint?, in app: NSRunningApplication) -> AX.Found? {
+        guard all.count > 1, let spot, let w = AX.frontWindow(of: app), let wf = AX.frame(w) else { return all.first }
+        let p = CGPoint(x: wf.minX + spot.x * wf.width, y: wf.minY + spot.y * wf.height)
+        func far(_ f: AX.Found) -> CGFloat { f.frame.map { hypot($0.midX - p.x, $0.midY - p.y) } ?? .infinity }
+        return all.min { far($0) < far($1) }
     }
 
     private static func run(_ s: Lesson.Step) async -> (Bool, String) {
@@ -107,8 +118,9 @@ enum Lessons {
             if let stop = Reach.begin() { return (false, stop) }
             if let label = s.label, !label.isEmpty {
                 for _ in 0..<6 { // it may still be loading
-                    let hits = AX.find(label, in: app)
-                    if let f = hits.first(where: { $0.role == s.role && AX.norm($0.label) == AX.norm(label) }) ?? hits.first(where: { $0.score >= 80 }) {
+                    let hits = AX.find(label, in: app, limit: 12)
+                    let same = hits.filter { $0.role == s.role && AX.norm($0.label) == AX.norm(label) }
+                    if let f = nearest(same, to: s.spot, in: app) ?? hits.first(where: { $0.score >= 80 }) {
                         let said = await Reach.press(f)
                         return (said.hasPrefix("Clicked"), said)
                     }
@@ -167,6 +179,7 @@ final class Teacher {
             let code = e.keyCode, chars = e.characters ?? "", plain = e.charactersIgnoringModifiers ?? "", mods = e.modifierFlags
             MainActor.assumeIsolated { self?.pressed(code, chars, plain, mods) }
         }) { monitors.append(m) }
+        if let app = AX.frontApp() { Task { _ = await Reach.mayWork(in: app) } } // asked before the first step, not in the middle
         pet.play(.curious)
         pet.say("Show me! Do the task once and I'll watch. Click Done, or click me, when you're finished.", offers: [
             .init(title: "Done", stays: true) { [weak self] in self?.finish(save: true) },
@@ -182,7 +195,8 @@ final class Teacher {
                                                  "AXTextField", "AXTextArea", "AXComboBox", "AXCell", "AXRow", "AXTab", "AXDisclosureTriangle", "AXSlider"]
 
     private func clicked(at p: CGPoint) {
-        guard recording, var e = AX.element(at: p) else { return }
+        guard recording else { return }
+        guard var e = AX.element(at: p) else { return askAbout(p) }
         let pid = AX.pid(e)
         guard pid != getpid(), let app = NSRunningApplication(processIdentifier: pid), AX.offLimitsReason(app) == nil else { return }
         flushTyping()
@@ -196,12 +210,23 @@ final class Teacher {
             let path = menuPath(e)
             if let last = steps.last, last.kind == .click, last.role == "AXMenuBarItem", last.app == id { steps.removeLast() } // the menu it opened
             steps.append(.init(kind: .menu, app: id, appName: name, label: path))
-        } else if !AX.label(e).isEmpty {
-            steps.append(.init(kind: .click, app: id, appName: name, role: role, label: AX.label(e)))
-        } else if let w = AX.windowOf(e), let f = AX.frame(w), f.width > 0, f.height > 0 {
-            steps.append(.init(kind: .click, app: id, appName: name, role: role, spot: CGPoint(x: (p.x - f.minX) / f.width, y: (p.y - f.minY) / f.height)))
+        } else {
+            let label = AX.label(e)
+            let spot = AX.windowOf(e).flatMap(AX.frame).map { CGPoint(x: (p.x - $0.minX) / $0.width, y: (p.y - $0.minY) / $0.height) }
+            if !label.isEmpty || spot != nil { steps.append(.init(kind: .click, app: id, appName: name, role: role, label: label.isEmpty ? nil : label, spot: spot)) }
         }
         count()
+    }
+
+    /// She couldn't see what was clicked. If that's because the app isn't allowed yet, the Mac asks, and they do that step again.
+    private func askAbout(_ p: CGPoint) {
+        guard let pet, let w = pet.windowsNow().first(where: { $0.frame.contains(p) }), !AX.mayUse(w.app), let app = Reach.running(w.app) else { return }
+        Task { @MainActor in
+            let ok = await Reach.mayWork(in: app)
+            guard recording else { return }
+            let name = app.localizedName ?? "that app"
+            pet.bubble.model.answer = ok ? "Thanks! I can see \(name) now. Do that last step again." : "I can't see what you do in \(name) until your Mac allows it."
+        }
     }
 
     /// "File > Export > PDF…", climbing from the item to the menu bar.
@@ -224,8 +249,8 @@ final class Teacher {
 
     private func pressed(_ code: UInt16, _ chars: String, _ plain: String, _ mods: NSEvent.ModifierFlags) {
         guard recording, !IsSecureEventInputEnabled() else { return }
-        if let f = AX.focused(), AX.isSecure(f) { return } // never a password
         guard let app = AX.frontApp(), app.processIdentifier != getpid(), AX.offLimitsReason(app) == nil else { return }
+        if let f = AX.focused(in: app), AX.isSecure(f) { return } // never a password
         let held = mods.intersection([.command, .control, .option])
         if held.isEmpty, code == UInt16(kVK_Delete), !typed.isEmpty { typed.removeLast(); return }
         if !held.isEmpty || Self.special[code] != nil {

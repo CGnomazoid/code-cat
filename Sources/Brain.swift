@@ -137,6 +137,7 @@ final class Chat {
         if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
         if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
         if brain == .apple, gate != nil { system += " " + Self.screenGuide() }
+        Reach.said = text
         log.reset()
         log.whenLooking { line in Task { @MainActor in onLooking?(line) } }
         asking = message(text, picture)
