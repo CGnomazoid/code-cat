@@ -22,6 +22,22 @@ final class IconButton: NSButton {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// A little round button of its own, brighter under the pointer.
+    func makeRound() {
+        layer?.cornerRadius = 15
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor(white: 1, alpha: 0.2).cgColor
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        lit = false
+    }
+    /// Filled with a color while it's on, as the mic is while she listens.
+    var on: NSColor? { didSet { fill() } }
+    private var lit = false { didSet { fill() } }
+    private func fill() { layer?.backgroundColor = (on ?? NSColor(white: 1, alpha: lit ? 0.28 : 0.13)).cgColor }
+    override func mouseEntered(with event: NSEvent) { lit = true }
+    override func mouseExited(with event: NSEvent) { lit = false }
+    override func viewDidHide() { super.viewDidHide(); if layer?.borderWidth == 1 { lit = false } }
 }
 
 extension NSImage {
@@ -73,6 +89,7 @@ final class Bar: NSView, NSTextFieldDelegate {
     var onSwitch: (_ step: Int) -> Void = { _ in }
 
     let field = NSTextField()
+    private let glass = NSGlassEffectView() // what everything sits on
     private let well = NSView() // the message box itself
     private let pill = NSView() // behind the assistant button and its words
     private lazy var assistant = IconButton("text.bubble", "Assistant", size: 16, target: self, action: #selector(tapAssistant))
@@ -87,7 +104,6 @@ final class Bar: NSView, NSTextFieldDelegate {
     private lazy var gear = IconButton("gearshape", "Settings", size: 15, tall: 16, target: self, action: #selector(tapSettings))
     private let thumb = NSImageView()
     private lazy var drop = IconButton("xmark.circle.fill", "Remove picture", size: 11, target: self, action: #selector(tapDrop))
-    private static let quiet = NSColor(white: 0.86, alpha: 1)
 
     /// The assistant's color: its button, and the mic or voice button while listening.
     var accent = NSColor(srgbRed: 0xD2 / 255, green: 0x43 / 255, blue: 0x0F / 255, alpha: 1) { didSet { refreshSend(); refreshListening() } }
@@ -103,6 +119,7 @@ final class Bar: NSView, NSTextFieldDelegate {
             if !listening { wave.clear() }
             refreshListening()
             refreshHint()
+            if listening != oldValue { apply(mode) }
         }
     }
 
@@ -116,10 +133,10 @@ final class Bar: NSView, NSTextFieldDelegate {
     }
 
     private func refreshListening() {
-        mic.contentTintColor = listening && !voiceMode ? accent : Self.quiet
+        mic.on = listening && !voiceMode ? accent : nil
         mic.toolTip = listening ? (voiceMode ? "Switch to dictation" : "Stop dictating") : "Dictate"
         mic.setAccessibilityLabel(mic.toolTip)
-        voiceModeBtn.contentTintColor = voiceMode ? accent : Self.quiet
+        voiceModeBtn.on = voiceMode ? accent : nil
         voiceModeBtn.toolTip = voiceMode ? "End voice mode" : "Talk to \(petName) out loud"
         voiceModeBtn.setAccessibilityLabel(voiceModeBtn.toolTip)
     }
@@ -136,7 +153,7 @@ final class Bar: NSView, NSTextFieldDelegate {
 
     func setHint(_ s: String) {
         field.placeholderAttributedString = NSAttributedString(string: s, attributes: [
-            .foregroundColor: NSColor(white: 1, alpha: 0.5), .font: NSFont.systemFont(ofSize: 14)])
+            .foregroundColor: NSColor(white: 1, alpha: 0.72), .font: NSFont.systemFont(ofSize: 14)])
     }
 
     /// Who Return sends to.
@@ -201,8 +218,12 @@ final class Bar: NSView, NSTextFieldDelegate {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = true
-        layer?.borderColor = NSColor(white: 1, alpha: 0.16).cgColor
-
+        // Clear glass, smoked enough that white words read on a white page. Always the dark kind, since everything on it is light.
+        glass.style = .clear
+        glass.cornerRadius = 22
+        glass.tintColor = NSColor(white: 0.08, alpha: 0.5)
+        glass.appearance = NSAppearance(named: .darkAqua)
+        glass.autoresizingMask = [.width, .height]
         well.wantsLayer = true
         well.layer?.cornerRadius = 17
         well.layer?.borderWidth = 1
@@ -225,7 +246,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         for b in [assistant, sendTo] as [NSView] { b.setAccessibilityIdentifier("assistant") }
         assistant.makeMenu = { [weak self] in self?.assistantMenu() ?? NSMenu() }
         send.layer?.cornerRadius = 13
-        for b in [shoot, pet, gear] { b.contentTintColor = Self.quiet }
+        for b in [mic, voiceModeBtn, shoot, pet, gear] { b.contentTintColor = NSColor(white: 0.95, alpha: 1); b.makeRound() }
         thumb.imageScaling = .scaleProportionallyUpOrDown
         thumb.wantsLayer = true
         thumb.layer?.cornerRadius = 5
@@ -233,7 +254,7 @@ final class Bar: NSView, NSTextFieldDelegate {
         thumb.layer?.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
         thumb.setAccessibilityLabel("Screenshot")
 
-        [well, pill, assistant, sendTo, wave, mic, voiceModeBtn, shoot, pet, gear, thumb, drop, field, send].forEach(addSubview)
+        [glass, well, pill, assistant, sendTo, wave, mic, voiceModeBtn, shoot, pet, gear, thumb, drop, field, send].forEach(addSubview)
         refreshListening()
         refreshHint()
         apply(.handle)
@@ -249,25 +270,32 @@ final class Bar: NSView, NSTextFieldDelegate {
         let closed = m == .handle
         layer?.cornerRadius = closed ? 3 : 22
         // At rest there's nothing under her. Hovering over her still brings up the box.
-        layer?.backgroundColor = closed ? NSColor.clear.cgColor : NSColor(white: 0.19, alpha: 0.96).cgColor
-        layer?.borderWidth = closed ? 0 : 1 // or its outline still shows, an empty pill under her
-        well.layer?.backgroundColor = NSColor(white: 0, alpha: 0.28).cgColor
+        glass.isHidden = closed
+        layer?.borderWidth = closed ? 0 : 1 // a thin bright rim, so its edge shows on dark windows too
+        layer?.borderColor = NSColor(white: 1, alpha: 0.22).cgColor
+        glass.frame = bounds
+        well.layer?.backgroundColor = NSColor(white: 0, alpha: 0.22).cgColor
         well.layer?.borderColor = NSColor(white: 1, alpha: m == .compose ? 0.42 : 0.14).cgColor
-        for v in [well, field, send, mic, voiceModeBtn] { v.isHidden = closed }
-        for v in [shoot, pet, gear, assistant, pill] { v.isHidden = closed || voiceMode }
-        wave.isHidden = closed || !voiceMode
+        // While she listens, her waveform takes the place of the other buttons. Dictated words can still go to the assistant.
+        let dictating = listening && !voiceMode
+        for v in [well, field, send, mic] { v.isHidden = closed }
+        voiceModeBtn.isHidden = closed || dictating
+        for v in [shoot, pet, gear] { v.isHidden = closed || voiceMode || dictating }
+        for v in [assistant, pill] { v.isHidden = closed || voiceMode }
+        wave.isHidden = closed || !(voiceMode || dictating)
 
         let end = Self.open.width
         well.frame = NSRect(x: 7, y: 41, width: end - 14, height: 34)
         send.frame = NSRect(x: end - 37, y: 45, width: 26, height: 26)
         if voiceMode {
-            mic.frame = NSRect(x: 7, y: 2, width: 36, height: 38)
-            wave.frame = NSRect(x: 48, y: 6, width: end - 96, height: 30)
-            voiceModeBtn.frame = NSRect(x: end - 43, y: 2, width: 36, height: 38)
+            mic.frame = NSRect(x: 7, y: 6, width: 30, height: 30)
+            wave.frame = NSRect(x: 47, y: 6, width: end - 94, height: 30)
+            voiceModeBtn.frame = NSRect(x: end - 37, y: 6, width: 30, height: 30)
         } else {
             for (i, b) in [mic, voiceModeBtn, shoot, pet, gear].enumerated() {
-                b.frame = NSRect(x: end - 7 - 34 * CGFloat(5 - i), y: 2, width: 34, height: 38)
+                b.frame = NSRect(x: end - 2 - 35 * CGFloat(5 - i), y: 6, width: 30, height: 30)
             }
+            if dictating { mic.frame.origin.x = end - 37 } // the one way to stop, on its own at the end; `refreshSend` fits the waveform in between
         }
         refreshSend()
     }
@@ -298,19 +326,20 @@ final class Bar: NSView, NSTextFieldDelegate {
         layoutText()
         let empty = message == nil
         send.isEnabled = !empty
-        send.contentTintColor = empty ? NSColor(white: 0.6, alpha: 1) : NSColor(white: 0.12, alpha: 1)
-        send.layer?.backgroundColor = NSColor(white: empty ? 0.34 : 0.95, alpha: 1).cgColor // never the assistant's color: this one is hers
+        send.contentTintColor = empty ? NSColor(white: 1, alpha: 0.6) : NSColor(white: 0.12, alpha: 1)
+        send.layer?.backgroundColor = NSColor(white: empty ? 1 : 0.95, alpha: empty ? 0.18 : 1).cgColor // never the assistant's color: this one is hers
 
         // With something to send, the assistant button says so.
         let label = empty ? (opens ? "Open \(assistantName)" : "Ask \(assistantName)") : "Send to \(assistantName)"
         for b in [assistant, sendTo] as [NSButton] { b.toolTip = label; b.setAccessibilityLabel(label) }
         sendTo.attributedTitle = NSAttributedString(string: label, attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
         sendTo.isHidden = mode == .handle || voiceMode || empty
-        let words = min(ceil(sendTo.attributedTitle.size().width) + 4, mic.frame.minX - 54)
+        let words = min(ceil(sendTo.attributedTitle.size().width) + 4, 109)
         pill.layer?.backgroundColor = accent.cgColor
         pill.frame = NSRect(x: 7, y: 6, width: sendTo.isHidden ? 30 : 30 + words + 10, height: 30)
         assistant.frame = NSRect(x: 7, y: 6, width: 30, height: 30)
         sendTo.frame = NSRect(x: 38, y: 6, width: words, height: 30)
+        if !voiceMode, listening { wave.frame = NSRect(x: pill.frame.maxX + 10, y: 6, width: mic.frame.minX - pill.frame.maxX - 20, height: 30) }
     }
 
     /// Where the text cursor is on screen, so the cat can watch it.
@@ -369,9 +398,11 @@ private final class VoiceWave: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(srgbRed: 0.54, green: 0.86, blue: 0.95, alpha: 1).setFill()
-        let spacing = bounds.width / CGFloat(levels.count)
-        for (index, level) in levels.enumerated() {
+        // The newest sounds, as many as fit, in the colors picked for her bubbles.
+        let shown = levels.suffix(max(1, Int(bounds.width / 4.4))), spacing = bounds.width / CGFloat(shown.count), colors = BubblePaint.shared.style.wave
+        for (index, level) in shown.enumerated() {
+            let c = BubbleStyle.color(colors, at: Double(index) / Double(max(1, shown.count - 1)))
+            NSColor(srgbRed: Double(c >> 16 & 255) / 255, green: Double(c >> 8 & 255) / 255, blue: Double(c & 255) / 255, alpha: 1).setFill()
             let height = 2.5 + 26 * level
             let rect = NSRect(x: spacing * (CGFloat(index) + 0.5) - 1.25, y: bounds.midY - height / 2, width: 2.5, height: height)
             NSBezierPath(roundedRect: rect, xRadius: 1.25, yRadius: 1.25).fill()

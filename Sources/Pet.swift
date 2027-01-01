@@ -52,6 +52,8 @@ final class CatView: NSView {
         window.setFrameOrigin(CGPoint(x: start.origin.x + dx, y: start.origin.y + dy))
         onDrag()
     }
+    /// Her window went up under the pointer, so the rest of the drag counts from there.
+    func raise(_ dy: CGFloat) { start?.origin.y += dy }
     override func mouseUp(with e: NSEvent) { start = nil; onUp(moved) }
     override func rightMouseDown(with e: NSEvent) { NSMenu.popUpContextMenu(makeMenu(), with: e, for: self) }
 }
@@ -103,8 +105,12 @@ final class Pet: NSObject, NSWindowDelegate {
     let windowWidth: CGFloat = 700
     /// The room she keeps under her feet, above the Dock or the bottom of the screen.
     let barSpace: CGFloat = 46
-    /// How far her window goes below her feet. More than `barSpace`: near the bottom of the screen her box moves up over her paws instead of her hopping up.
+    /// How far her window goes below her feet: room for her box. That's more than `barSpace`, so near the bottom of the screen she's drawn
+    /// `lift` higher while the box is open. It's always underneath her, and where she lives doesn't change.
     let below: CGFloat = Bar.open.height + 10
+    private(set) var lift: CGFloat = 0
+    /// Where her paws are drawn, which is `feet` except while she's lifted.
+    var paws: CGPoint { CGPoint(x: feet.x, y: panel.frame.minY + cat.frame.minY) }
     var scale: CGFloat
     var catSize: CGSize { CGSize(width: 96 * scale * shrunk, height: 104 * scale * shrunk) }
     /// How far below a window's top edge her picture ends when she sits on it, so her paws are on the edge and her tail hangs over.
@@ -249,6 +255,12 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.onDrag = { [weak self] in
             guard let self, !self.carried else { return }
             self.carried = true
+            if self.lift > 0 { // from here on she really is that much higher
+                let p = CGPoint(x: self.feet.x, y: self.feet.y + self.lift)
+                self.cat.raise(self.lift)
+                self.move(feet: p)
+                self.layoutBar(animated: false)
+            }
             self.leaveGuide()
             self.pickUp()
         }
@@ -343,8 +355,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var feet: CGPoint { CGPoint(x: panel.frame.midX, y: panel.frame.minY + below) }
 
     func place(feet p: CGPoint) {
-        panel.setFrame(NSRect(x: p.x - windowWidth / 2, y: p.y - below, width: windowWidth, height: below + catSize.height), display: true)
-        cat.frame = NSRect(x: (windowWidth - catSize.width) / 2, y: below, width: catSize.width, height: catSize.height)
+        panel.setFrame(NSRect(x: p.x - windowWidth / 2, y: p.y - below, width: windowWidth, height: below * 2 + catSize.height), display: true) // as much again on top, for `lift`
+        cat.frame = NSRect(x: (windowWidth - catSize.width) / 2, y: below + lift, width: catSize.width, height: catSize.height)
         keepOnScreen()
     }
 
@@ -372,11 +384,15 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func layoutBar(animated: Bool) {
         let s = bar.size(bar.mode), a = screenArea
+        // Closed again, she comes back down, but not out from under a hand that's petting or holding her.
+        let up = bar.mode != .handle ? max(0, a.minY + 8 + s.height - feet.y) : strokes.active || dragging ? lift : 0
         let mid = min(max(feet.x, a.minX + s.width / 2 + 8), a.maxX - s.width / 2 - 8)
-        let r = NSRect(x: mid - s.width / 2 - panel.frame.minX, y: max(below - 4 - s.height, a.minY + 4 - panel.frame.minY), width: s.width, height: s.height)
+        let r = NSRect(x: mid - s.width / 2 - panel.frame.minX, y: below + up - 4 - s.height, width: s.width, height: s.height)
+        let her = NSRect(x: cat.frame.minX, y: below + up, width: cat.frame.width, height: cat.frame.height)
+        lift = up
         if animated {
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.16; bar.animator().frame = r }
-        } else { bar.frame = r }
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.16; bar.animator().frame = r; if cat.frame != her { cat.animator().frame = her } }
+        } else { bar.frame = r; cat.frame = her }
     }
 
     func setBar(_ m: Bar.Mode) {
@@ -991,7 +1007,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func startListening(file: URL? = nil) {
-        dictation.onLevel = nil
+        dictation.onLevel = { [weak self] level in self?.bar.meter(level) }
         let before = bar.field.stringValue.trimmingCharacters(in: .whitespaces)
         dictation.onText = { [weak self] heard in self?.bar.setText(before.isEmpty ? heard : before + " " + heard) }
         dictation.onEndOfTurn = {}
@@ -1164,7 +1180,7 @@ final class Pet: NSObject, NSWindowDelegate {
         updateDropTarget(t, mouse: mouse)
         updateSize(min(max(t - lastSize, 0), 0.1)); lastSize = t
         if let b = workBubble { bubble.place(feet: b.feet, cat: b.cat, in: screenArea(at: b.feet)) }
-        else { bubble.place(feet: feet, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)) }
+        else { bubble.place(feet: paws, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)) }
         updateThought(t)
         updateToy(t)
         updateGoingHome(t)
@@ -1309,7 +1325,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     /// 0...15 clockwise from straight up, or nil if it's right on her face.
     func direction(to p: CGPoint) -> Int? {
-        let head = CGPoint(x: feet.x, y: feet.y + catSize.height * 0.66)
+        let head = CGPoint(x: feet.x, y: paws.y + catSize.height * 0.66)
         let dx = p.x - head.x, dy = p.y - head.y
         guard hypot(dx, dy) > catSize.width * 0.3 else { return nil }
         let turns = atan2(dx, dy) / (2 * .pi)
@@ -1331,7 +1347,7 @@ final class Pet: NSObject, NSWindowDelegate {
             if onCat || onBar { hoverLost = nil }
             else if let h = hoverLost { if t - h > 0.4 { setBar(.handle) } }
             else { hoverLost = t }
-        }
+        } else if lift > 0, bar.mode == .handle, !strokes.active { layoutBar(animated: true) } // petted, and now back down
     }
 
     func windowDidResignKey(_ n: Notification) {
