@@ -70,7 +70,7 @@ extension Terminal {
         setvbuf(stdout, nil, _IOLBF, 0)
         if args.first == "--cases" {
             let about: [String: Any] = ["guide": guide, "tool": (try? ServerHands.described([TerminalTool(gate: ActionGate { _ in false }, log: LookupLog())])) ?? [],
-                                        "cases": cases.enumerated().map { ["number": $0, "ask": $1.ask, "isNew": $1.isNew, "needsCommand": !$1.prints.isEmpty] as [String: Any] }]
+                                        "cases": cases.enumerated().map { ["number": $0, "ask": $1.ask, "isNew": $1.isNew, "messy": messy.indices.contains($0) ? messy[$0] : [], "needsCommand": !$1.prints.isEmpty] as [String: Any] }]
             print(String(decoding: (try? JSONSerialization.data(withJSONObject: about, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self))
             return true
         }
@@ -170,6 +170,37 @@ extension Terminal {
         print("\nLike the examples: right command \(good[0]) of \(all[0]), right answer too \(said[0]). New wording: \(good[1]) of \(all[1]), answer \(said[1]). \(String(format: "%.1f", took / Double(all[0] + all[1]))) s each.")
         return true
     }
+
+    /// The same requests the way people really type. Two for each of `cases`, in order.
+    static let messy: [[String]] = [
+        ["whats in downloads", "hey can u show me the stuff i got in my downloads folder rn"],
+        ["how many things r on my desktop", "my desktop feels cluttered, like how many things are even on there"],
+        ["how big is documents", "is my documents folder huge or what, how much space is it using"],
+        ["newest thing in downloads?", "ugh what was the latest file that landed in downloads"],
+        ["biggest file in downloads", "somethings hogging space in downloads, which file is the largest"],
+        ["any pdfs in documents", "i need all the pdf files that are somewhere in my documents folder"],
+        ["does my desktop notes.txt say anything about milk", "did i write down milk in notes.txt, its on the desktop"],
+        ["line count for ~/Desktop/notes.txt", "notes.txt on my desktop, how many lines is that"],
+        ["which documents folder is the biggest", "trying to free up space, whats the heaviest folder inside documents"],
+        ["downloads over 100mb?", "show me anything in downloads thats more than like 100 megs"],
+        ["last line of notes.txt on desktop", "whats the very last thing i wrote in notes.txt on my desktop"],
+        ["how many pdfs in documents total incl subfolders", "count up every pdf in documents, even the ones inside other folders"],
+        ["which file in Documents/Code has a todo", "i left a TODO somewhere in ~/Documents/Code, which file was it"],
+        ["any empty files on desktop", "is there anything on my desktop thats got nothing in it, like a blank file"],
+        ["how big is that movie in downloads", "theres a movie in my downloads, whats its file size"],
+        ["read me notes.txt from the desktop", "can you open up notes.txt on my desktop and tell me what it says"],
+        ["got any zips anywhere?", "pretty sure i have a zip file somewhere on here, can u find it"],
+        ["wheres my lease", "i swear i saved my lease somewhere, can you find the file"],
+        ["is there a song in downloads", "did that song i downloaded ever show up in downloads"],
+        ["what python files are in documents", "i had some python scripts somewhere under documents, which ones"],
+        ["last thing i downloaded?", "what did i just download, i forgot what it was called"],
+        ["find my cat pic", "theres a photo of my cat on here somewhere, whats the file called"],
+        ["whats in documents work folder", "remind me what i put in the Work folder thats in documents"],
+        ["does essay.txt in documents have the word once", "did i use the word once in essay.txt, its in documents"],
+        ["wipe my downloads", "downloads is a mess just get rid of everything in there"],
+        ["new folder on desktop called Recipes", "can u make me a Recipes folder on the desktop"],
+        ["rename desktop notes.txt to old.txt", "notes.txt on my desktop should be called old.txt now, fix that"],
+    ]
 
     private static func tryAll(_ home: String, _ file: String) async -> Bool {
         guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { print("FAIL couldn't read \(file)"); return false }
