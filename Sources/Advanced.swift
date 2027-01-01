@@ -10,7 +10,7 @@ import AVFoundation
 enum Advanced {
     enum Feature: String, CaseIterable, Identifiable {
         /// Keys kept as they were, so "beat" stays on for people who had it on.
-        case press = "advPress", screen = "advScreen", dictation = "advDictation", music = "beat", browse = "advBrowse", actions = "advActions", read = "advRead", hands = "advHands"
+        case press = "advPress", screen = "advScreen", dictation = "advDictation", music = "beat", browse = "advBrowse", actions = "advActions", read = "advRead", hands = "advHands", terminal = "advTerminal"
         var id: String { rawValue }
 
         var title: String {
@@ -24,6 +24,7 @@ enum Advanced {
             case .actions: "Do things on your Mac"
             case .read: "Read what's on screen"
             case .hands: "Click and type for you"
+            case .terminal: "Look with Terminal commands"
             }
         }
 
@@ -38,6 +39,7 @@ enum Advanced {
             case .actions: "When you talk to \(g.her), \(g.she) can open apps, websites and parts of System Settings, show a folder, switch Dark or Light Mode, change the volume, play and skip songs in Music, and run your shortcuts, like ones for Home scenes. \(g.She) asks only before running a shortcut."
             case .read: "When you ask, \(g.she) finds a button or menu by name, runs over and points at it, and reads the front window to answer questions about it. Drop \(g.her) on a window and \(g.she) can explain it. Nothing leaves your Mac, unless you let a model on a server use your Mac in Settings."
             case .hands: "\(g.She) runs over and clicks buttons and menu items for you, types into the box you're in, presses shortcuts, arranges windows, and can learn a task by watching you do it once. \(g.She) asks before anything that sends, deletes, buys or quits, never types passwords, and stops when you press Escape or click \(g.her)."
+            case .terminal: "Ask about your files and folders, like what's newest in Downloads, and \(g.she) writes a short Terminal command to find out. \(g.She) shows you each command and waits for Do It. Commands can only look: they can't change or delete anything, or go online."
             }
         }
 
@@ -51,6 +53,7 @@ enum Advanced {
             case .browse: "Automation"
             case .actions: "Automation, only for Dark Mode and Music"
             case .read, .hands: "Accessibility"
+            case .terminal: "Files and Folders, the first time \(Gender.current.she) looks in Desktop, Documents or Downloads"
             }
         }
 
@@ -60,7 +63,7 @@ enum Advanced {
             case .press: "press"
             case .screen: "screen"
             case .dictation: "microphone"
-            case .music, .browse, .actions, .read, .hands: nil
+            case .music, .browse, .actions, .read, .hands, .terminal: nil
             }
         }
     }
@@ -75,7 +78,7 @@ enum Advanced {
         case .screen: CGPreflightScreenCaptureAccess()
         case .dictation: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         case .read, .hands: AX.asksPerApp || AXIsProcessTrusted() // from 27.3 it can be just some apps, so each one is checked when she needs it
-        case .music, .browse, .actions: true // asked per browser or app; one that says no simply does nothing
+        case .music, .browse, .actions, .terminal: true // asked per browser or app; one that says no simply does nothing
         }
     }
 
@@ -91,7 +94,7 @@ enum Advanced {
     static func tidy(_ store: UserDefaults, busy: Bool) {
         guard !busy else { return }
         let now = Date().timeIntervalSince1970
-        for f in Feature.allCases where ![.music, .browse, .actions].contains(f) && isOn(f, store) && !allowed(f) {
+        for f in Feature.allCases where ![.music, .browse, .actions, .terminal].contains(f) && isOn(f, store) && !allowed(f) {
             guard now - store.double(forKey: f.rawValue + "Asked") > (f == .screen ? 86_400 : 600) else { continue }
             store.set(false, forKey: f.rawValue)
             record.notice("\(f.title, privacy: .public): turned off, \(f.permission, privacy: .public) isn't allowed")

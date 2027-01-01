@@ -132,11 +132,12 @@ final class Chat {
             : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
         // Another pet, or a new name or kind: the conversation starts over as that pet.
         // A new set of tools starts over too, so she knows what she can do now.
-        let toolKey = "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)\(Advanced.isOn(.actions, store))"
+        let toolKey = "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)\(Advanced.isOn(.actions, store))\(Advanced.isOn(.terminal, store))"
         if system + toolKey != spokeAs { apple = nil; spokeAs = system + toolKey }
         if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
         if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
         if brain == .apple, gate != nil { system += " " + Self.screenGuide() }
+        if brain == .apple, gate != nil, Advanced.isOn(.terminal, store) { system += " " + Terminal.guide }
         let hands = brain == .server ? ServerHands.tools(store, gate, log) : []
         if !hands.isEmpty { system += " " + ServerHands.guide }
         Reach.said = text
@@ -176,6 +177,7 @@ final class Chat {
         tools.append(CheckMacTool(log: log))
         if asPet, kind.species == nil { tools.append(RememberKindTool(path: DesktopApp.settings.string(forKey: "pet"))) }
         if let gate, Advanced.isOn(.actions, store) { tools.append(MacActionTool(gate: gate, log: log)) }
+        if let gate, Advanced.isOn(.terminal, store) { tools.append(TerminalTool(gate: gate, log: log)) }
         if gate != nil {
             if Reach.canRead || Reach.canSee { tools.append(ScreenTool(log: log)) }
             if Reach.canSwitch { tools.append(WindowTool(log: log)) }
@@ -190,6 +192,10 @@ final class Chat {
                     : LanguageModelSession(tools: tools, transcript: Self.transcript(before, instructions, tools))
             }
             do { return try await stream(apple!, text, picture, onText) }
+            catch let e as LanguageModelSession.ToolCallError where e.underlyingError is PetProblem {
+                apple = nil // it was going round in circles
+                throw e.underlyingError
+            }
             catch let e as LanguageModelSession.GenerationError {
                 switch e {
                 case .exceededContextWindowSize(_):

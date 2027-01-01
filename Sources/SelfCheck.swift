@@ -497,6 +497,14 @@ extension Pet {
             lent.releaseGlobally()
             finish(.openedOnly(.noButton), voiceIn: "Claude")
             expect("says why voice didn't start", anim == .sad && bubble.model.answer.contains("voice")); closeBubble()
+            // A terminal command is shown whole, in code letters, and waits.
+            bubble.open()
+            let may = Task { await confirmAction("Can I run this? It only looks.\n```\nfind ~/Downloads -iname \"*.zip\" | wc -l\n```") }
+            try? await Task.sleep(for: .milliseconds(400))
+            expect("asks before a terminal command, with Do It and Not Now", bubble.model.answer.contains("find ~/Downloads") && bubble.model.offers.map(\.title) == ["Do It", "Not Now"])
+            await picture(of: bubble.panel.contentView, dir + "/terminal-question.png")
+            pendingAction?(false); let ran = await may.value
+            expect("Not Now means no", !ran)
             chat = Chat(brain: .server, store: store); bubble.model.answer = "Half an ans"; bubble.model.busy = true; bubble.open()
             bubble.model.close()
             expect("Stop keeps the answer so far", bubble.isOpen && !bubble.model.busy && bubble.model.answer == "Half an ans" && chat != nil)
