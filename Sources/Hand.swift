@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The skin tone of the hand that pets Astra. `drawn` leaves the art alone; the rest are the five emoji tones.
+/// The skin tone of the hand that pets Astra and picks any pet up. `drawn` leaves the art alone; the rest are the five emoji tones.
 enum Hand: String, CaseIterable {
     case drawn, light, mediumLight, medium, mediumDark, dark
 
@@ -63,12 +63,13 @@ enum Hand: String, CaseIterable {
     }()
 
     /// Recolors the skin in a sheet. `shift` is how many rows of pixels the sheet sits above its part of the mask.
-    func paint(_ c: CGContext, shift: Int = 0) {
+    /// A picture with nothing but the hand in it needs no mask.
+    func paint(_ c: CGContext, shift: Int = 0, handOnly: Bool = false) {
         let skin = Self.skin
-        guard self != .drawn, !skin.isEmpty, c.width == Self.width, let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return }
+        guard self != .drawn, handOnly || (!skin.isEmpty && c.width == Self.width), let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return }
         let from = Hand.drawn.table, to = table
-        for y in 0..<c.height where (0..<Self.height).contains(y + shift) {
-            for x in 0..<Self.width where skin[(y + shift) * Self.width + x] {
+        for y in 0..<c.height where handOnly || (0..<Self.height).contains(y + shift) {
+            for x in 0..<c.width where handOnly || skin[(y + shift) * Self.width + x] {
                 let p = px + y * c.bytesPerRow + x * 4, a = Float(p[3])
                 guard a > 0 else { continue }
                 let v = (Float(p[0]) * 255 / a, Float(p[1]) * 255 / a, Float(p[2]) * 255 / a)
@@ -90,7 +91,7 @@ struct HandPicker: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            Text("Petting hand")
+            Text("Hand")
             Spacer()
             ForEach(Hand.allCases, id: \.self) { h in
                 let on = h == hand
@@ -108,7 +109,7 @@ struct HandPicker: View {
                 .accessibilityLabel(h.name).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .accessibilityElement(children: .contain).accessibilityLabel("Petting hand")
+        .accessibilityElement(children: .contain).accessibilityLabel("Hand that pets and carries")
     }
 }
 

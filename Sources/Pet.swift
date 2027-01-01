@@ -20,7 +20,7 @@ final class PetPanel: NSPanel {
 
 final class CatView: NSView {
     var onDown: () -> Void = {}
-    var onDrag: (CGFloat) -> Void = { _ in }
+    var onDrag: () -> Void = {}
     var onUp: (Bool) -> Void = { _ in }
     var makeMenu: () -> NSMenu = { NSMenu() }
     var onPetFiles: ([URL]) -> Void = { _ in }
@@ -50,7 +50,7 @@ final class CatView: NSView {
         if !moved, hypot(dx, dy) < 4 { return }
         moved = true
         window.setFrameOrigin(CGPoint(x: start.origin.x + dx, y: start.origin.y + dy))
-        onDrag(e.deltaX)
+        onDrag()
     }
     override func mouseUp(with e: NSEvent) { start = nil; onUp(moved) }
     override func rightMouseDown(with e: NSEvent) { NSMenu.popUpContextMenu(makeMenu(), with: e, for: self) }
@@ -62,6 +62,8 @@ final class Pet: NSObject, NSWindowDelegate {
     let panel: PetPanel
     let cat = CatView()
     let sprite = CALayer()
+    let grip = CALayer()     // the hand, while it carries her
+    var carry: Carry?
     let bar = Bar()
     let dictation = Dictation()
     let speaker = VoiceSpeaker()
@@ -241,13 +243,11 @@ final class Pet: NSObject, NSWindowDelegate {
             Reach.stop() // clicking her stops whatever she's doing on your Mac
             if self?.teacher.recording == true { self?.teacher.finish(save: true) } // or ends a lesson she's watching
         }
-        cat.onDrag = { [weak self] dx in
-            guard let self else { return }
+        cat.onDrag = { [weak self] in
+            guard let self, !self.carried else { return }
             self.carried = true
             self.leaveGuide()
-            guard dx != 0 else { return }
-            let a: Anim = dx > 0 ? .runRight : .runLeft
-            if self.anim != a { self.play(a, loop: true) }
+            self.pickUp()
         }
         cat.onUp = { [weak self] moved in
             guard let self else { return }
@@ -258,7 +258,7 @@ final class Pet: NSObject, NSWindowDelegate {
                 if self.perchWhereDropped() { return }
                 self.savePosition()
                 self.roaming.placed = self.now
-                self.play(.jump)
+                self.putDown()
                 self.offerExplain() // dropped on a window: What's This?
             } else {
                 if self.openWaitingSession() { return }
@@ -1071,6 +1071,7 @@ final class Pet: NSObject, NSWindowDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         sprite.contents = image
+        sprite.transform = CATransform3DIdentity; sprite.anchorPoint = CGPoint(x: 0.5, y: 0.5) // carrying swings her from the scruff
         sprite.shadowRadius = 3 * scale * shrunk
         sprite.shadowOffset = CGSize(width: 0, height: -2 * scale * shrunk)
         // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
@@ -1122,6 +1123,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func tick(mouse: CGPoint = NSEvent.mouseLocation) {
         let t = now
+        if !carried, carry != nil { letGo() }
         if tucking { return } // mid-hop into the menu bar
         checkClaude(t)
         checkFullScreen(t)
@@ -1134,7 +1136,7 @@ final class Pet: NSObject, NSWindowDelegate {
         updateGoingHome(t)
         updateUpdates(t)
         if hidden { ear = nil; earFor = nil; return }
-        if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
+        if isCalm, !carried, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
             if restingTick % 3 != 0 { return }
         }
@@ -1150,6 +1152,7 @@ final class Pet: NSObject, NSWindowDelegate {
         if petted { lastTick = t; return }
         updateRunning(t)
         updateRoaming(t, mouse: mouse)
+        if carried { return updateCarry(t) }
 
         // During a voice conversation, keep her attention on you through both turns.
         let inConversation = talkingToPet && voiceMode && !carried && run == nil
@@ -1600,7 +1603,6 @@ final class Pet: NSObject, NSWindowDelegate {
             setGender: { [weak self] in self?.setGender($0) },
             demo: { [weak self] in self?.demo($0) },
             pageShown: { [weak self] in self?.settingsPage($0) },
-            hasHand: { [weak self] in self?.sprites.hasPettingArt ?? false },
             handChanged: { [weak self] in self?.handChanged() },
             addPet: { [weak self] in self?.addPet() }, sharePet: { [weak self] in self?.sharePet() },
             makePet: { [weak self] in self?.openWelcome() },

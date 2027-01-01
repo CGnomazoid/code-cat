@@ -213,6 +213,7 @@ extension Pet {
             thought.close(); move(feet: spotBefore); sit()
         }
         }
+        if on(.pet) { checkCarrying(into: dir) }
         // Pointer-sized while she works for you.
         if on(.pet) {
             let big = catSize, from = feet, target = CGRect(x: area.midX, y: area.midY, width: 90, height: 24)
@@ -1203,6 +1204,69 @@ extension Pet {
         exit(0)
     }
 
+    /// Dragging her: a hand holds her by the scruff. Draws carried.png: Astra on the first two rows, then pets without the carried row.
+    private func checkCarrying(into dir: String) {
+        func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
+        let astra = sprites, from = feet, hadClock = testClock, hadCalm = calm
+        defer { sprites = astra; calm = hadCalm; isCalm = false; testClock = hadClock; move(feet: from); savePosition(); sit() }
+        if testClock == nil { testClock = now }
+        calm = { false }; isCalm = false
+        var film: [CGImage] = []
+        let w = Int(catSize.width * 1.3), h = Int(catSize.height * 1.15)
+        func still() {
+            guard let layer = cat.layer, let c = CGContext(data: nil, width: w * 2, height: h * 2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            c.setFillColor(NSColor(white: 0.9, alpha: 1).cgColor); c.fill(CGRect(x: 0, y: 0, width: w * 2, height: h * 2))
+            c.scaleBy(x: 2, y: 2); c.translateBy(x: catSize.width * 0.15, y: catSize.height * 0.12)
+            layer.render(in: c)
+            if let i = c.makeImage() { film.append(i) }
+        }
+        func step(_ n: Int, dx: CGFloat = 0) { for _ in 0..<n { testClock! += 1.0 / 30; move(feet: CGPoint(x: feet.x + dx, y: feet.y)); tick(mouse: CGPoint(x: feet.x, y: feet.y + catSize.height / 2)) } }
+
+        sit(); cat.onDown(); cat.onDrag(); still()
+        expect("dragging her: a hand lifts her by the scruff, and she doesn't run", carried && carry?.frame == 0 && !grip.isHidden && grip.contents != nil && anim == nil && sprites.carried.count == 8)
+        var seen = Set<Int>(), ran = false
+        for _ in 0..<40 { step(1); seen.insert(carry?.frame ?? -1); ran = ran || anim == .runLeft || anim == .runRight }
+        still()
+        expect("then she hangs there, looping the six middle frames", seen.isSuperset(of: 1...6) && !seen.contains(7) && !ran)
+        step(12, dx: 18); let right = carry?.angle ?? 0; still()
+        step(20, dx: -18); let left = carry?.angle ?? 0; still()
+        step(90); let rest = carry?.angle ?? 1; still()
+        expect(String(format: "her feet trail behind the hand, then settle (%.2f, %.2f, %.3f)", right, left, rest), right < -0.05 && left > 0.05 && abs(rest) < 0.01 && abs(right) <= Carry.most && left <= Carry.most)
+        cat.onUp(true); still()
+        expect("let go: the hand leaves and she lands", !carried && carry == nil && grip.opacity == 0 && scene?.name == "landing" && sprite.transform.m12 == 0)
+        step(5); still(); step(15); still()
+        expect("then she sits as before", scene == nil && sprite.frame == CGRect(origin: .zero, size: catSize))
+        stopRunning(); run = nil; sit()
+        expect("walking by herself still uses the walk", { let to = CGPoint(x: feet.x - 200, y: feet.y); lastTick = now; run = Run(to: { to }, speed: 300, until: now + 5, then: { _ in }); step(3); let a = anim; stopRunning(); return a == .runLeft && grip.opacity == 0 }())
+
+        calm = { true }; isCalm = true
+        cat.onDown(); cat.onDrag(); step(10, dx: 18)
+        let still2 = carry?.angle == 0 && !grip.isHidden
+        cat.onUp(true)
+        expect("with Reduce Motion she doesn't swing", still2 && grip.isHidden)
+        calm = { false }; isCalm = false
+
+        // A full sheet has the row; older ones hang in their jump.
+        for p in [astra.plain()] + PetShelf.builtIn().compactMap({ try? PetShelf.open($0) }) {
+            sprites = p
+            p.paint(.medium)
+            sit(); cat.onDown(); cat.onDrag(); step(8); still()
+            expect("\(p.name) is picked up too, without the carried row", p.carried.isEmpty && !grip.isHidden && (cat.layer?.sublayers.map { $0.firstIndex(of: grip)! < $0.firstIndex(of: sprite)! } ?? false) && carry != nil)
+            cat.onUp(true); step(30)
+        }
+        let big = CGSize(width: 1536, height: 19 * 208)
+        if let c = CGContext(data: nil, width: 1536, height: 19 * 208, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            for r in 0..<19 { for k in 0..<8 { c.draw(r == 18 ? astra.carried[k] : astra.frame(.idle, 0), in: CGRect(x: CGFloat(k) * 192, y: big.height - CGFloat(r + 1) * 208, width: 192, height: 208)) } }
+            let full = c.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }.flatMap { try? Sprites(picture: $0, name: "Full") }
+            expect("a sheet in the new 19-row layout brings its own carried frames", full?.carried.count == 8 && full?.asleep != nil && full?.hasGaze == true && full?.held(1).behind == false)
+        }
+
+        let wide = 4, tall = (film.count + 3) / 4
+        guard let c = CGContext(data: nil, width: w * 2 * wide, height: h * 2 * tall, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        for (n, i) in film.enumerated() { c.draw(i, in: CGRect(x: n % wide * w * 2, y: (tall - 1 - n / wide) * h * 2, width: w * 2, height: h * 2)) }
+        if let i = c.makeImage() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "carried.png")) }
+    }
+
     /// The petting hand's skin tones. Draws them all in hand.png.
     private func checkHand(into dir: String) async {
         func expect(_ what: String, _ ok: Bool) { print(ok ? "ok  " : "FAIL", what) }
@@ -1263,8 +1327,8 @@ extension Pet {
         }
         let shown = await swatch("hand")
         sprites = cat.plain()
-        let hidden = await swatch("no-hand")
-        expect("Settings offers skin tones only for a pet with a hand", shown > hidden + 100 && sprites.pat == nil)
+        let other = await swatch("other-pet")
+        expect("Settings offers skin tones for a pet without petting art too, since the hand carries every pet", shown > 100 && abs(other - shown) < 40 && sprites.pat == nil)
 
         // Every tone on light and dark, at twice the size of the art.
         let some = [0, 2, 12, 15, 21, 31, 32, 34, 37, 39], w = some.count * 192, h = looks.count * 2 * 208

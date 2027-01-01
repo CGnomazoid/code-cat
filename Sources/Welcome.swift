@@ -458,7 +458,7 @@ struct WelcomeView: View {
         if let e = model.fresh, let s = try? PetShelf.open(e) {
             let called = model.name(for: e)
             VStack(spacing: 0) {
-                headline("Here's \(called)!", "Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for \(PetShelf.firstName).", big: true)
+                headline("Here's \(called)!", "Purring and closing its eyes when petted works for every pet.\nThe petting hand is only drawn for \(PetShelf.firstName), but a hand picks up any pet you drag.", big: true)
                 Button {
                     actions.usePet(e); actions.rename(called)
                     if let g = model.madeGender { actions.setGender(g) }

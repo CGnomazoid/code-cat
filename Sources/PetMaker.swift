@@ -46,12 +46,12 @@ enum PetMaker {
         """
     }
 
-    /// The full sheet keeps the original 11 rows, then adds turns and quiet moments.
+    /// The full sheet keeps the original 11 rows, then adds turns, quiet moments and being carried.
     private static let layout = """
-        Draw one transparent RGBA PNG named spritesheet.png, exactly 1536 × 3744 pixels. Use an 8-column, 18-row grid of 192 × 208 cells. Number rows from 1 at the top, columns from 1 at the left. Fill all 144 cells. Render each pose on its own transparent canvas and paste at x=(column−1)×192, y=(row−1)×208.
+        Draw one transparent RGBA PNG named spritesheet.png, exactly 1536 × 3952 pixels. Use an 8-column, 19-row grid of 192 × 208 cells. Number rows from 1 at the top, columns from 1 at the left. Fill all 152 cells. Render each pose on its own transparent canvas and paste at x=(column−1)×192, y=(row−1)×208.
 
         Match the photo’s colors, markings, ears, eyes and body shape. Keep asymmetric markings on the correct side. Only include accessories shown in the photo.
-        Use the same scale throughout. Center the pet, with its feet at y=201 in each cell except when airborne. Leave at least 7 pixels clear around the silhouette. No text, grid, shadows, scenery or props.
+        Use the same scale throughout. Center the pet, with its feet at y=201 in each cell except when airborne or carried. Leave at least 7 pixels clear around the silhouette. No text, grid, shadows, scenery or props.
         Keep the sitting body fixed during blinks and head turns. Leave room above and beside the head for Code Cat to tilt it to music.
 
         Rows 1–9, eight frames each, left to right:
@@ -76,8 +76,11 @@ enum PetMaker {
         16. Groom: sit, lift paw, bring to mouth, lick, pull back, lick, lower paw, sit.
         17. Yawn: sit, squint, open mouth, stretch wide, hold, close mouth, relax, sit.
         18. Sleep: sit drowsily, crouch, tuck paws, curl up with eyes closed, breathe out, rise slightly, breathe in, settle. Keep the last four poses curled up with eyes shut, changing the chest height subtly for a seamless breathing loop.
+        19. Carried gently by the scruff, like a mother cat carries a kitten. Side view facing right. Draw NO hand: Code Cat adds its own, coming from the upper left. In all eight columns the scruff (the back of the neck, just behind the head) is at exactly x=96, y=90 in the cell, with a small fold of loose skin pulled up there. Keep the head upright to the right of that point and the body below it, and keep the tail and everything else out of the area above and left of it. Calm, trusting face, never scared or hurt.
+            Column 1: just lifted, body still level, paws leaving the floor. Columns 2–7: hanging relaxed, body straight down, paws tucked forward, tail dangling, swaying very slightly in a seamless loop. Column 8: just let go, no pulled-up skin, body level again, paws reaching for the floor.
+            A pet without a neck or fur hangs from the upper back of its body, at the same point.
 
-        Preview the sheet on a light background. Check the final PNG for transparent margins and all 144 populated cells. Preview the direction rows, the blink and the sleep loop. Fix any missing or misplaced poses before delivery.
+        Preview the sheet on a light background. Check the final PNG for transparent margins and all 152 populated cells. Preview the direction rows, the blink, the sleep loop and the carried loop, and check the scruff stays at the same point across row 19. Fix any missing or misplaced poses before delivery.
         """
 
     /// The same ending for every maker: one file to download, which Code Cat's Import takes as it is.

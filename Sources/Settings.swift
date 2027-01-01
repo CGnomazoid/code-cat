@@ -19,7 +19,6 @@ struct SettingsActions {
     var demo: (BehaviorDemo) -> Void
     /// Which page is showing, so she can come down for Support the Developer.
     var pageShown: (SettingsView.Page) -> Void
-    var hasHand: () -> Bool
     var handChanged: () -> Void
     var addPet: () -> Void
     var sharePet: () -> Void
@@ -663,7 +662,6 @@ private struct PetSettings: View {
     let store: UserDefaults
     @State private var name = ""
     @State private var gender = Gender.unset
-    @State private var hasHand = false
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
     @Environment(\.palette) private var palette
@@ -676,7 +674,7 @@ private struct PetSettings: View {
             Section {
                 TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
                 LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
-                if hasHand { HandPicker(changed: actions.handChanged) }
+                HandPicker(changed: actions.handChanged) // every pet gets picked up by it
                 VoicePicker(store: store, pet: chosen, voices: actions.voices).id(chosen)
             }
             BubbleSettings()
@@ -705,7 +703,7 @@ private struct PetSettings: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); builtIn = PetShelf.builtIn(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); gender = actions.gender(); builtIn = PetShelf.builtIn(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
 /// Claude Code, Codex, OpenCode, Pi and Hermes: one way to set each up, all telling the pet the same few things.
