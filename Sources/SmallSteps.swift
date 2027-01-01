@@ -26,6 +26,10 @@ enum SmallSteps {
     static func run(_ said: String, _ log: LookupLog?) async -> String? {
         guard isOn, Reach.canAct, Reach.stage != nil || Reach.rehearsal == nil, worthTrying(said) else { return nil }
         Choices.forget()
+        plan = ""
+        defer { plan = "" }
+        var agreed = false, acted = false, opened = false
+        func tell(_ line: String) { log?.onLooking(plan.isEmpty ? line : plan + "\n\n" + line) }
         await Reach.openFirst()
         var did: [Did] = [], missing = "", before: Scene?, pressed: Choices.Control?, lost = false, spent: Set<String> = []
         log?.onLooking(Reach.progress("Looking at the window"))
@@ -48,6 +52,13 @@ enum SmallSteps {
             if lost {
                 if case .press(let c) = step, !Choices.isGuess(c, for: said) {} else if case .type = step {} else { return ending(did, problem: unsure(did, scene)) }
             }
+            // Something real is done already and this one has nothing to do with the request: better to say how far she got than to ask about it.
+            if asking == .settled, acted, !opened, !repeats(said), case .press(let c) = step, !c.dialog, !onlyOpens(c), Choices.isGuess(c, for: said) { return ending(did, problem: unsure(did, scene)) }
+            if did.isEmpty, starts(step, said, scene) {
+                plan = await planned(said, in: scene.app)
+                if Task.isCancelled { return nil }
+                Reach.stage?.steps.append("says “\(plan)”")
+            }
             switch step {
             case .none:
                 if did.isEmpty { return nil }
@@ -63,12 +74,17 @@ enum SmallSteps {
                 if twins, did.isEmpty { return nil }
                 // A dialog that was there before they asked may have nothing to do with it.
                 if c.dialog, did.isEmpty, Choices.isGuess(c, for: said) || Risk.check(c.label) != nil { return nil }
-                log?.onLooking(Reach.progress("Clicking “\(c.label)”"))
-                Choices.note(c, for: said)
+                tell(Reach.progress("Clicking “\(c.label)”"))
+                Choices.forget()
+                if asks(c, said, agreed) { Choices.note(c, for: said) }
                 let r = twins ? await Reach.click(twin: c) : await Reach.press(line: c)
                 if let end = stopped(r, did) { return end }
+                if !Choices.guesses.isEmpty || Risk.check(c.label) != nil { agreed = true }
                 pressed = c
                 let worked = r.hasPrefix("Clicked"), changed = worked && !r.contains("Nothing in the window")
+                if changed, !onlyOpens(c) { acted = true }
+                // What's in a menu she just opened is still part of the same step.
+                opened = changed && onlyOpens(c)
                 did.append(.init(says: worked ? "pressed “\(c.label)”" : "tried “\(c.label)”, which didn't work", line: c.line, changed: changed))
                 // What did nothing won't do more the second time, and a switch pressed twice is back where it was.
                 // Nor does making a second new note, when the first is waiting for its words. Short ones, like the keys of a calculator, can come again.
@@ -76,7 +92,7 @@ enum SmallSteps {
             case .type(let c):
                 guard let text = await words(said, for: c, scene, did) else { spent.insert(c.line); did.append(.init(says: "found nothing to type in “\(c.label)”", line: c.line, changed: false)); continue }
                 if Task.isCancelled { return nil }
-                log?.onLooking(Reach.progress("Typing"))
+                tell(Reach.progress("Typing"))
                 let r = await Reach.type(text, line: c)
                 if let end = stopped(r, did) { return end }
                 let worked = r.hasPrefix("Typed")
@@ -88,6 +104,89 @@ enum SmallSteps {
             if Reach.stopped, Reach.busy { return "Okay, I stopped." }
         }
         return ending(did, problem: "That's a lot of steps, so I stopped there.")
+    }
+
+    // MARK: The plan, and when to ask
+
+    /// What she said she'd do, shown above each step and under a question.
+    private(set) static var plan = ""
+
+    /// every: each button that shares no word with the request. matters: not the ones that only open or show something.
+    /// once: after one yes, no more of those. risky: only what sends, deletes, buys and so on, which asks in every one of these.
+    /// settled: as in matters, but once something is done a guess ends it, and a sum gets one yes for all its keys.
+    enum Asking: String { case every, matters, settled, once, risky }
+    static var asking = Asking.settled
+
+    private static func asks(_ c: Choices.Control, _ said: String, _ agreed: Bool) -> Bool {
+        switch asking {
+        case .every: true
+        case .matters: !onlyOpens(c)
+        case .settled: !onlyOpens(c) && !(agreed && repeats(said))
+        case .once: !onlyOpens(c) && !agreed
+        case .risky: false
+        }
+    }
+
+    /// Rows, tabs and links show something else, and a name that ends in “…” opens a window with a question of its own.
+    private static func onlyOpens(_ c: Choices.Control) -> Bool {
+        ["AXRow", "AXRadioButton", "AXTab", "AXLink", "AXPopUpButton", "AXMenuButton", "AXDisclosureTriangle"].contains(c.role) || c.label.hasSuffix("…") || c.label.hasSuffix("...")
+    }
+
+    /// Whether she's really going to do something, so there's a plan to tell.
+    private static func starts(_ step: Next, _ said: String, _ scene: Scene) -> Bool {
+        switch step {
+        case .none: false
+        case .type, .enter: true
+        case .press(let c): !(c.path == nil && scene.controls.filter { $0.line == c.line }.count > 1) && !(c.dialog && (Choices.isGuess(c, for: said) || Risk.check(c.label) != nil))
+        }
+    }
+
+    @Generable struct Plan { @Guide(description: "One short sentence that starts with “I’ll”, at most 15 words") var sentence: String }
+
+    private static func planned(_ said: String, in app: String) async -> String {
+        if let s = echo(said) { return s + promise(said) }
+        let session = LanguageModelSession(instructions: """
+            You are a friendly helper on someone's Mac. Say in one short, plain sentence what you are about to do for them. Start with “I’ll”. \
+            Say only what they asked for, with their own names for things. Never add a step, and never name buttons or menus.
+            Examples:
+            “make a playlist called Gym”: I’ll make a new playlist and call it Gym.
+            “remove the jazz song”: I’ll find the jazz song and remove it.
+            """)
+        let r = try? await session.respond(to: "App: \(app)\n“\(said)”", generating: Plan.self, options: GenerationOptions(sampling: .greedy)).content.sentence
+        return checked(r ?? "", said, in: app) + promise(said)
+    }
+
+    /// A plan that says more than they asked for would be worse than none.
+    private static func checked(_ s: String, _ said: String, in app: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "I'll", with: "I’ll")
+        guard t.hasPrefix("I’ll"), t.count < 140, !t.contains("\n"), Risk.check(t) == nil || Risk.check(said) != nil, !invents(t, said, app) else { return "I’ll try that in \(app)." }
+        return t.hasSuffix(".") ? t : t + "."
+    }
+
+    /// It likes to do things for a Sarah nobody mentioned.
+    private static func invents(_ plan: String, _ said: String, _ app: String) -> Bool {
+        let known = Set(AX.norm(said + " " + app).split(separator: " "))
+        return plan.split(separator: " ").dropFirst().contains { w in w.first?.isUppercase == true && !AX.norm(String(w)).split(separator: " ").allSatisfy { known.contains($0) } }
+    }
+
+    /// "Archive my newest email" is "I’ll archive your newest email": most requests are a plan already, so there's nothing to make up or to wait for.
+    private static func echo(_ said: String) -> String? {
+        var t = said.trimmingCharacters(in: CharacterSet(charactersIn: " .!?\n"))
+        if let r = t.firstMatch(of: #/(?i)^(?:(?:please|hey|ok|okay|can you|could you|would you|will you|i want you to|i need you to)[, ]+)+/#) { t = String(t[r.range.upperBound...]) }
+        t = t.replacing(#/(?i),? please$/#, with: "")
+        guard t.count < 90, !t.contains(where: { "“”\"\n?;".contains($0) }),
+              t.firstMatch(of: #/(?i)^(?:make|start|write|create|add|archive|mark|pin|delete|remove|hide|show|save|put|open|turn|set|zip|rename|move|copy|duplicate|tick|check|uncheck|stop|find|search|type|press|click|keep|get rid of|select|choose|switch|play|sort|filter|log|sign|send|reply|print|export|close|go to|go back|take me|bring|change|lock|unlock|rotate|crop|download|clear|cancel|undo|refresh|reload|zoom)\b/#) != nil else { return nil }
+        let you = ["my": "your", "me": "you", "i": "you", "i'm": "you’re", "mine": "yours", "myself": "yourself"]
+        // What goes after "says" or "called" is theirs, word for word.
+        let cut = t.firstMatch(of: #/(?i)\b(?:says?|saying|called|named|as|type|write)\b/#)?.range.lowerBound ?? t.endIndex
+        let mine = t[..<cut].split(separator: " ", omittingEmptySubsequences: false).map { you[$0.lowercased()] ?? String($0) }.joined(separator: " ")
+        t = mine + t[cut...]
+        return "I’ll " + t.prefix(1).lowercased() + t.dropFirst() + "."
+    }
+
+    private static func promise(_ said: String) -> String {
+        if let pet = Reach.pet, Advanced.skipsAsking(pet.store) { return "" }
+        return Risk.check(said) == nil ? " I’ll ask if I’m not sure." : " I’ll ask before the part that counts."
     }
 
     /// The things a list of buttons is no help with: talking, keys, arranging windows, and opening an app and nothing more.
@@ -276,6 +375,11 @@ enum SmallSteps {
         let done = [Did(says: "pressed “New Note”", line: "", changed: true), Did(says: "tried “Lock”, which didn't work", line: "", changed: false)]
         expect(ending(done, problem: nil) == "Done! I pressed “New Note”.", "she only says what really happened")
         expect(stopped("They said not now, so nothing was clicked.", []) == "Okay, I left it alone." && stopped("Clicked “OK”.", []) == nil, "a no is the end of it")
+        expect(checked("I'll find Sam's email and send a reply.", "find Sam's email", in: "Mail") == "I’ll try that in Mail." && checked("I'll make a folder called Taxes", "make a folder called Taxes", in: "Finder") == "I’ll make a folder called Taxes.", "a plan never says more than they asked for")
+        expect(echo("Can you archive my newest email, please?") == "I’ll archive your newest email." && echo("make a note that says call my mom") == "I’ll make a note that says call my mom." && echo("ugh it's gloomy") == nil, "most requests are the plan already")
+        expect(checked("I'll start the stopwatch for Sarah.", "the stopwatch needs to go", in: "Clock") == "I’ll try that in Clock.", "no people nobody mentioned")
+        expect(promise("delete this note").contains("before") && promise("make a note").contains("not sure"), "she says when she'll ask")
+        expect(onlyOpens(.init(role: "AXRow", label: "Displays")) && onlyOpens(.init(role: "AXMenuItem", label: "Export…", path: "File > Export…")) && !onlyOpens(.init(role: "AXMenuItem", label: "Compress", path: "File > Compress")), "only showing something isn't worth a question")
         expect(worthTrying("make a new folder called Taxes") && worthTrying("open Notes and make a note") && !worthTrying("open Notes") && !worthTrying("press command+s") && !worthTrying("click the Snooze button") && worthTrying("press 4 and then equals") && !worthTrying("turn on dark mode") && !worthTrying("put Safari on the left half"), "only work inside an app goes this way")
     }
 

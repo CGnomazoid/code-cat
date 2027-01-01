@@ -550,6 +550,17 @@ extension Pet {
             let other = Task { await confirmAction("Run your shortcut “Movie Night”") }
             try? await Task.sleep(for: .milliseconds(200)); await picture(of: bubble.panel.contentView, dir + "/action-question.png")
             pendingAction?(false); _ = await other.value
+            // The plan above the step she's on, then the one question, then how it went.
+            bubble.model.asked = .init(asked: "archive the email from Acme Billing", answer: "", picture: false)
+            bubble.model.answer = "I’ll archive the email from Acme Billing. I’ll ask before the part that counts.\n\nClicking “Acme Billing, Invoice 2211”…"
+            await picture(of: bubble.panel.contentView, dir + "/steps-plan.png")
+            let step = Task { await confirmAction("Click “Archive” in Mail", about: "This is for: “archive the email from Acme Billing”") }
+            try? await Task.sleep(for: .milliseconds(200)); await picture(of: bubble.panel.contentView, dir + "/steps-question.png")
+            expect("a question about a step says what it's for", bubble.model.question?.title == "Click “Archive” in Mail?" && bubble.model.question?.about.contains("Acme Billing") == true)
+            pendingAction?(false); _ = await step.value
+            bubble.model.answer = "Done! I pressed “Acme Billing, Invoice 2211” and pressed “Archive”."; bubble.model.busy = false
+            await picture(of: bubble.panel.contentView, dir + "/steps-done.png")
+            bubble.model.asked = nil; bubble.model.busy = true
             expect("the question goes once it's answered", bubble.model.question == nil)
             expect("she asks unless they've said to skip it", !Advanced.skipsAsking(store))
             store.set(true, forKey: Advanced.skipKey)
