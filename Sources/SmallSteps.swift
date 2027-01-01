@@ -42,6 +42,8 @@ enum SmallSteps {
                 missing = left
             }
             let step = await next(said, scene, did, missing, spent)
+            // They closed her bubble or asked something else while she was deciding: nothing more gets pressed.
+            if Task.isCancelled { return nil }
             // The last step did nothing, and this one is a guess too: that's wandering, not working.
             if lost {
                 if case .press(let c) = step, !Choices.isGuess(c, for: said) {} else if case .type = step {} else { return ending(did, problem: unsure(did, scene)) }
@@ -56,9 +58,14 @@ enum SmallSteps {
                 did.append(.init(says: "pressed Return", line: "return", changed: !r.contains("Nothing in the window")))
                 spent.insert("return")
             case .press(let c):
+                // Two that look the same on the list: which one is theirs to say, and her usual way of clicking asks.
+                let twins = c.path == nil && scene.controls.filter { $0.line == c.line }.count > 1
+                if twins, did.isEmpty { return nil }
+                // A dialog that was there before they asked may have nothing to do with it.
+                if c.dialog, did.isEmpty, Choices.isGuess(c, for: said) || Risk.check(c.label) != nil { return nil }
                 log?.onLooking(Reach.progress("Clicking “\(c.label)”"))
                 Choices.note(c, for: said)
-                let r = await Reach.press(line: c)
+                let r = twins ? await Reach.click(twin: c) : await Reach.press(line: c)
                 if let end = stopped(r, did) { return end }
                 pressed = c
                 let worked = r.hasPrefix("Clicked"), changed = worked && !r.contains("Nothing in the window")
@@ -68,6 +75,7 @@ enum SmallSteps {
                 if !changed || c.role == "AXCheckBox" || ["AXButton", "AXMenuItem"].contains(c.role) && c.label.count > 2 && !repeats(said) { spent.insert(c.line) }
             case .type(let c):
                 guard let text = await words(said, for: c, scene, did) else { spent.insert(c.line); did.append(.init(says: "found nothing to type in “\(c.label)”", line: c.line, changed: false)); continue }
+                if Task.isCancelled { return nil }
                 log?.onLooking(Reach.progress("Typing"))
                 let r = await Reach.type(text, line: c)
                 if let end = stopped(r, did) { return end }
@@ -87,6 +95,10 @@ enum SmallSteps {
         if Which.isWaiting { return false }
         let s = AX.norm(said)
         if Reach.appToOpen(said) != nil { return true }
+        // "Click the Snooze button" is one click, and her usual way is better at noticing there isn't one.
+        if s.contains(#/^(?:please |can you |could you )?(?:click|press|hit|tap|push)\b/#), !s.contains(#/\b(and|then|plus|minus|times)\b/#) { return false }
+        // She has ready-made ways to do these.
+        if s.contains(#/\b(dark mode|light mode|volume|mute|unmute|music|song|playlist|shortcut|download finishes)\b/#) { return false }
         return s.hasPrefix("type ") && s.contains(" in ") || Choices.worthAsking(said, [])
     }
 
@@ -264,7 +276,7 @@ enum SmallSteps {
         let done = [Did(says: "pressed “New Note”", line: "", changed: true), Did(says: "tried “Lock”, which didn't work", line: "", changed: false)]
         expect(ending(done, problem: nil) == "Done! I pressed “New Note”.", "she only says what really happened")
         expect(stopped("They said not now, so nothing was clicked.", []) == "Okay, I left it alone." && stopped("Clicked “OK”.", []) == nil, "a no is the end of it")
-        expect(worthTrying("make a new folder called Taxes") && worthTrying("open Notes and make a note") && !worthTrying("open Notes") && !worthTrying("press command+s") && !worthTrying("put Safari on the left half"), "only work inside an app goes this way")
+        expect(worthTrying("make a new folder called Taxes") && worthTrying("open Notes and make a note") && !worthTrying("open Notes") && !worthTrying("press command+s") && !worthTrying("click the Snooze button") && worthTrying("press 4 and then equals") && !worthTrying("turn on dark mode") && !worthTrying("put Safari on the left half"), "only work inside an app goes this way")
     }
 
     // MARK: What she says
@@ -311,6 +323,10 @@ extension Reach {
         // It thought for a second or two; the window may have moved on.
         guard Choices.stillThere(c), let f = AX.found(c, in: app) else { return "Lost track of it." }
         return await press(f)
+    }
+
+    static func click(twin c: Choices.Control) async -> String {
+        stage == nil ? await click(c.label) : "Nothing was done: 2 things fit “\(c.label)”."
     }
 
     static func type(_ text: String, line c: Choices.Control) async -> String {
