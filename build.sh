@@ -1,6 +1,6 @@
 #!/bin/zsh
 # ./build.sh            build "Code Cat.app"
-# ./build.sh check DIR [AUDIO]  build, draw each state to PNGs in DIR, transcribe AUDIO
+# ./build.sh check DIR [AUDIO]  build, run every part of --check with pictures in DIR, transcribe AUDIO. For small changes use ./check.sh
 set -e
 cd "$(dirname "$0")"
 [[ -n "$CC_NESTED" ]] || { export CC_STEPS=4 CC_STEP=0; }

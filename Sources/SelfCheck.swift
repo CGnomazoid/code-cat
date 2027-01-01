@@ -5,8 +5,10 @@ import SwiftUI
 extension Pet {
     // MARK: Self-check (./build.sh check) - draws each state to PNG files, never touches Claude
 
-    func selfCheck(into dir: String, audio: String?) async {
+    /// `parts` leaves out what a change doesn't touch. Each part starts from her sitting still with the box closed, and puts things back.
+    func selfCheck(into dir: String, audio: String?, parts: Set<CheckPart> = Set(CheckPart.allCases)) async {
         timer?.invalidate()
+        func on(_ p: CheckPart) -> Bool { parts.contains(p) }
         func shot(_ name: String) {
             guard let v = panel.contentView, let big = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(v.bounds.width) * 2, pixelsHigh: Int(v.bounds.height) * 2,
                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -23,6 +25,7 @@ extension Pet {
             && CharacterVoices.voice(for: nil, in: store) == defaultVoice)
         store.removeObject(forKey: "petVoices")
         func bare(_ m: Bar.Mode) { bar.apply(m); layoutBar(animated: false) }
+        if on(.bar) {
         sit(); bare(.handle); shot("1-handle")
         bare(.buttons); show(sprites.frame(.idle, 2)); shot("2-buttons")
         bar.onAssistant(); layoutBar(animated: false)
@@ -51,6 +54,7 @@ extension Pet {
             print("caret", s, bar.caretOnScreen ?? .zero, "direction", d ?? -1)
             if let d { show(sprites.gaze(d)) }
             shot("\(n + 3)-typing")
+        }
         }
         if let audio {
             let useTiny = ProcessInfo.processInfo.environment["CHECK_TINYASR"] == "1"
@@ -86,6 +90,7 @@ extension Pet {
         testClock = 10_000
         mouseMoved = 0; lastMouse = .zero
         sit()
+        if on(.pet) {
         var log: [String] = [], was = ""
         for _ in 0..<3600 {
             testClock! += 1.0 / 30
@@ -118,6 +123,7 @@ extension Pet {
         hand("body", 3) { CGPoint(x: 0.68, y: 0.3 + 0.1 * sin($0 * 10)) }
         hand("chin", 3) { CGPoint(x: 0.6 + 0.02 * sin($0 * 10), y: 0.44) }
         hand("back", 4) { CGPoint(x: 0.33, y: 0.46 - 0.08 * $0) }
+        }
         // New behaviours, on the same fake clock.
         func wait(_ seconds: Double, mouse: CGPoint, until done: () -> Bool = { false }) -> Double {
             let start = testClock!
@@ -132,6 +138,7 @@ extension Pet {
         let area = screenArea, start = fit(CGPoint(x: area.maxX - 200, y: area.minY + 80), in: area)
         move(feet: start); sit()
         let spot = CGPoint(x: area.midX, y: area.midY)
+        if on(.toys) {
         var ran = false
         for i in 0..<900 { _ = wait(1, mouse: CGPoint(x: spot.x + CGFloat(i % 40), y: spot.y)) { ran = ran || run != nil; return false } }
         expect("stays put for 15 minutes of mouse use", !ran && feet == start)
@@ -205,6 +212,8 @@ extension Pet {
             calm = { false }; isCalm = false; endPlay(goHome: false); goingHome = nil; treats = []; watch = nil
             thought.close(); move(feet: spotBefore); sit()
         }
+        }
+        if on(.pet) {
         secondsAway = { 400 }
         _ = wait(60, mouse: spot) { dozing }
         expect("dozes when you're away", dozing)
@@ -226,6 +235,8 @@ extension Pet {
             let there = act(n, strip); let took = wait(6, mouse: spot) { scene == nil }
             expect(String(format: "\(n) plays once and ends (%.1fs)", took), there && scene == nil && took > 1 && took < 4)
         }
+        }
+        if on(.alerts) {
         sit()
         hear(URL(string: "code-cat://needs?id=a&from=claude-desktop")!)
         expect("needs you: waiting pose", anim == .waiting && bar.alert)
@@ -266,7 +277,8 @@ extension Pet {
         nextClaudeCheck = 0; sit()
         _ = wait(0.1, mouse: spot)
         waiting = [:]; working = [:]; bar.alert = false
-        do {
+        }
+        if on(.pet) {
             // The jump between looking and facing you should happen behind closed eyes, and be quick.
             sit(); _ = wait(4, mouse: spot) { gaze == nil && anim == nil }; sit(); nextFidget = 1e9
             let astra = sprites; sprites = astra.plain()
@@ -290,6 +302,7 @@ extension Pet {
             expect(String(format: "and back the same way (%.2fs)", home), anim == nil && gaze == nil && home < 0.3)
             }
         }
+        if on(.menu) {
         store.set(true, forKey: "menuBar"); updateMenuBar()
         let bar1 = menuBar.isShown, items = NSMenu()
         menuBar.menuNeedsUpdate(items)
@@ -299,6 +312,8 @@ extension Pet {
         expect("sits in the top right corner when asked", screenArea.maxX - feet.x < catSize.width && screenArea.maxY - feet.y < catSize.height + 20)
         place(feet: old); savePosition(); sit()
         expect("menu bar icon turns on and off", bar1 && !menuBar.isShown && items.items.first?.title == "Come Sit Up Here" && items.items.last?.title == "Quit Code Cat" && menu().items.contains { $0.title == "Assistant" })
+        }
+        if on(.calls) {
         store.set(true, forKey: "calls")
         sit(); onCall = { .call }; nextCallCheck = 0
         _ = wait(0.1, mouse: spot)
@@ -331,20 +346,29 @@ extension Pet {
         print("using the microphone now:", Calls.listeners())
         print("playing sound now:", Calls.sounds().filter(\.isPlaying).map(\.bundle))
         checkMusic(dir, spot: spot, wait: { _ = wait($0, mouse: spot) }, shot: shot, expect: expect)
+        }
+        if on(.bar) {
         let icons = ["square.and.pencil", "mic", "camera.viewfinder", "waveform", "text.bubble", "gearshape"].compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?.fitted(to: 16) }
         expect("her buttons are all one height", icons.count == 6 && icons.allSatisfy { $0.size.height == 18 })
+        }
+        if on(.menu) {
         expect("hides along with whoever she talks to", Brain.claude.companion == DesktopApp.claude.bundleID && Brain.chatGPT.companion == DesktopApp.chatGPT.bundleID
             && Brain.ollama.companion != nil && [.siri, .apple, .server].allSatisfy { (b: Brain) in b.companion == nil && !b.companionIsClosed })
+        }
+        if on(.alerts) {
         act("licking", sprites.lick(times: 4)) // even in the middle of a wash
         noticeBanner(in: NSScreen.screens[0].frame, now)
         _ = wait(1, mouse: spot)
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
         _ = wait(6, mouse: spot)
         expect("then stops", watch == nil)
+        }
+        if on(.bar) {
         compose()
         _ = wait(2, mouse: spot) { bar.mode == .compose }
         expect("the pencil opens the text box", bar.mode == .compose && run == nil)
-        do {
+        }
+        if on(.chats) {
             // While her own answer is open, her button carries on with her and the pencil goes back to the assistant.
             func herAnswer() { closeBubble(); setBar(.handle); say("Hello."); talkingToPet = true; bar.askWho = sprites.name; setBar(.buttons) }
             herAnswer(); bar.onPet()
@@ -362,6 +386,8 @@ extension Pet {
             }, bar: shot, expect: expect)
             compose()
         }
+        if on(.bar) {
+        compose()
         do {
             // Tab goes round everyone who's set up and comes back, and what's typed survives.
             let before = store.string(forKey: "brain"), first = brain
@@ -406,7 +432,8 @@ extension Pet {
         }
         setBar(.handle)
         expect("and it closes again", bar.mode == .handle)
-        do { // What she does after sending, for every way it can end.
+        }
+        if on(.sending) { // What she does after sending, for every way it can end.
             func after(_ o: DesktopApp.Outcome, _ app: DesktopApp, picture: Bool = false) -> (mood: Anim?, draft: Bool, said: String?) {
                 closeBubble(); sit(); bar.setText("Buy milk")
                 sent(o, to: app, picture: picture)
@@ -465,7 +492,7 @@ extension Pet {
             expect("plainSpeech strips markdown", VoiceSpeaker.plainSpeech("**Hello** `world` [link](https://example.com)") == "Hello world link")
             sit()
         }
-        do { // Full screen: she steps out, except over the apps you pick.
+        if on(.space) { // Full screen: she steps out, except over the apps you pick.
             var filling: String? = "com.apple.Safari"
             fullScreenApp = { _ in filling }
             store.set(true, forKey: "hideFullScreen"); welcome.close(); bar.apply(.handle); setHidden(false)
@@ -479,7 +506,7 @@ extension Pet {
             expect("hides when an app goes full screen, stays over Claude, and comes back when it ends or is switched off", gone && overClaude && switchedOff && !hidden)
             fullScreenApp = { _ in nil }; panel.alphaValue = 1
         }
-        do { // Hide in Menu Bar, and back.
+        if on(.menu) { // Hide in Menu Bar, and back.
             let was = store.bool(forKey: "menuBar"); store.set(false, forKey: "menuBar")
             tuckAway(); _ = wait(3, mouse: .zero)
             let away = hidden && menuBar.isShown && tucked
@@ -488,11 +515,14 @@ extension Pet {
             expect("Hide in Menu Bar tucks her away, keeps the menu bar cat, and Show brings her back", away && short && !hidden && !tucked && !menuBar.isShown)
             store.set(was, forKey: "menuBar"); updateMenuBar(); panel.alphaValue = 1
         }
+        if on(.space) {
         checkSpace(into: dir, expect) { [self] seconds, mouse, done in
             let start = testClock!
             while testClock! - start < seconds, !done() { testClock! += 1.0 / 30; tick(mouse: mouse) }
         }
+        }
 
+        if on(.pets) {
         // Other people's pets.
         let extra = URL(fileURLWithPath: dir).deletingLastPathComponent().appending(path: "pets")
         for f in ((try? FileManager.default.contentsOfDirectory(at: extra, includingPropertiesForKeys: nil)) ?? []).sorted(by: { $0.path < $1.path }) {
@@ -512,12 +542,15 @@ extension Pet {
                 try FileManager.default.removeItem(at: e.sheet) // leave no test pets behind
             } catch { print("no   ", f.lastPathComponent, "-", error.localizedDescription) }
         }
+        }
         testClock = nil
+        if on(.sending) {
         for app in [DesktopApp.claude, .chatGPT] { print("link", app.link!("a+b & c?\nd/é 🐈")) }
         expect("reasoning is hidden", Chat.withoutThinking("<think>hm</think>\n\nHi") == "Hi" && Chat.withoutThinking("<think>hm") == "" && Chat.withoutThinking("<th") == "" && Chat.withoutThinking("a < b") == "a < b")
         expect("plain http only at home", ["http://localhost:1/v1", "http://192.168.1.5/v1", "http://mini.local/v1", "https://api.example.com/v1"].allSatisfy { (try? Server.url($0, "x")) != nil }
             && ["http://api.example.com/v1", "http://192.168.evil.com/v1", "http://10.0.0.1.evil.com", "ftp://localhost", "", "localhost:1234"].allSatisfy { (try? Server.url($0, "x")) == nil })
-        await checkUpdates(into: dir)
+        }
+        if on(.updates) { await checkUpdates(into: dir) }
         exit(0)
     }
 
@@ -864,7 +897,7 @@ extension Pet {
                         guard let w = NSApp.modalWindow, let v = w.contentView else { return }
                         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
                         let buttons = all(v).compactMap { $0 as? NSButton }.filter { !$0.title.isEmpty && !$0.isHidden }
-                        let main = buttons.first { $0.keyEquivalent == "\r" }
+                        let main = buttons.first { $0.keyEquivalent == "\r" || $0.cell === w.defaultButtonCell } // it only has Return while the window has the keyboard
                         asked.append(main?.title ?? "?")
                         (button == 0 ? main : buttons.first { $0 !== main } ?? main)?.performClick(nil)
                     }
