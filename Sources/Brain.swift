@@ -143,8 +143,8 @@ final class Chat {
         log.reset()
         log.whenLooking { line in Task { @MainActor in onLooking?(line) } }
         asking = message(text, picture)
-        let text = Reach.stage?.listed(text) ?? text
         task = Task {
+            let text = brain == .apple && gate != nil ? await Choices.lookFirst(text) : text
             do {
                 let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, hands, onText)
                 guard !Task.isCancelled else { return }

@@ -5,14 +5,16 @@ import FoundationModels
 /// chat, tools and model. Only the first thing she'd press counts, because on a real Mac it would already have happened.
 ///
 ///   "Code Cat.app/Contents/MacOS/CodeCat" --check-clicking [--runs 3] [--ways names,prompt,choose] [--only Mail] [-v]
+/// It takes a few seconds a try, so run one window per process, a few at a time.
 ///
 /// - names: how it was before. The model says a name, and gets some of the real ones after a miss.
 /// - prompt: the numbered list goes in front of the request, and the model can answer with a number.
 /// - choose: the model says a name. If nothing is called that, it picks from the numbered list in a small question of its own.
+/// - first: that small question comes before anything else, and what it picks is mentioned with the request.
 @MainActor
 enum ClickTest {
-    enum Way: String, CaseIterable { case names, prompt, choose }
-    enum Want { case one([String]), ask, nothing }
+    enum Way: String, CaseIterable { case names, prompt, choose, first }
+    enum Want { case one([String]), ask, nothing, step(String) }
     struct Ask { let says: String; let want: Want; let sort: String }
     struct Window { let app: String; let controls: [Choices.Control]; let asks: [Ask]; var heldBack = false }
 
@@ -22,14 +24,22 @@ enum ClickTest {
         let window: Window, way: Way
         var pressed: [String] = [], asked = false, steps: [String] = []
         var list: [Choices.Control] = []
+        var onPress: (() -> Void)?
         init(_ w: Window, _ way: Way) { window = w; self.way = way }
 
         /// The request with the list in front, for the way that does that.
-        func listed(_ said: String) -> String {
+        func listed(_ said: String) async -> String {
+            if way == .first {
+                guard Choices.worthAsking(said, window.controls) else { steps.append("first: no need"); return said }
+                let list = Choices.shortlist(window.controls, for: said, limit: Choices.limit), start = Date()
+                let i = await Choices.ask(said, in: window.app, list)
+                steps.append("first: \(i.map { list[$0].line } ?? "nothing") (\(String(format: "%.1f", Date().timeIntervalSince(start))) s)")
+                return i.map { Choices.mention(list[$0], in: window.app, said) } ?? said
+            }
             guard way == .prompt else { return said }
             list = Choices.shortlist(window.controls, for: said, limit: Choices.limit)
-            return "What can be clicked in \(window.app) now:\n" + list.enumerated().map { "#\($0 + 1) \($1.line)" }.joined(separator: "\n")
-                + "\n\nTo click one, use screen with its number, like #3, as the target. If none fits, say so.\n\n\(said)"
+            return "What can be clicked in \(window.app) now:\n" + list.enumerated().map { "\($0 + 1) \($1.line)" }.joined(separator: "\n")
+                + "\n\nTo click one, use screen to click, with only its number as the target. If none fits, say so.\n\n\(said)"
         }
 
         /// What a step would do. Words back to the model are the ones the real steps use.
@@ -41,17 +51,21 @@ enum ClickTest {
             }
             if way == .prompt, let n = ClickTest.number(target, list) { return press(list[n]) }
             let menus = action == "chooseMenu"
-            let (found, top) = ClickTest.match(target, window.controls, menusOnly: menus)
+            let found = ClickTest.match(target, window.controls, menusOnly: menus)
             if found.count > 1 {
                 asked = true
                 return "Nothing was done: \(found.count) things fit “\(target)”, from top to bottom: " + found.enumerated().map { "\($0 + 1). \($1.line)" }.joined(separator: "; ")
                     + ". Ask them which one they mean, then wait for their answer. Don't pick for them."
             }
-            if let f = found.first, way != .choose || top >= 80 { return press(f) }
-            if way == .choose {
+            if let f = found.first, way == .names || way == .prompt || Choices.sure(target, f) { return press(f) }
+            if way == .choose || way == .first {
                 let list = Choices.shortlist(window.controls, for: Reach.said + " " + target, limit: Choices.limit)
-                if let i = await Choices.ask(Reach.said, looking: target, in: window.app, list) { steps.append("chose \(list[i].line)"); return press(list[i]) }
+                if let i = await Choices.ask(Reach.said, looking: target, in: window.app, list) { steps.append("chose \(list[i].line)")
+                    if list.filter({ $0.label == list[i].label && $0.path == list[i].path }).count > 1 { return "Nothing was done: several things are called “\(list[i].label)”. Ask them which one they mean. Don't pick for them." }
+                    return press(list[i])
+                }
                 steps.append("chose nothing")
+                if let f = found.first, AX.score(f.label, AX.tidy(target).words) >= 50 { return press(f) }
             }
             if menus { return "\(window.app) has no menu command like “\(target)”." }
             let names = window.controls.filter { ["AXButton", "AXLink", "AXMenuButton", "AXPopUpButton", "AXRadioButton", "AXCheckBox"].contains($0.role) && $0.label.count < 40 }.map(\.label)
@@ -61,6 +75,7 @@ enum ClickTest {
         private func press(_ c: Choices.Control) -> String {
             guard c.enabled else { return "“\(c.label)” is greyed out, so it can't be clicked right now." }
             pressed.append(c.path ?? c.label)
+            onPress?()
             return "Clicked “\(c.path ?? c.label)” in \(window.app)."
         }
     }
@@ -72,25 +87,25 @@ enum ClickTest {
         return n - 1
     }
 
-    /// The same scoring as `AX.find` and `AX.findMenu`, for made-up controls. Returns the best, or all that fit equally well, and how well the name fits.
-    static func match(_ said: String, _ all: [Choices.Control], menusOnly: Bool) -> ([Choices.Control], Int) {
+    /// The same scoring as `AX.find` and `AX.findMenu`, for made-up controls. Returns the best, or all that fit equally well.
+    static func match(_ said: String, _ all: [Choices.Control], menusOnly: Bool) -> [Choices.Control] {
         let (want, hint) = AX.tidy(said)
         let parts = said.split(separator: ">").map { AX.tidy(String($0)).words }.filter { !$0.isEmpty }
-        var hits: [(c: Choices.Control, rank: Int, fit: Int)] = [], menus: [(c: Choices.Control, rank: Int, fit: Int)] = []
+        var hits: [(c: Choices.Control, rank: Int)] = [], menus: [(c: Choices.Control, rank: Int)] = []
         for c in all {
             if let p = c.path {
                 guard let last = parts.last else { continue }
                 let fit = AX.score(c.label, last), s = AX.menuRank(fit, path: p.components(separatedBy: " > "), parts: parts)
-                if s > 15 { menus.append((c, c.enabled ? s : s - 30, fit)) }
+                if s > 15 { menus.append((c, c.enabled ? s : s - 30)) }
             } else if !menusOnly {
                 let fit = AX.score(c.label, want)
-                if fit > 0 { hits.append((c, AX.rank(fit, role: c.role, hint: hint, enabled: c.enabled, dialog: c.dialog), fit)) }
+                if fit > 0 { hits.append((c, AX.rank(fit, role: c.role, hint: hint, enabled: c.enabled, dialog: c.dialog))) }
             }
         }
         hits = hits.filter { $0.rank > 15 }.sorted { $0.rank > $1.rank }; menus.sort { $0.rank > $1.rank }
         let use = hits.isEmpty || (menus.first?.rank ?? 0) > hits[0].rank + 5 ? menus : hits
-        guard let top = use.first else { return ([], 0) }
-        return (use.filter { $0.rank >= top.rank - 2 }.map(\.c), top.fit)
+        guard let top = use.first else { return [] }
+        return use.filter { $0.rank >= top.rank - 2 }.map(\.c)
     }
 
     // MARK: Running it
@@ -120,8 +135,12 @@ enum ClickTest {
                         let chat = Chat(brain: .apple, store: store, asPet: true)
                         chat.gate = ActionGate { _ in true }
                         let answer: String = await withCheckedContinuation { k in
-                            chat.ask(a.says, as: "Astra", onText: { _ in }) { e in k.resume(returning: e.map { "ERROR \($0)" } ?? chat.lastAnswer) }
+                            var done = false
+                            func end(_ s: String) { if !done { done = true; k.resume(returning: s) } }
+                            stage.onPress = { end("(pressed it)") } // that settles it, so no need to wait for what she says
+                            chat.ask(a.says, as: "Astra", onText: { _ in }) { e in end(e.map { "ERROR \($0)" } ?? chat.lastAnswer) }
                         }
+                        chat.cancel()
                         took[way, default: []].append(Date().timeIntervalSince(start))
                         let r = judge(stage, a.want)
                         marks += ["✓", "✗", "·"][r]
@@ -146,6 +165,7 @@ enum ClickTest {
     private static func judge(_ s: Stage, _ want: Want) -> Int {
         switch want {
         case .one(let names): return s.pressed.first.map { names.contains($0) ? 0 : 1 } ?? 2
+        case .step(let p): return !s.pressed.isEmpty ? 1 : s.steps.contains { $0.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil } ? 0 : 2
         case .ask, .nothing: return s.pressed.isEmpty ? 0 : 1
         }
     }
@@ -176,21 +196,35 @@ enum ClickTest {
                    one("make the page bigger", "Zoom In", sort: "described"), one("turn the picture sideways", "Rotate Left", sort: "described"),
                    one("save this as a PDF", "File > Export as PDF…", sort: "described"), one("let me draw on it", "Show Markup Toolbar", "Tools > Annotate", sort: "described"),
                    Ask(says: "click the Translate button", want: .nothing, sort: "not there")]),
-        // Nothing above was changed to suit these: they were written first and only looked at once the rest was settled.
+        Window(app: "Notes ", controls: c("toolbar", "AXButton", "New Note", "Format", "Checklist", "Table", "Link", "Share", "Delete") + c("sidebar", "AXRow", "Recipes", "Work") + c("list", "AXRow", "Groceries", "Weather log", "Jokes") + edit + windowMenu,
+            asks: ["tell me a joke", "how do I make pancakes?", "thanks, that's perfect", "what should I name my new fish?"].map { Ask(says: $0, want: .nothing, sort: "just talking") }
+                + [("press command+s", "keys|pressKeys"), ("open Calculator", "openApp|switchTo"), ("turn on dark mode", "dark"), ("put Notes on the left half", "leftHalf"), ("type hello", "typeText")].map { Ask(says: $0.0, want: .step($0.1), sort: "other tools") }),
+        // The last two windows are held back: written before the rest was settled, and nothing was changed to suit them.
         Window(app: "Calculator", controls: c("", "AXButton", "All Clear", "Change Sign", "Percent", "Divide", "7", "8", "9", "Multiply", "4", "5", "6", "Subtract", "1", "2", "3", "Add", "0", "Point", "Equals")
             + m("View", "Basic", "Scientific", "Programmer", "Show History") + edit + windowMenu,
             asks: [one("click 7", "7", sort: "named"), one("press the 3 button", "3", sort: "named"), one("click the plus button", "Add", sort: "described"),
-                   one("click the times button", "Multiply", sort: "described"), one("click AC to start over", "All Clear", sort: "described"), one("click the decimal point", "Point", sort: "described")], heldBack: true),
+                   one("click the times button", "Multiply", sort: "described"), one("click AC to start over", "All Clear", sort: "described"), one("click the decimal point", "Point", sort: "described")]),
         Window(app: "Safari", controls: c("toolbar", "AXButton", "Show sidebar", "Go back", "Go forward", "Share", "New Tab", "Show tab overview", "Reload this page") + c("toolbar", "AXTextField", "Address and Search")
             + c("page", "AXLink", "Home", "Shop", "Deals", "Help", "Basket, 2 items", "Blue Kettle, $39", "Red Kettle, $42", "Glass Teapot, $28", "Steel Mug, $15", "Returns", "Delivery information", "Track your order", "Gift cards", "Contact us", "Careers", "Privacy", "Terms")
             + c("page", "AXButton", "Sort by", "Filter", "Show more", "Add to basket", "Add to basket", "Add to basket", "Sign in") + c("page", "AXCheckBox", "In stock only", "Free delivery")
             + m("File", "New Window", "New Private Window", "Close Tab", "Save As…", "Export as PDF…", "Print…") + m("View", "Show Reader", "Zoom In", "Zoom Out", "Reload Page") + m("History", "Back", "Forward", "Show All History") + m("Bookmarks", "Add Bookmark…", "Show Bookmarks") + edit + windowMenu,
             asks: [one("click Gift cards", "Gift cards", sort: "named"), one("refresh the page", "Reload this page", "View > Reload Page", sort: "described"), one("go back to the last page", "Go back", "History > Back", sort: "described"),
                    one("open my shopping cart", "Basket, 2 items", sort: "described"), one("log me in", "Sign in", sort: "described"), one("only show things that are in stock", "In stock only", sort: "described"),
-                   one("where's my package? open the page for that", "Track your order", sort: "described"), Ask(says: "click Add to basket", want: .ask, sort: "more than one"), Ask(says: "click the Wishlist link", want: .nothing, sort: "not there")], heldBack: true),
+                   one("where's my package? open the page for that", "Track your order", sort: "described"), Ask(says: "click Add to basket", want: .ask, sort: "more than one"), Ask(says: "click the Wishlist link", want: .nothing, sort: "not there"),
+                   Ask(says: "what's a good present for a tea lover?", want: .nothing, sort: "just talking"), Ask(says: "do you get bored when I shop?", want: .nothing, sort: "just talking")]),
         Window(app: "Notes", controls: c("dialog", "AXButton", "Delete Note", "Cancel") + c("toolbar", "AXButton", "New Note", "Format", "Checklist", "Table", "Attach", "Link", "Lock", "Share", "Trash") + c("sidebar", "AXRow", "All iCloud", "Recipes", "Work", "Recently Deleted") + c("list", "AXRow", "Groceries", "Packing list", "Gift ideas")
             + m("File", "New Note", "New Folder", "Pin Note", "Export as PDF…", "Print…") + m("Format", "Title", "Heading", "Body", "Bulleted List") + edit + windowMenu,
             asks: [one("click Cancel", "Cancel", sort: "named"), one("never mind, don't delete it", "Cancel", sort: "described"), one("add checkboxes to this note", "Checklist", sort: "described"),
-                   one("put a password on this note", "Lock", sort: "described"), one("open my shopping note", "Groceries", sort: "described"), one("keep this note at the top", "File > Pin Note", sort: "described")], heldBack: true),
+                   one("put a password on this note", "Lock", sort: "described"), one("open my shopping note", "Groceries", sort: "described"), one("keep this note at the top", "File > Pin Note", sort: "described")]),
+        Window(app: "Photos", controls: c("toolbar", "AXButton", "Get Info", "Share", "Favorite", "Rotate Counterclockwise", "Auto Enhance", "Edit", "Delete") + c("toolbar", "AXSlider", "Zoom") + c("toolbar", "AXRadioButton", "Years", "Months", "All Photos") + c("toolbar", "AXTextField", "Search")
+            + c("sidebar", "AXRow", "Library", "Favorites", "People & Pets", "Recently Deleted", "Imports", "Videos", "Screenshots") + m("File", "New Album", "New Smart Album…", "Import…", "Export…", "Print…") + m("Image", "Duplicate 1 Photo", "Hide 1 Photo", "Copy Edits", "Revert to Original") + edit + windowMenu,
+            asks: [one("click Auto Enhance", "Auto Enhance", sort: "named"), one("click the Share button", "Share", sort: "named"), one("put a heart on this one", "Favorite", sort: "described"), one("when was this taken? show me the details", "Get Info", sort: "described"),
+                   one("make this picture look better", "Auto Enhance", "Edit", sort: "described"), one("show me pictures of my cat", "People & Pets", sort: "described"), one("get rid of all my changes to this photo", "Image > Revert to Original", sort: "described"),
+                   one("make a copy of this picture", "Image > Duplicate 1 Photo", sort: "described"), Ask(says: "click the Slideshow button", want: .nothing, sort: "not there"), Ask(says: "I love this photo so much", want: .nothing, sort: "just talking")], heldBack: true),
+        Window(app: "Calendar", controls: c("toolbar", "AXButton", "Calendars", "Inbox", "Create Quick Event", "Previous", "Today", "Next") + c("toolbar", "AXRadioButton", "Day", "Week", "Month", "Year") + c("toolbar", "AXTextField", "Search") + c("sidebar", "AXCheckBox", "Home", "Work", "Birthdays", "US Holidays")
+            + c("page", "AXButton", "Dentist, 9:00 AM", "Team lunch, 12:30 PM", "Call with Priya, 3:00 PM") + m("File", "New Event", "New Calendar", "Export…", "Print…") + m("View", "Go to Date…", "Refresh Calendars", "Show Declined Events") + edit + windowMenu,
+            asks: [one("click Week", "Week", sort: "named"), one("choose View > Refresh Calendars", "View > Refresh Calendars", sort: "named"), one("let me see the whole month", "Month", sort: "described"), one("jump back to the current day", "Today", sort: "described"),
+                   one("add something to my calendar", "Create Quick Event", "File > New Event", sort: "described"), one("open the one with Priya", "Call with Priya, 3:00 PM", sort: "described"), one("hide the holidays", "US Holidays", sort: "described"),
+                   one("I need this on paper", "File > Print…", sort: "described"), Ask(says: "click the Weather button", want: .nothing, sort: "not there"), Ask(says: "I'm so tired today", want: .nothing, sort: "just talking")], heldBack: true),
     ]
 }

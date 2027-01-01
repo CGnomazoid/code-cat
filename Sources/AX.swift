@@ -313,6 +313,15 @@ enum AX {
         return hit > 0 && hit * 2 >= ww.count && ww.count > 1 ? 20 + hit * 5 : 0
     }
 
+    /// One of the controls on her list, ready to press.
+    static func found(_ c: Choices.Control, in a: NSRunningApplication) -> Found? {
+        guard let e = c.element else { return nil }
+        // A closed menu's commands have no place of their own, so the menu lights up.
+        let top = c.path.flatMap { p in element(app(a), "AXMenuBar").flatMap { children($0).first { p.hasPrefix((string($0, "AXTitle") ?? "?") + " > ") } } }
+        return Found(id: keep(e), role: c.role, label: c.label, frame: frame(top ?? e), enabled: isEnabled(e), path: c.path, inDialog: c.dialog, dialogText: c.words,
+                     app: a.bundleIdentifier ?? "", appName: a.localizedName ?? "the app")
+    }
+
     /// How good a match is once what it is and where it is count too.
     nonisolated static func rank(_ fit: Int, role r: String, hint: String?, enabled: Bool, hidden: Bool = false, window: Int = 0, dialog: Bool) -> Int {
         var s = fit

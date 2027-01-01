@@ -300,13 +300,32 @@ enum Reach {
         if let no = AX.offLimitsReason(app) { return no }
         if canRead, await mayWork(in: app) {
             switch Which.pick(said, in: app) {
-            case .one(let f): return await press(f)
+            case .one(let f): return await press(f, asked: said, app) ?? nothing(said, app)
             case .ask(let all, let around): return Which.question(said, all, around)
-            case .none: return canSee && canAct ? await clickWords(said, app) : nothing(said, app)
+            case .none:
+                if let done = await press(nil, asked: said, app) { return done }
+                return canSee && canAct ? await clickWords(said, app) : nothing(said, app)
             }
         }
         if canSee, canAct { return await clickWords(said, app) }
         return canRead ? notAllowed(app) : needRead
+    }
+
+    /// Presses what she found when the name is really on it. Otherwise it's a guess, so the model gets to see what's there and pick.
+    /// Nil when nothing fits.
+    private static func press(_ f: AX.Found?, asked said: String, _ app: NSRunningApplication) async -> String? {
+        if let f, Choices.sure(said, .init(role: f.role, label: f.label)) { return await press(f) }
+        let c = await Choices.instead(of: said, in: app)
+        if stopped { return stoppedLine }
+        guard let c else {
+            // Every word is there, just not together: good enough, as before.
+            if let f, AX.score(f.label, AX.tidy(said).words) >= 50 { return await press(f) }
+            return nil
+        }
+        // Several with that name: which one is theirs to say.
+        if case .ask(let all, let around) = Which.pick(c.path ?? c.label, in: app, menusOnly: c.path != nil) { return Which.question(c.label, all, around) }
+        guard let g = AX.found(c, in: app) else { return nil }
+        return await press(g)
     }
 
     /// Presses something she found, after showing it, and after asking if it sends, deletes, buys or quits.
@@ -386,9 +405,9 @@ enum Reach {
         guard canRead else { return needRead }
         guard await mayWork(in: app) else { return stopped ? stoppedLine : notAllowed(app) }
         switch Which.pick(said, in: app, menusOnly: true) {
-        case .one(let f): return await press(f)
+        case .one(let f): return await press(f, asked: said, app) ?? nothing(said, app)
         case .ask(let all, let around): return Which.question(said, all, around)
-        case .none: return "\(app.localizedName ?? "That app") has no menu command like “\(said)”."
+        case .none: return await press(nil, asked: said, app) ?? "\(app.localizedName ?? "That app") has no menu command like “\(said)”."
         }
     }
 
