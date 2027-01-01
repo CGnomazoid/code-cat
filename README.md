@@ -72,7 +72,7 @@ If you take a permission away, its switch turns off and she goes back to the way
 
 ## Make her yours
 
-**Your own pet.** Right-click and choose **Choose Pet › Make or Find Your Pet…**. Pick **New** to have ChatGPT draw a pet from your photo (the guide fills in the prompt), or **Import** a ChatGPT pet, `.codepet` file, sprite sheet, zip or folder. Astra herself started out as a photo of my cat:
+**Your own pet.** Right-click and choose **Choose Pet › Make or Find Your Pet…**. Pick **Make your own pet** to have ChatGPT draw a pet from your photo (the guide fills in the prompt), or **Import it…** to bring a ChatGPT pet, `.codepet` file, sprite sheet, zip or folder. Astra herself started out as a photo of my cat:
 
 ![A photo of a real tabby kitten, an arrow, and the animated desktop pet based on her](docs/cat-to-pet.gif)
 
