@@ -19,7 +19,6 @@ struct SettingsActions {
     var demo: (BehaviorDemo) -> Void
     /// Which page is showing, so she can come down for Support the Developer.
     var pageShown: (SettingsView.Page) -> Void
-    var hasHand: () -> Bool
     var handChanged: () -> Void
     var addPet: () -> Void
     var sharePet: () -> Void
@@ -294,6 +293,9 @@ private struct AdvancedSettings: View {
     @AppStorage("advActions") private var macActions = false
     @AppStorage("advRead") private var read = false
     @AppStorage("advHands") private var hands = false
+    @AppStorage("advTerminal") private var terminal = false
+    @AppStorage(Advanced.skipKey) private var skipAsking = false
+    @State private var askToSkip = false
     @AppStorage("offerExplain") private var offerExplain = true
     @AppStorage("autoSend") private var autoSend = true
     @AppStorage("music") private var music = true
@@ -335,6 +337,9 @@ private struct AdvancedSettings: View {
             feature(.actions, $macActions) {} footer: {
                 Text("Right-click \(g.her) and choose Talk to, then ask, like \"open youtube.com\", \"play my Focus playlist\" or \"run Movie Night\". \(g.She) picks from a short list and says what \(g.she) did. Before running a shortcut, \(g.she) shows its name and waits for Do It, since a shortcut can do anything. Shortcuts must already be in your Shortcuts app. Nothing is deleted, sent or bought, unless one of your shortcuts does that. Checks like disk space and battery work even with this off.")
             }
+            feature(.terminal, $terminal) {} footer: {
+                Text("Ask, like \"how big is my Documents folder?\" or \"find PDFs in Downloads\". Commands run in a sandbox that can't write, go online or start other programs. \(g.She) can't open hidden files, your Library folder or your photo library, where passwords and other apps' data are. \(g.She) uses Apple's model for this, so nothing leaves your Mac, and it can get a command wrong, so look at it before you choose Run It.")
+            }
             feature(.read, $read) {
                 if read { Toggle("Offer to explain a window when I drop \(g.her) on it", isOn: $offerExplain) }
             } footer: {
@@ -346,6 +351,21 @@ private struct AdvancedSettings: View {
                 }
             } footer: {
                 Text("Ask, like \"click Export\", \"choose File > Duplicate\", \"type hello in the search box\", \"press command+s\" or \"put Safari on the left half\". \(g.She) runs over, lights up what \(g.she)'ll press, and asks first before anything that sends, deletes, buys or quits. Press Escape or click \(g.her) to stop. \(g.She) stays out of password and permission windows. Without this, \(g.she) points instead of clicking. What you type while teaching \(g.her) is kept in the lesson, on this Mac only; password boxes are skipped.")
+            }
+            Section {
+                // Turning it on only opens the question; it stays off unless they say yes.
+                Toggle(isOn: Binding(get: { skipAsking }, set: { if $0 { askToSkip = true } else { skipAsking = false } })) {
+                    Label("Dangerously Skip Permissions", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    Text("\(g.She) stops asking and goes ahead with everything you've turned on above.")
+                }
+                .alert("Are you sure?", isPresented: $askToSkip) {
+                    Button("Skip Permissions", role: .destructive) { skipAsking = true }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("\(g.She) won't ask before \(g.she) runs a Terminal command or a shortcut, or clicks something that sends, deletes, buys or quits. \(g.She) can misunderstand you, and some of that can't be undone. You can turn this off at any time.")
+                }
+            } footer: {
+                Text("Terminal commands still can't change anything, and \(g.she) still stays out of password windows. Press Escape or click \(g.her) to stop \(g.her) while \(g.she)'s clicking or typing. Your Mac's own permission questions still appear.")
             }
             Section {
                 ButtonRow("Welcome guide") {
@@ -362,7 +382,7 @@ private struct AdvancedSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: [press, screen, beat, browse, macActions, read, hands, autoSend]) { actions.toggled() }
+        .onChange(of: [press, screen, beat, browse, macActions, read, hands, terminal, autoSend]) { actions.toggled() }
         .task(id: brain) {
             while !Task.isCancelled {
                 let now = Set(Advanced.Feature.allCases.filter { $0 == .press ? app.trusted : Advanced.allowed($0) })
@@ -378,7 +398,7 @@ private struct AdvancedSettings: View {
                 Text(f.title)
                 Text("\(f.about) Needs \(f.permission).")
             }
-            if on.wrappedValue, ![.music, .browse, .actions].contains(f) {
+            if on.wrappedValue, ![.music, .browse, .actions, .terminal].contains(f) {
                 ButtonRow(f == .press ? "Accessibility for \(app.name)" : f.permission) {
                     if [.read, .hands].contains(f), AX.asksPerApp, !AX.everywhere {
                         Text(AXIsProcessTrusted() ? "Only some apps" : "Not allowed yet").foregroundStyle(.secondary)
@@ -397,7 +417,7 @@ private struct AdvancedSettings: View {
         case .press: actions.allowAccess()
         case .screen: actions.allowScreen()
         case .read, .hands: actions.allowHands()
-        case .dictation, .music, .browse, .actions: break
+        case .dictation, .music, .browse, .actions, .terminal: break
         }
     }
 }
@@ -663,7 +683,6 @@ private struct PetSettings: View {
     let store: UserDefaults
     @State private var name = ""
     @State private var gender = Gender.unset
-    @State private var hasHand = false
     let actions: SettingsActions
     @AppStorage("pet") private var chosen: String?
     @Environment(\.palette) private var palette
@@ -676,7 +695,7 @@ private struct PetSettings: View {
             Section {
                 TextField("Name", text: $name, prompt: Text(PetShelf.firstName))
                 LabeledContent("Gender") { GenderToggle(gender: $gender, size: 26) }
-                if hasHand { HandPicker(changed: actions.handChanged) }
+                HandPicker(changed: actions.handChanged) // every pet gets picked up by it
                 VoicePicker(store: store, pet: chosen, voices: actions.voices).id(chosen)
             }
             BubbleSettings()
@@ -705,7 +724,7 @@ private struct PetSettings: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func refresh() { name = actions.petName(); gender = actions.gender(); hasHand = actions.hasHand(); builtIn = PetShelf.builtIn(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
+    private func refresh() { name = actions.petName(); gender = actions.gender(); builtIn = PetShelf.builtIn(); added = PetShelf.added(); chatGPT = PetShelf.fromChatGPT() }
 }
 
 /// Claude Code, Codex, OpenCode, Pi and Hermes: one way to set each up, all telling the pet the same few things.

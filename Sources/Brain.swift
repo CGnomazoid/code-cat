@@ -106,6 +106,9 @@ final class Chat {
     /// What the pet on the desktop is, so it talks as itself: a fox is a fox. Set by the pet before each question.
     var kind = PetShelf.Kind(species: nil, about: nil)
     private var spokeAs = ""  // the persona the current conversation started with
+    /// The way the last request went (see `Router`), and the question she asked when she couldn't tell which way to go.
+    private var road: Road?
+    private var unsure: (said: String, between: [Road])?
     /// How an action asks first. Set by the pet; without it she can only check things, not do them.
     var gate: ActionGate?
 
@@ -123,20 +126,14 @@ final class Chat {
 
     /// `onText` gets the whole answer so far each time it grows.
     /// `onLooking` gets a short line, like "Searching the web…", while a lookup runs.
-    func ask(_ text: String, picture: CGImage? = nil, as petName: String, onLooking: ((String) -> Void)? = nil,
+    /// `road` is for when the way to go is already known. Only Apple's model takes one of them; see `Router`.
+    func ask(_ text: String, picture: CGImage? = nil, as petName: String, road: Road? = nil, onLooking: ((String) -> Void)? = nil,
              onText: @escaping (String) -> Void, onEnd: @escaping (Error?) -> Void) {
         cancel()
         let key = "actLikeCat-\(brain.rawValue)"
         let inCharacter = asPet || (store.object(forKey: key) as? Bool ?? brain.actsLikeCatByDefault)
-        var system = inCharacter ? Self.persona(petName, kind, canSave: asPet && brain == .apple)
-            : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
-        // Another pet, or a new name or kind: the conversation starts over as that pet.
-        // A new set of tools starts over too, so she knows what she can do now.
-        let toolKey = "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)\(Advanced.isOn(.actions, store))"
-        if system + toolKey != spokeAs { apple = nil; spokeAs = system + toolKey }
-        if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
-        if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
-        if brain == .apple, gate != nil { system += " " + Self.screenGuide() }
+        let plain = "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
+        var system = inCharacter ? Self.persona(petName, kind) : plain
         let hands = brain == .server ? ServerHands.tools(store, gate, log) : []
         if !hands.isEmpty { system += " " + ServerHands.guide }
         Reach.said = text
@@ -145,7 +142,7 @@ final class Chat {
         asking = message(text, picture)
         task = Task {
             do {
-                let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, hands, onText)
+                let answer = brain == .apple ? try await askApple(text, picture, road, petName, { inCharacter ? Self.persona(petName, self.kind, canSave: self.asPet && $0 == .talk) : plain }, onText) : try await askServer(text, picture, system, hands, onText)
                 guard !Task.isCancelled else { return }
                 guard !answer.isEmpty else { throw PetProblem(errorDescription: "The model didn't say anything back.") }
                 lastAnswer = answer
@@ -164,32 +161,112 @@ final class Chat {
         return ["role": "user", "content": [["type": "text", "text": text], ["type": "image_url", "image_url": ["url": "data:image/png;base64," + data]]]]
     }
 
-    private func askApple(_ text: String, _ picture: CGImage?, _ system: String?, _ onText: (String) -> Void) async throws -> String {
+    /// Picks the way to go, then asks with only the tools for it. Two different things asked at once go one after the other.
+    private func askApple(_ text: String, _ picture: CGImage?, _ known: Road?, _ petName: String, _ persona: (Road) -> String, _ onText: (String) -> Void) async throws -> String {
         switch SystemLanguageModel.default.availability {
         case .available: break
         case .unavailable(.appleIntelligenceNotEnabled): throw PetProblem(errorDescription: "Turn on Apple Intelligence in System Settings first.")
         case .unavailable(.modelNotReady): throw PetProblem(errorDescription: "Your Mac is still downloading its model. Try again in a bit.")
         case .unavailable: throw PetProblem(errorDescription: "This Mac doesn't have Apple's built-in model.")
         }
-        let instructions = system ?? "Answer helpfully and briefly in plain text."
-        var tools: [any Tool] = Lookups.isOn(store) ? [MacHelpTool(log: log), LookUpTool(log: log), NewsTool(log: log), WebSearchTool(log: log), ReadPageTool(log: log)] : []
-        tools.append(CheckMacTool(log: log))
-        if asPet, kind.species == nil { tools.append(RememberKindTool(path: DesktopApp.settings.string(forKey: "pet"))) }
-        if let gate, Advanced.isOn(.actions, store) { tools.append(MacActionTool(gate: gate, log: log)) }
-        if gate != nil {
+        var turns = earlier.isEmpty ? said : earlier
+        let steps: [Router.Step]
+        let asked = unsure; unsure = nil
+        if let known { steps = [.init(road: known, text: text)] }
+        else if let asked, let pick = Router.picked(text, from: asked.between) { steps = [.init(road: pick, text: asked.said)] }
+        else if picture != nil { steps = [.init(road: .talk, text: text)] } // it's about the picture
+        else {
+            let last = turns.last.map { Router.Last(asked: $0.asked, answer: $0.answer, road: road) }
+            switch await Router.decide(text, name: petName, last: last, open: openRoads) {
+            case .go(let s): steps = s
+            case .ask(let said, let between):
+                unsure = (said, between)
+                let q = Router.question(between)
+                onText(q)
+                return q
+            }
+            try Task.checkCancellation()
+        }
+        record.info("Went by way of \(steps.map(\.road.rawValue).joined(separator: ", then "), privacy: .public)")
+        var all = ""
+        for (i, step) in steps.enumerated() {
+            let before = all
+            if Reach.said != step.text { Reach.said = step.text }
+            let a = try await take(step, i == 0 ? picture : nil, turns, persona(step.road)) { onText(before + $0) }
+            try Task.checkCancellation()
+            all += a
+            turns.append(.init(asked: step.text, answer: a))
+            if i + 1 < steps.count {
+                if Reach.busy, Reach.stopped { break } // they stopped her, and that means all of it
+                all += "\n\n"
+            }
+        }
+        return all
+    }
+
+    /// What was said here, for when the pet hasn't handed over `earlier`.
+    private var said: [PetChat.Turn] {
+        func words(_ m: [String: Any]) -> String { m["content"] as? String ?? ((m["content"] as? [[String: Any]])?.first?["text"] as? String ?? "") }
+        return stride(from: 0, to: history.count - 1, by: 2).map { .init(asked: words(history[$0]), answer: words(history[$0 + 1])) }
+    }
+
+    /// The ways there are. Watching for a download needs no switch, so `screen` is there even with everything off,
+    /// and its guide says what to turn on for the rest.
+    private var openRoads: Set<Road> {
+        guard gate != nil else { return [.talk] }
+        return Advanced.isOn(.terminal, store) ? [.talk, .screen, .files] : [.talk, .screen]
+    }
+
+    /// The tools for one way, and how to use them. Fewer to pick from is what helps a small model most.
+    private func kit(_ road: Road) -> (tools: [any Tool], guide: String) {
+        let acts = Advanced.isOn(.actions, store), open = openRoads
+        switch road {
+        case .screen:
+            guard let gate else { return ([], "") }
+            var tools: [any Tool] = []
+            if acts { tools.append(MacActionTool(gate: gate, log: log)) }
             if Reach.canRead || Reach.canSee { tools.append(ScreenTool(log: log)) }
             if Reach.canSwitch { tools.append(WindowTool(log: log)) }
             tools.append(WatchTool(log: log))
             if Reach.canAct, !Lessons.saved().isEmpty { tools.append(LessonTool(log: log)) }
+            return (tools, Self.macGuide(canAct: acts) + " " + Self.screenGuide())
+        case .files:
+            guard let gate else { return ([], "") }
+            return ([TerminalTool(gate: gate, log: log), CheckMacTool(log: log)], Self.checkGuide + " " + Terminal.guide)
+        case .talk:
+            var tools: [any Tool] = Lookups.isOn(store) ? [MacHelpTool(log: log), LookUpTool(log: log), NewsTool(log: log), WebSearchTool(log: log), ReadPageTool(log: log)] : []
+            tools.append(CheckMacTool(log: log))
+            if asPet, kind.species == nil { tools.append(RememberKindTool(path: DesktopApp.settings.string(forKey: "pet"))) }
+            var guide = (Lookups.isOn(store) ? Self.lookupGuide() + " " : "") + Self.checkGuide
+            // Sent here by mistake, she says how to ask, and never that it's done.
+            if gate == nil { guide += " " + Self.macGuide(canAct: false) } else {
+                let files = open.contains(.files) ? " or look at their files (like \"what's newest in Downloads?\")" : ""
+                guide += " Right now you're only answering. If they want you to open or click something (like \"open Safari\")\(files), you can't in this answer, so ask them to say it as a short request. Never say you did it."
+                if files.isEmpty { guide += " You can't look at their files until they turn on Look with Terminal commands in Settings > Advanced." }
+            }
+            return (tools, guide)
         }
+    }
+
+    private func take(_ step: Router.Step, _ picture: CGImage?, _ turns: [PetChat.Turn], _ persona: String, _ onText: (String) -> Void) async throws -> String {
+        let (tools, guide) = kit(step.road)
+        // Another pet, a new name or kind, other tools, or another way to go: a new session, which reads what was said so far.
+        let key = persona + step.road.rawValue + tools.map(\.name).joined() + "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)"
+        if key != spokeAs { apple = nil; spokeAs = key }
+        road = step.road
+        let text = step.text, instructions = persona + " " + guide
         for attempt in 0..<2 {
             // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.
             if apple == nil || attempt > 0 {
-                let before = attempt == 0 ? Self.recent(earlier) : []
+                let before = attempt == 0 ? Self.recent(turns) : []
                 apple = before.isEmpty ? LanguageModelSession(tools: tools, instructions: instructions)
                     : LanguageModelSession(tools: tools, transcript: Self.transcript(before, instructions, tools))
             }
             do { return try await stream(apple!, text, picture, onText) }
+            catch let e as LanguageModelSession.ToolCallError where e.underlyingError is PetProblem {
+                apple = nil // it was going round in circles
+                throw e.underlyingError
+            }
             catch let e as LanguageModelSession.GenerationError {
                 switch e {
                 case .exceededContextWindowSize(_):
@@ -248,11 +325,12 @@ final class Chat {
         return "Today is \(f.string(from: .now)). You know little about recent events and can be wrong on facts, so use your tools: macHelp for how to do something on a Mac, lookUp for what a word or thing is, news for current events, webSearch for anything else, then readPage on the best result if the snippets aren't enough. Never make up facts or addresses. If the tools find nothing, say so."
     }
 
-    /// What she can check and do on the Mac. Actions are only offered with Do things on your Mac switched on.
+    private static let checkGuide = "Use checkMac for disk space, battery, memory, network address, uptime, macOS version or busy apps."
+
+    /// What she can do on the Mac. Actions are only offered with Do things on your Mac switched on.
     private static func macGuide(canAct: Bool) -> String {
-        let check = "Use checkMac for disk space, battery, memory, network address, uptime, macOS version or busy apps."
-        return canAct ? check + " When they ask you to open, show, play, switch or run something, use macAction, not the lookup tools: open an app, a website (like youtube.com) or part of System Settings, show a folder, Dark or Light Mode, volume, Music, or one of their shortcuts (Home scenes are shortcuts). Only shortcuts are asked first; the rest just happen. Don't tell them to do it themselves when macAction can. Only say it's done if the tool says so."
-            : check + " You can't open apps or websites or change settings here. If asked, say you could if they turn on Do things on your Mac in Settings > Advanced."
+        return canAct ? "When they ask you to open, show, play, switch or run something, use macAction: open an app, a website (like youtube.com) or part of System Settings, show a folder, Dark or Light Mode, volume, Music, or one of their shortcuts (Home scenes are shortcuts). Only shortcuts are asked first; the rest just happen. Don't tell them to do it themselves when macAction can. Only say it's done if the tool says so."
+            : "You can't open apps or websites or change settings here. If asked, say you could if they turn on Do things on your Mac in Settings > Advanced."
     }
 
     /// Using the screen, watching for things, and lessons. Only what's switched on is mentioned.

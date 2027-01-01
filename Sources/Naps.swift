@@ -174,7 +174,7 @@ extension Pet {
         move(feet: seat); layoutBar(animated: false); savePosition()
         roaming.placed = now
         roaming.perch = Perch(window: w.id, frame: f, x: seat.x - f.minX, since: now, app: w.app, pinned: true)
-        play(.jump)
+        putDown()
         return true
     }
 

@@ -3,7 +3,8 @@ import AppKit
 
 /// Rows of a pet sheet, top to bottom. The sheet is 8 columns of 192x208 cells.
 /// Rows 9 and 10, when present, are sixteen gaze directions clockwise from straight up.
-/// Full sheets add four rows of turns and three rows for grooming, yawning and sleep.
+/// Full sheets add four rows of turns, three rows for grooming, yawning and sleep, and one for being carried.
+/// Sheets with 12 rows are the first 11 and the carried one. The five pets that come with the app are like that.
 /// ChatGPT's version 3 sheets have 17 rows: four frames per animation, a neutral gaze pose in row 0
 /// column 6, and six more running directions at the end, which aren't used here.
 enum Anim: Int, CaseIterable {
@@ -22,6 +23,13 @@ final class Sprites {
     private var petting: [[CGImage]] = []
     private var turns: [[CGImage?]] = []
     private var moments: [[CGImage]] = []   // rows: licking a paw, yawning, going to sleep, chin and back strokes
+
+    /// Hanging by the scruff, without the hand: lifted, six that loop, reaching for the floor. Empty for pets made before this row.
+    private(set) var carried: [CGImage] = []
+    /// The hand that holds her there, on a cell of its own, pinching at `scruff`.
+    private(set) lazy var grip = Self.grip(hand)
+    /// The back of the neck in every carried frame, from the cell's top left.
+    static let scruff = CGPoint(x: 96, y: 90)
 
     private var neutral: CGImage?   // facing you, drawn to match the gaze poses
 
@@ -47,18 +55,31 @@ final class Sprites {
             s.turns = zip(cells, filled).map { row, has in zip(row, has).map { $1 ? $0 : nil } }
         }
         if let m = Bundle.main.url(forResource: "moments", withExtension: "png") { s.moments = try Self.cut(m, rows: [4]).cells }
+        if let c = Bundle.main.url(forResource: "carried", withExtension: "png") { s.carried = try Self.cut(c, rows: [1]).cells[0] }
         return s
     }
 
     /// Changes the hand's skin tone. Done from the files each time, so it never builds up.
     func paint(_ h: Hand) {
-        guard h != hand, hasPettingArt,
-              let pets = Bundle.main.url(forResource: "petting", withExtension: "png"), let p = try? Self.cut(pets, rows: [4], paint: { h.paint($0) }).cells else { return }
+        guard h != hand else { return }
+        guard hasPettingArt else { hand = h; grip = Self.grip(h); return } // any pet can be picked up
+        guard let pets = Bundle.main.url(forResource: "petting", withExtension: "png"), let p = try? Self.cut(pets, rows: [4], paint: { h.paint($0) }).cells else { return }
         if hasMorePetting { // only its last row has the hand
             guard let u = Bundle.main.url(forResource: "moments", withExtension: "png"), let m = try? Self.cut(u, rows: [4], paint: { h.paint($0, shift: 208) }).cells else { return }
             moments[3] = m[3]
         }
-        petting = p; hand = h
+        petting = p; hand = h; grip = Self.grip(h)
+    }
+
+    private static func grip(_ h: Hand) -> CGImage? {
+        guard let u = Bundle.main.url(forResource: "scruff-hand", withExtension: "png"), let s = CGImageSourceCreateWithURL(u as CFURL, nil),
+              let i = CGImageSourceCreateImageAtIndex(s, 0, nil),
+              let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+        h.paint(c, handOnly: true)
+        round(c)
+        return c.makeImage()
     }
 
     /// The same pet with only the original animations and gaze poses.
@@ -78,12 +99,12 @@ final class Sprites {
 
     init(picture: Data, name: String) throws {
         self.name = name
-        let (cells, filled) = try Self.cut(CGImageSourceCreateWithData(picture as CFData, nil), rows: [18, 17, 11, 9])
+        let (cells, filled) = try Self.cut(CGImageSourceCreateWithData(picture as CFData, nil), rows: [19, 18, 17, 12, 11, 9])
         frames = cells
         hasGaze = cells.count >= 11 && filled[9...10].joined().allSatisfy { $0 }
         // Rows can be shorter than eight frames; the rest of the row is empty.
         counts = filled.map { ($0.lastIndex(of: true) ?? -1) + 1 }
-        if frames.count == 18 {
+        if frames.count >= 18 {
             turns = (11...14).map { row in
                 zip(cells[row], filled[row]).map { $1 ? $0 : nil }
             }
@@ -91,6 +112,7 @@ final class Sprites {
                 moments = Array(cells[15...17])
             }
         }
+        if [12, 19].contains(frames.count), filled[frames.count - 1].allSatisfy({ $0 }) { carried = cells[frames.count - 1] }
         if isVersion3 {
             counts = filled.map { ($0.prefix(4).lastIndex(of: true) ?? -1) + 1 }
             if filled[0][6] { neutral = cells[0][6] }
@@ -108,7 +130,7 @@ final class Sprites {
         let shape = Double(raw.height) / Double(raw.width)
         guard raw.width >= 768, raw.width <= 8192,
               let rows = options.first(where: { abs(shape / (Double($0) * 208 / 1536) - 1) < 0.01 }) else {
-            throw PetProblem(errorDescription: "This picture is the wrong shape. A full pet sheet is 1536 × 3744 pixels, and this is \(raw.width) × \(raw.height).")
+            throw PetProblem(errorDescription: "This picture is the wrong shape. A full pet sheet is 1536 × 3952 pixels, and this is \(raw.width) × \(raw.height).")
         }
         let w = 1536, h = rows * 208
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -165,12 +187,14 @@ final class Sprites {
     }
 
     /// Where the head is while sitting, as shares of the picture's width and height from its bottom left. The rest is empty.
-    lazy var head: CGRect = {
+    lazy var head: CGRect = Self.head(in: frame(.idle, 0))
+
+    static func head(in picture: CGImage) -> CGRect {
         let w = 96, h = 104, usual = CGRect(x: 0.2, y: 0.5, width: 0.6, height: 0.4)
         var a = [UInt8](repeating: 0, count: w * h)
         let drawn = a.withUnsafeMutableBytes { p -> Bool in
             guard let c = CGContext(data: p.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
-            c.draw(frame(.idle, 0), in: CGRect(x: 0, y: 0, width: w, height: h))
+            c.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
         let rows = (0..<h).filter { y in (0..<w).contains { a[y * w + $0] > 100 } } // from the top
@@ -179,6 +203,12 @@ final class Sprites {
         let columns = (0..<w).filter { x in (top...chin).contains { a[$0 * w + x] > 100 } }
         guard let l = columns.first, let r = columns.last else { return usual }
         return CGRect(x: Double(l) / Double(w), y: Double(h - chin) / Double(h), width: Double(r - l + 1) / Double(w), height: Double(chin - top) / Double(h))
+    }
+
+    /// How a pet without the carried row is held: the top of its jump, a little lower, with the hand behind its head.
+    private(set) lazy var hanging: (image: CGImage, at: CGPoint, drop: Double, behind: Bool) = {
+        let i = frame(.jump, count(.jump) / 2), h = Self.head(in: i)
+        return (i, CGPoint(x: h.minX + h.width * 0.4, y: min(h.minY + h.height * 0.55, 0.72)), 0.12, true) // low enough for the whole hand to fit in the window
     }()
 
     // MARK: Extra moments, each frame with how long it stays

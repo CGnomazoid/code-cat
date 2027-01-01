@@ -258,7 +258,15 @@ final class LookupLog: @unchecked Sendable {
     func helpWith(_ q: String) { lock.withLock { _help = q } }
     var sources: [(title: String, url: URL)] { lock.withLock { _sources } }
     var help: String? { lock.withLock { _help } }
-    func reset() { lock.withLock { _sources = []; _help = nil } } // the pages she may read stay for follow-ups
+    private var _commands = 0, _readFiles = false
+    /// Terminal commands so far for this question, counting this one.
+    func countCommand() -> Int { lock.withLock { _commands += 1; return _commands } }
+    /// She looked at their files for this question, so nothing goes out to the web until the next one: words in a file
+    /// could otherwise talk her into putting what she read into a search.
+    func readFiles() { lock.withLock { _readFiles = true } }
+    var hasReadFiles: Bool { lock.withLock { _readFiles } }
+    static let staysHere = "Nothing was looked up: you've just looked at their files, and that stays on this Mac. Answer from what you have. They can ask you to look things up as a new question."
+    func reset() { lock.withLock { _sources = []; _help = nil; _commands = 0; _readFiles = false } } // the pages she may read stay for follow-ups
 
     private static func norm(_ u: URL) -> String {
         var s = u.absoluteString
@@ -281,6 +289,7 @@ struct WebSearchTool: Tool {
 
     func search(_ q: String) async -> String {
         guard !q.isEmpty else { return "Nothing to search for." }
+        if log.hasReadFiles { return LookupLog.staysHere }
         log.onLooking("Searching for “\(Lookups.cut(q, 40))”…")
         if let r = await Lookups.duckDuckGo(q) {
             log.allow(r.map(\.url))
@@ -310,6 +319,7 @@ struct ReadPageTool: Tool {
             if let window = await Reach.readInstead(log) { return window }
             return "That page isn't from your search results, so it wasn't read. If they want it opened, use macAction with openWebsite; don't tell them to do it themselves."
         }
+        if log.hasReadFiles { return LookupLog.staysHere }
         log.onLooking("Reading \(u.host()?.replacingOccurrences(of: "www.", with: "") ?? "the page")…")
         guard let text = await PageReader.text(of: u), text.count > 80 else { return "That page couldn't be read. Try another result." }
         log.cite(u.host()?.replacingOccurrences(of: "www.", with: "") ?? "The page", u)
@@ -329,6 +339,7 @@ struct LookUpTool: Tool {
 
     func look(_ term: String) async -> String {
         guard !term.isEmpty else { return "Nothing to look up." }
+        if log.hasReadFiles { return LookupLog.staysHere }
         log.onLooking("Looking up “\(Lookups.cut(term, 40))”…")
         var parts: [String] = []
         if let d = Lookups.dictionary(term) { parts.append("Dictionary: " + d) }
@@ -357,6 +368,7 @@ struct NewsTool: Tool {
 
     func news(_ topic: String, tech: Bool) async -> String {
         let t = topic.isEmpty ? nil : topic
+        if log.hasReadFiles { return LookupLog.staysHere }
         log.onLooking(tech ? "Checking the tech news…" : "Checking the news…")
         if tech {
             let items = await Lookups.techNews(t)
@@ -388,6 +400,7 @@ struct MacHelpTool: Tool {
 
     func help(_ q: String) async -> String {
         guard !q.isEmpty else { return "What do they want to do?" }
+        if log.hasReadFiles { return LookupLog.staysHere }
         log.helpWith(q)
         log.onLooking("Checking Apple Support…")
         if let r = await Lookups.duckDuckGo("site:support.apple.com mac " + q, count: 4) {

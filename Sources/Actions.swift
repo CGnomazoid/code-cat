@@ -300,10 +300,15 @@ final class Once: @unchecked Sendable {
     func run(_ f: () -> Void) { lock.lock(); defer { lock.unlock() }; guard !done else { return }; done = true; f() }
 }
 
-/// How a tool asks before it acts. The pet shows the plan in her bubble with Do It and Not Now, and the tool waits.
+/// How a tool asks before it acts. The pet shows the plan in her bubble with a yes and a Not Now, and the tool waits.
 final class ActionGate: @unchecked Sendable {
     let confirm: @MainActor @Sendable (String) async -> Bool
-    init(confirm: @escaping @MainActor @Sendable (String) async -> Bool) { self.confirm = confirm }
+    /// The same for a Terminal command, which is shown exactly as it is, with what it does in plain words.
+    let confirmCommand: @MainActor @Sendable (_ command: String, _ about: String) async -> Bool
+    init(confirm: @escaping @MainActor @Sendable (String) async -> Bool, command: (@MainActor @Sendable (String, String) async -> Bool)? = nil) {
+        self.confirm = confirm
+        confirmCommand = command ?? { c, _ in await confirm(c) }
+    }
 }
 
 // MARK: Tools for Apple's model
@@ -375,7 +380,7 @@ struct MacActionTool: Tool {
             }
             return "Couldn't find \"\(arguments.detail)\" to do that with. Ask them what they meant."
         }
-        if plan.asks || (asksForWebsites && kind == .openWebsite) {
+        if plan.asks || ((asksForWebsites || log.hasReadFiles) && kind == .openWebsite) {
             guard await gate.confirm(plan.says) else { return "They said not now, so nothing was done. Don't try again unless they ask." }
         } else {
             log.onLooking(plan.says + "…")

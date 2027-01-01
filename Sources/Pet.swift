@@ -20,7 +20,7 @@ final class PetPanel: NSPanel {
 
 final class CatView: NSView {
     var onDown: () -> Void = {}
-    var onDrag: (CGFloat) -> Void = { _ in }
+    var onDrag: () -> Void = {}
     var onUp: (Bool) -> Void = { _ in }
     var makeMenu: () -> NSMenu = { NSMenu() }
     var onPetFiles: ([URL]) -> Void = { _ in }
@@ -50,8 +50,10 @@ final class CatView: NSView {
         if !moved, hypot(dx, dy) < 4 { return }
         moved = true
         window.setFrameOrigin(CGPoint(x: start.origin.x + dx, y: start.origin.y + dy))
-        onDrag(e.deltaX)
+        onDrag()
     }
+    /// Her window went up under the pointer, so the rest of the drag counts from there.
+    func raise(_ dy: CGFloat) { start?.origin.y += dy }
     override func mouseUp(with e: NSEvent) { start = nil; onUp(moved) }
     override func rightMouseDown(with e: NSEvent) { NSMenu.popUpContextMenu(makeMenu(), with: e, for: self) }
 }
@@ -62,6 +64,8 @@ final class Pet: NSObject, NSWindowDelegate {
     let panel: PetPanel
     let cat = CatView()
     let sprite = CALayer()
+    let grip = CALayer()     // the hand, while it carries her
+    var carry: Carry?
     let bar = Bar()
     let dictation = Dictation()
     let speaker = VoiceSpeaker()
@@ -90,7 +94,7 @@ final class Pet: NSObject, NSWindowDelegate {
     lazy var petChats = PetChats(file: store === UserDefaults.standard ? PetChats.home
         : FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(getpid()).json")) // the checks never touch yours
     var lookingShown = false  // her bubble says "Searching…" until the answer starts
-    var pendingAction: ((Bool) -> Void)?  // an action waiting on Do It or Not Now
+    var pendingAction: ((Bool) -> Void)?  // an action waiting on a yes or Not Now
     var onTask = false   // clicking or typing for you: she stays where the work is
     var tiny = false, shrunk: CGFloat = 1   // pointer-sized for a task, and how far along she is; see Tiny.swift
     var workBubble: (feet: CGPoint, cat: CGSize)?   // where her bubble stays meanwhile
@@ -99,7 +103,14 @@ final class Pet: NSObject, NSWindowDelegate {
 
     // The window is wide and mostly empty so the text box can slide sideways near a screen edge.
     let windowWidth: CGFloat = 700
-    private(set) var barSpace: CGFloat = 46
+    /// The room she keeps under her feet, above the Dock or the bottom of the screen.
+    let barSpace: CGFloat = 46
+    /// How far her window goes below her feet: room for her box. That's more than `barSpace`, so near the bottom of the screen she's drawn
+    /// `lift` higher while the box is open. It's always underneath her, and where she lives doesn't change.
+    let below: CGFloat = Bar.open.height + 10
+    private(set) var lift: CGFloat = 0
+    /// Where her paws are drawn, which is `feet` except while she's lifted.
+    var paws: CGPoint { CGPoint(x: feet.x, y: panel.frame.minY + cat.frame.minY) }
     var scale: CGFloat
     var catSize: CGSize { CGSize(width: 96 * scale * shrunk, height: 104 * scale * shrunk) }
     /// How far below a window's top edge her picture ends when she sits on it, so her paws are on the edge and her tail hangs over.
@@ -241,13 +252,17 @@ final class Pet: NSObject, NSWindowDelegate {
             Reach.stop() // clicking her stops whatever she's doing on your Mac
             if self?.teacher.recording == true { self?.teacher.finish(save: true) } // or ends a lesson she's watching
         }
-        cat.onDrag = { [weak self] dx in
-            guard let self else { return }
+        cat.onDrag = { [weak self] in
+            guard let self, !self.carried else { return }
             self.carried = true
+            if self.lift > 0 { // from here on she really is that much higher
+                let p = CGPoint(x: self.feet.x, y: self.feet.y + self.lift)
+                self.cat.raise(self.lift)
+                self.move(feet: p)
+                self.layoutBar(animated: false)
+            }
             self.leaveGuide()
-            guard dx != 0 else { return }
-            let a: Anim = dx > 0 ? .runRight : .runLeft
-            if self.anim != a { self.play(a, loop: true) }
+            self.pickUp()
         }
         cat.onUp = { [weak self] moved in
             guard let self else { return }
@@ -258,7 +273,7 @@ final class Pet: NSObject, NSWindowDelegate {
                 if self.perchWhereDropped() { return }
                 self.savePosition()
                 self.roaming.placed = self.now
-                self.play(.jump)
+                self.putDown()
                 self.offerExplain() // dropped on a window: What's This?
             } else {
                 if self.openWaitingSession() { return }
@@ -268,31 +283,16 @@ final class Pet: NSObject, NSWindowDelegate {
         cat.registerForDraggedTypes([.fileURL])
         cat.onPetFiles = { [weak self] in self?.meet($0) }
         cat.makeMenu = { [weak self] in self?.menu() ?? NSMenu() }
-        bar.onAssistant = { [weak self] in
-            guard let self else { return }
-            self.setBar(self.bar.mode == .assistant ? .buttons : .assistant)
-        }
-        bar.onPetVoice = { [weak self] in
-            guard let self else { return }
-            self.bar.onPet()
-            if self.talkingToPet && self.bar.mode == .compose { self.toggleVoiceMode() }
-        }
-        bar.onAssistantAction = { [weak self] in
-            if self?.talkingToPet == true { self?.closeBubble() }
-        }
-        bar.onCompose = { [weak self] in
-            guard let self else { return }
-            self.bar.onAssistantAction()
-            self.compose()
-        }
+        bar.petName = sprites.name
+        bar.onAssistant = { [weak self] in self?.sendToAssistant($0) }
+        bar.assistantMenu = { [weak self] in self?.assistantMenu() ?? NSMenu() }
+        bar.onCompose = { [weak self] in self?.compose() }
         bar.onPet = { [weak self] in
             guard let self else { return }
             if self.talkingToPet, self.bubble.isOpen { self.compose() } else { self.talkToPet() } // her answer is open: a follow-up
         }
         bar.onSettings = { [weak self] in self?.setBar(.handle); self?.openSettings() }
-        bar.onResize = { [weak self] in self?.layoutBar(animated: false) }
         bar.onScreenshot = { [weak self] in self?.takeScreenshot() }
-        bar.onVoice = { [weak self] in self?.talk() }
         bar.onSend = { [weak self] in
             guard let self else { return }
             self.endVoiceMode()
@@ -300,7 +300,11 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         bar.onCancel = { [weak self] in self?.setBar(.handle) }
         bar.onDictate = { [weak self] in self?.dictate() }
-        bar.onVoiceMode = { [weak self] in self?.toggleVoiceMode() }
+        bar.onVoiceMode = { [weak self] in
+            guard let self else { return }
+            if !self.voiceMode { guard self.turnToPet() else { return } } // out loud, it's her you talk to
+            self.toggleVoiceMode()
+        }
         bar.onType = { [weak self] in
             self?.endVoiceMode() // typing takes over from dictation and voice mode
             if self?.loops == false { self?.anim = nil }
@@ -348,11 +352,11 @@ final class Pet: NSObject, NSWindowDelegate {
     // MARK: Placement
 
     /// Bottom centre of the cat, on screen.
-    var feet: CGPoint { CGPoint(x: panel.frame.midX, y: panel.frame.minY + barSpace) }
+    var feet: CGPoint { CGPoint(x: panel.frame.midX, y: panel.frame.minY + below) }
 
     func place(feet p: CGPoint) {
-        panel.setFrame(NSRect(x: p.x - windowWidth / 2, y: p.y - barSpace, width: windowWidth, height: barSpace + catSize.height), display: true)
-        cat.frame = NSRect(x: (windowWidth - catSize.width) / 2, y: barSpace, width: catSize.width, height: catSize.height)
+        panel.setFrame(NSRect(x: p.x - windowWidth / 2, y: p.y - below, width: windowWidth, height: below * 2 + catSize.height), display: true) // as much again on top, for `lift`
+        cat.frame = NSRect(x: (windowWidth - catSize.width) / 2, y: below + lift, width: catSize.width, height: catSize.height)
         keepOnScreen()
     }
 
@@ -374,30 +378,27 @@ final class Pet: NSObject, NSWindowDelegate {
         return CGPoint(x: min(max(p.x, a.minX + half), a.maxX - half), y: min(max(p.y, a.minY + (tiny ? 0 : barSpace)), a.maxY - catSize.height))
     }
 
-    func move(feet p: CGPoint) { panel.setFrameOrigin(CGPoint(x: p.x - windowWidth / 2, y: p.y - barSpace)) }
+    func move(feet p: CGPoint) { panel.setFrameOrigin(CGPoint(x: p.x - windowWidth / 2, y: p.y - below)) }
 
     func savePosition() { store.set(NSStringFromPoint(home ?? feet), forKey: "feet") }
 
     func layoutBar(animated: Bool) {
         let s = bar.size(bar.mode), a = screenArea
-        let room = max(46, s.height + 6)
-        if room != barSpace {
-            let position = feet
-            barSpace = room
-            place(feet: position)
-            return
-        }
+        // Closed again, she comes back down, but not out from under a hand that's petting or holding her.
+        let up = bar.mode != .handle ? max(0, a.minY + 8 + s.height - feet.y) : strokes.active || dragging ? lift : 0
         let mid = min(max(feet.x, a.minX + s.width / 2 + 8), a.maxX - s.width / 2 - 8)
-        let r = NSRect(x: mid - s.width / 2 - panel.frame.minX, y: barSpace - 4 - s.height, width: s.width, height: s.height)
+        let r = NSRect(x: mid - s.width / 2 - panel.frame.minX, y: below + up - 4 - s.height, width: s.width, height: s.height)
+        let her = NSRect(x: cat.frame.minX, y: below + up, width: cat.frame.width, height: cat.frame.height)
+        lift = up
         if animated {
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.16; bar.animator().frame = r }
-        } else { bar.frame = r }
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.16; bar.animator().frame = r; if cat.frame != her { cat.animator().frame = her } }
+        } else { bar.frame = r; cat.frame = her }
     }
 
     func setBar(_ m: Bar.Mode) {
         guard m != bar.mode else { return }
         let wasComposing = bar.mode == .compose
-        if m == .buttons { bar.petName = sprites.name; bar.showAssistant(brain) }
+        if m != .handle { bar.petName = sprites.name }
         bar.apply(m)
         layoutBar(animated: true)
         hoverLost = nil
@@ -415,7 +416,6 @@ final class Pet: NSObject, NSWindowDelegate {
     // MARK: Talking
 
     func compose() {
-        bar.canSwitch = !talkingToPet && Brain.allCases.contains { $0 != brain && $0.isSetUp(store) } // apps come and go
         if dozing { wake() }
         setBar(.compose)
         panel.makeKeyAndOrderFront(nil)
@@ -424,9 +424,39 @@ final class Pet: NSObject, NSWindowDelegate {
         (bar.field.currentEditor() as? NSTextView)?.insertionPointColor = .white
     }
 
+    /// Return, or the arrow in the box: always to her, whatever assistant is picked.
     func send(_ text: String) {
         stopDictation()
-        guard !talkingToPet, let app = brain.app else { return SlashCommand(text).map(run) ?? ask(text) }
+        if let c = SlashCommand(text) { talkingToPet = true; return run(c) }
+        guard turnToPet() else { return } // she says why; the words stay in the box
+        ask(text)
+    }
+
+    /// From here on it's her you're talking to. False when she can't talk on this Mac.
+    func turnToPet() -> Bool {
+        guard canTalk() else { return false }
+        if !talkingToPet { closeBubble(); talkingToPet = true }
+        return true
+    }
+
+    /// The button on the left: what's in the box goes to the picked assistant. With nothing in it, its app opens to a new chat.
+    func sendToAssistant(_ text: String?) {
+        endVoiceMode()
+        if talkingToPet { closeBubble(); talkingToPet = false }
+        guard let text else {
+            guard let app = brain.app else { return compose() } // it answers in her bubble, so there's nothing to open
+            setBar(.handle)
+            if brain == .siri { return talk() }
+            if !app.isInstalled, let web = app.website {
+                if !NSWorkspace.shared.open(web) { play(.sad); say("I couldn't open \(web.host() ?? app.name).") }
+                return
+            }
+            return app.openChat { [weak self] ok in
+                self?.play(ok ? .wave : .sad)
+                if !ok { self?.say("I couldn't open \(app.name).") }
+            }
+        }
+        guard let app = brain.app else { return SlashCommand(text).map(run) ?? ask(text) }
         // Without the newer Siri app: the words go on the clipboard and Siri opens, as it does on every Mac.
         if brain == .siri, !app.isInstalled {
             setBar(.handle)
@@ -567,13 +597,14 @@ final class Pet: NSObject, NSWindowDelegate {
     /// `context` goes to the model with the question but isn't shown or kept, like the words of a window she was asked about.
     func ask(_ text: String, context: String? = nil, onFinished: ((String?, Error?) -> Void)? = nil) {
         stopDictation()
-        bar.setText("")
-        let picture = bar.picture
-        bar.picture = nil
+        // A question with `context` comes from a menu, so whatever is waiting in her box stays there.
+        let picture = context == nil ? bar.picture : nil
+        if context == nil { bar.setText(""); bar.picture = nil }
         let who = talkingToPet ? Brain.apple : brain
         if chat?.brain != who || chat?.asPet != talkingToPet {
             chat = Chat(brain: who, store: store, asPet: talkingToPet)
-            chat?.gate = ActionGate { [weak self] plan in await self?.confirmAction(plan) ?? false }
+            chat?.gate = ActionGate(confirm: { [weak self] plan in await self?.confirmAction(plan) ?? false },
+                                    command: { [weak self] c, about in await self?.confirmAction("Can I run this command?", command: c, about: about, yes: "Run It") ?? false })
         }
         pendingAction?(false)
         chat?.kind = PetShelf.kind(store.string(forKey: "pet"), in: store)
@@ -587,7 +618,7 @@ final class Pet: NSObject, NSWindowDelegate {
         bubble.open()
         play(.paw, loop: true)
         lookingShown = false
-        chat?.ask(context.map { text + "\n\n" + $0 } ?? text, picture: picture, as: sprites.name, onLooking: { [weak self] line in
+        chat?.ask(context.map { text + "\n\n" + $0 } ?? text, picture: picture, as: sprites.name, road: context == nil ? nil : .talk, onLooking: { [weak self] line in
             guard let self, self.pendingAction == nil, self.bubble.model.busy, self.bubble.model.answer.isEmpty || self.lookingShown else { return }
             self.lookingShown = true
             self.bubble.model.answer = line
@@ -604,7 +635,7 @@ final class Pet: NSObject, NSWindowDelegate {
             if problem == nil, let log = self.chat?.log { self.bubble.model.offers = Self.lookupOffers(log) }
             if let problem {
                 self.bubble.model.problem = Self.plain(problem)
-                if self.bar.mode == .compose, self.bar.field.stringValue.isEmpty { self.bar.setText(text); self.bar.picture = picture } // give the question back
+                if context == nil, self.bar.field.stringValue.isEmpty { self.bar.setText(text); self.bar.picture = picture } // give the question back
                 self.play(.sad)
             }
             onFinished?(problem == nil ? self.bubble.model.answer : nil, problem)
@@ -645,15 +676,21 @@ final class Pet: NSObject, NSWindowDelegate {
         if talkingToPet, bar.mode != .compose { endPetTalk() }
     }
 
-    /// Before any action: what she'll do, with Do It and Not Now. Closing the bubble or asking something else is a no.
-    func confirmAction(_ plan: String) async -> Bool {
+    /// Before any action: what she'll do, with a yes and Not Now. Closing the bubble or asking something else is a no.
+    func confirmAction(_ plan: String, command: String? = nil, about: String = "", yes title: String = "Do It") async -> Bool {
         pendingAction?(false)
+        if Advanced.skipsAsking(store) {
+            // No question, but what she's doing still shows.
+            lookingShown = true
+            bubble.model.answer = command.map { "Running this:\n```\n\($0)\n```" } ?? "\(plan)…"
+            return true
+        }
         return await withCheckedContinuation { k in
             let once = Once()
             let answer: (Bool) -> Void = { [weak self] yes in
                 once.run {
                     self?.pendingAction = nil
-                    self?.bubble.model.offers = []
+                    self?.bubble.model.question = nil
                     if yes { self?.bubble.model.answer = "On it…"; self?.lookingShown = true; self?.play(.jump) }
                     k.resume(returning: yes)
                 }
@@ -661,8 +698,10 @@ final class Pet: NSObject, NSWindowDelegate {
             pendingAction = answer
             play(.wave)
             lookingShown = true
-            bubble.model.answer = "\(plan)?"
-            bubble.model.offers = [.init(title: "Do It", stays: true) { answer(true) }, .init(title: "Not Now", stays: true) { answer(false) }]
+            let asks = plan.hasSuffix("?") ? plan : "\(plan)?"
+            bubble.model.answer = asks
+            bubble.model.offers = []
+            bubble.model.question = .init(title: asks, command: command, about: about, yes: title, answer: answer)
         }
     }
 
@@ -680,29 +719,31 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     /// Her speech bubble button, or right-click > Talk to Astra: her text box, answered by her, whatever assistant is picked in Settings.
-    @objc func talkToPet() {
+    @objc func talkToPet() { if canTalk() { startPetTalk() } }
+
+    /// Whether Apple's model is there for her to talk with. If not, she says what to do about it.
+    func canTalk() -> Bool {
         switch SystemLanguageModel.default.availability {
-        case .available: break
+        case .available: return true
         case .unavailable(.appleIntelligenceNotEnabled):
             play(.sad)
-            return say("To talk with me, turn on Apple Intelligence in System Settings first. It's free and stays on your Mac.", offers: [
+            say("To talk with me, turn on Apple Intelligence in System Settings first. It's free and stays on your Mac.", offers: [
                 .init(title: "Open System Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension")!) }])
         case .unavailable(.modelNotReady):
             play(.sad)
-            return say("Your Mac is still downloading Apple's model. I can talk once it's done, so try again in a bit.")
+            say("Your Mac is still downloading Apple's model. I can talk once it's done, so try again in a bit.")
         case .unavailable:
             play(.sad)
-            return say("Talking with me needs Apple Intelligence, which this Mac doesn't have. You can still ask another assistant from my text box.", offers: [
+            say("Talking with me needs Apple Intelligence, which this Mac doesn't have. You can still send what's in my box to \(bar.assistantName) with the button on the left.", offers: [
                 .init(title: "Choose an Assistant") { [weak self] in self?.showSettings(tab: 1) }])
         }
-        startPetTalk()
+        return false
     }
 
     /// Her text box, with the conversation you were having above it, or a hello when the next question starts a new one.
     func startPetTalk(hello: String = "Hi! What's on your mind?") {
         closeBubble()
         talkingToPet = true
-        bar.askWho = sprites.name
         let c = petChats.current(for: sprites.name)
         if c != nil || !petChats.all.isEmpty { // the very first time there's nothing to show yet
             showPetChat(c?.turns ?? [])
@@ -710,7 +751,6 @@ final class Pet: NSObject, NSWindowDelegate {
             bubble.model.problem = nil; bubble.model.busy = false; bubble.model.offers = []
             bubble.open()
         }
-        layoutBar(animated: false)
         compose()
     }
 
@@ -757,23 +797,41 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func endPetTalk() {
         talkingToPet = false
-        refreshAskWho()
-        layoutBar(animated: false)
     }
 
-    func refreshAskWho() {
-        bar.askWho = brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple Intelligence" : brain.name
+    func showAssistant() {
+        bar.showAssistant(brain, name: brain == .server ? (store.string(forKey: "serverModel") ?? "your server") : brain == .apple ? "Apple AI" : brain.name)
     }
 
-    /// Tab in the text box: the next one you've set up. What's typed stays. With only one, Tab does nothing.
+    /// Right-click on the assistant button: who it sends to, and talking to it out loud.
+    func assistantMenu() -> NSMenu {
+        let m = NSMenu()
+        for b in Brain.allCases where b == brain || b.isSetUp(store) {
+            let i = m.addItem(withTitle: b.name, action: #selector(chooseBrain), keyEquivalent: "")
+            i.representedObject = b.rawValue; i.state = b == brain ? .on : .off; i.target = self
+        }
+        m.addItem(.separator())
+        if brain.app == nil || brain.hasVoice {
+            m.addItem(withTitle: "Talk to \(bar.assistantName) Out Loud", action: #selector(talkToAssistant), keyEquivalent: "").target = self
+        }
+        m.addItem(withTitle: "Assistant Settings…", action: #selector(openAssistants), keyEquivalent: "").target = self
+        return m
+    }
+    @objc func openAssistants() { showSettings(tab: 1) }
+    @objc func talkToAssistant() {
+        endVoiceMode()
+        if talkingToPet { closeBubble(); talkingToPet = false }
+        if brain.app == nil { toggleVoiceMode() } else { talk() }
+    }
+
+    /// Tab in the text box: the assistant button goes to the next one you've set up. What's typed stays. With only one, Tab does nothing.
     func switchBrain(_ step: Int) {
-        guard !talkingToPet else { return } // only she answers here
         let all = Brain.allCases.filter { $0 == brain || $0.isSetUp(store) }
         guard all.count > 1, let i = all.firstIndex(of: brain) else { return }
         store.set(all[(i + step + all.count) % all.count].rawValue, forKey: "brain")
         brainChanged()
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: "Asking \(bar.askWho)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            .announcement: "The button sends to \(bar.assistantName)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
     func brainChanged() {
@@ -782,14 +840,10 @@ final class Pet: NSObject, NSWindowDelegate {
         if !picked.contains(brain.rawValue) { store.set(picked + [brain.rawValue], forKey: "picked") }
         nextClaudeCheck = 0
         AccessGuide.dismiss() // it may be about the last app
-        talkingToPet = false
-        refreshAskWho()
-        bar.showAssistant(brain)
-        bar.hasVoice = brain.hasVoice
+        showAssistant()
         let fill = Palette(brain, dark: true).fill // the same color as this assistant's buttons everywhere else
         bar.accent = NSColor(srgbRed: Double(fill >> 16 & 255) / 255, green: Double(fill >> 8 & 255) / 255, blue: Double(fill & 255) / 255, alpha: 1)
-        layoutBar(animated: false)
-        closeBubble()
+        if !talkingToPet { closeBubble() } // a chat with her has nothing to do with it
     }
 
     func stopDictation() {
@@ -920,11 +974,6 @@ final class Pet: NSObject, NSWindowDelegate {
         let text = bar.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         stopDictation()
-        if !talkingToPet && brain.app != nil {
-            endVoiceMode()
-            send(text)
-            return
-        }
         bar.statusHint = "Thinking…"
         ask(text) { [weak self] answer, problem in
             guard let self, self.voiceMode, self.bar.mode == .compose, self.voiceModeSession == session else { return }
@@ -958,7 +1007,7 @@ final class Pet: NSObject, NSWindowDelegate {
     }
 
     func startListening(file: URL? = nil) {
-        dictation.onLevel = nil
+        dictation.onLevel = { [weak self] level in self?.bar.meter(level) }
         let before = bar.field.stringValue.trimmingCharacters(in: .whitespaces)
         dictation.onText = { [weak self] heard in self?.bar.setText(before.isEmpty ? heard : before + " " + heard) }
         dictation.onEndOfTurn = {}
@@ -1013,6 +1062,7 @@ final class Pet: NSObject, NSWindowDelegate {
         case .dictation: if !Advanced.allowed(.dictation) { Task { _ = await Dictation.microphoneAllowed() } } // the Mac's own question
         case .music: break // the Mac asks the first time she listens
         case .browse: askBrowser() // the Mac asks about the browser in front, or one that's open
+        case .terminal: break // the Mac asks the first time a command looks in Desktop, Documents or Downloads
         case .actions: break // the Mac asks about System Events the first time she switches Dark Mode
         case .read, .hands: if !AX.everywhere { askForHands() } // she works in whatever app they're in
         }
@@ -1071,6 +1121,7 @@ final class Pet: NSObject, NSWindowDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         sprite.contents = image
+        sprite.transform = CATransform3DIdentity; sprite.anchorPoint = CGPoint(x: 0.5, y: 0.5) // carrying swings her from the scruff
         sprite.shadowRadius = 3 * scale * shrunk
         sprite.shadowOffset = CGSize(width: 0, height: -2 * scale * shrunk)
         // The petting art is drawn slightly larger and to the left; this lines her body up with the other frames.
@@ -1122,19 +1173,20 @@ final class Pet: NSObject, NSWindowDelegate {
 
     func tick(mouse: CGPoint = NSEvent.mouseLocation) {
         let t = now
+        if !carried, carry != nil { letGo() }
         if tucking { return } // mid-hop into the menu bar
         checkClaude(t)
         checkFullScreen(t)
         updateDropTarget(t, mouse: mouse)
         updateSize(min(max(t - lastSize, 0), 0.1)); lastSize = t
         if let b = workBubble { bubble.place(feet: b.feet, cat: b.cat, in: screenArea(at: b.feet)) }
-        else { bubble.place(feet: feet, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)) }
+        else { bubble.place(feet: paws, cat: catSize, in: screenArea, avoid: bar.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)) }
         updateThought(t)
         updateToy(t)
         updateGoingHome(t)
         updateUpdates(t)
         if hidden { ear = nil; earFor = nil; return }
-        if isCalm, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
+        if isCalm, !carried, anim == nil, run == nil, pose == nil, scene == nil || dozing, testClock == nil {
             restingTick += 1 // a third as much work while she's just sitting
             if restingTick % 3 != 0 { return }
         }
@@ -1150,6 +1202,7 @@ final class Pet: NSObject, NSWindowDelegate {
         if petted { lastTick = t; return }
         updateRunning(t)
         updateRoaming(t, mouse: mouse)
+        if carried { return updateCarry(t) }
 
         // During a voice conversation, keep her attention on you through both turns.
         let inConversation = talkingToPet && voiceMode && !carried && run == nil
@@ -1254,7 +1307,7 @@ final class Pet: NSObject, NSWindowDelegate {
             anim = nil; scene = nil; dozing = false; gaze = nil; glance = nil
             beat = 0; nextBeat = t + 0.28
             eyesClosed = false; nextEyes = t + 0.4; nextPose = 0
-            if bar.mode == .buttons || bar.mode == .assistant { setBar(.handle) }
+            if bar.mode == .buttons { setBar(.handle) }
         }
         var changed = starting
         let want = Petting.pose(at: spot, extras: sprites.hasMorePetting)
@@ -1272,7 +1325,7 @@ final class Pet: NSObject, NSWindowDelegate {
 
     /// 0...15 clockwise from straight up, or nil if it's right on her face.
     func direction(to p: CGPoint) -> Int? {
-        let head = CGPoint(x: feet.x, y: feet.y + catSize.height * 0.66)
+        let head = CGPoint(x: feet.x, y: paws.y + catSize.height * 0.66)
         let dx = p.x - head.x, dy = p.y - head.y
         guard hypot(dx, dy) > catSize.width * 0.3 else { return nil }
         let turns = atan2(dx, dy) / (2 * .pi)
@@ -1290,11 +1343,11 @@ final class Pet: NSObject, NSWindowDelegate {
 
         if bar.mode == .handle, onCat || onBar, pose == nil, run == nil, NSEvent.pressedMouseButtons == 0 {
             setBar(.buttons)
-        } else if bar.mode == .buttons || bar.mode == .assistant {
+        } else if bar.mode == .buttons {
             if onCat || onBar { hoverLost = nil }
             else if let h = hoverLost { if t - h > 0.4 { setBar(.handle) } }
             else { hoverLost = t }
-        }
+        } else if lift > 0, bar.mode == .handle, !strokes.active { layoutBar(animated: true) } // petted, and now back down
     }
 
     func windowDidResignKey(_ n: Notification) {
@@ -1600,7 +1653,6 @@ final class Pet: NSObject, NSWindowDelegate {
             setGender: { [weak self] in self?.setGender($0) },
             demo: { [weak self] in self?.demo($0) },
             pageShown: { [weak self] in self?.settingsPage($0) },
-            hasHand: { [weak self] in self?.sprites.hasPettingArt ?? false },
             handChanged: { [weak self] in self?.handChanged() },
             addPet: { [weak self] in self?.addPet() }, sharePet: { [weak self] in self?.sharePet() },
             makePet: { [weak self] in self?.openWelcome() },

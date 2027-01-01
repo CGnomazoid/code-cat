@@ -20,6 +20,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await MacActions.selfCheck(); exit(0) }
             return
         }
+        if let i = args.firstIndex(of: "--check-terminal") {
+            Task { exit(await Terminal.selfCheck(Array(args.dropFirst(i + 1))) ? 0 : 1) }
+            return
+        }
+        if let i = args.firstIndex(of: "--check-router") {
+            Task { exit(await Router.selfCheck(Array(args.dropFirst(i + 1))) ? 0 : 1) }
+            return
+        }
         if let i = args.firstIndex(of: "--check-hands") {
             Task { await Reach.selfCheck(Array(args.dropFirst(i + 1))) }
             return
