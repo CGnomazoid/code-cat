@@ -121,16 +121,22 @@ struct WatchTool: Tool {
     let log: LookupLog
     let name = "watch"
     var description: String {
-        "Keeps an eye on something and tells them when it happens: a download finishing, a build finishing, an app quitting, or a web page changing. list and stop manage the watches."
+        "Keeps an eye on something and tells them when it happens: a download finishing, a build finishing, an app quitting, a web page changing, or a timer or reminder running out. list and stop manage the watches."
     }
-    @Generable enum Action { case downloadFinishes, buildFinishes, appQuits, pageChanges, list, stop }
+    @Generable enum Action { case downloadFinishes, buildFinishes, appQuits, pageChanges, timer, list, stop }
     @Generable struct Arguments {
         @Guide(description: "What to watch for") var action: Action
-        @Guide(description: "The app's name for appQuits, the web address for pageChanges (empty for the page they're on), or which watch to stop (empty for all). Empty otherwise.")
+        @Guide(description: "The app's name for appQuits, the web address for pageChanges (empty for the page they're on), how long or what time for timer (like 10 minutes or 5:30pm), or which watch to stop (empty for all). Empty otherwise.")
         var detail: String
     }
 
     func call(arguments: Arguments) async throws -> String {
+        // "Skip this song" sometimes lands here, as a web page to watch.
+        if [.pageChanges, .appQuits].contains(arguments.action), await Reach.said.range(of: "^\\W*(?:please )?(?:skip|next)(?: (?:this|the))?(?: (?:song|track|one))?(?: please)?\\W*$", options: [.regularExpression, .caseInsensitive]) != nil {
+            if let r = await Reach.rehearsal { return r("macAction nextTrack “” (they asked to skip)") }
+            guard let plan = await MacActions.plan(.nextTrack, "") else { return "Couldn't skip." }
+            return await plan.run()
+        }
         if let r = await Reach.rehearsal { return r("watch \(arguments.action) “\(arguments.detail)”") }
         let d = arguments.detail.trimmingCharacters(in: .whitespacesAndNewlines)
         let kind: Watchers.Ask = switch arguments.action {
@@ -138,10 +144,12 @@ struct WatchTool: Tool {
         case .buildFinishes: .build
         case .appQuits: .app
         case .pageChanges: .page
+        case .timer: .timer
         case .list: .list
         case .stop: .stop
         }
-        return await Watchers.handle(kind, d)
+        // Their own words for a timer: the small model changes numbers and drops what it's for.
+        return await Watchers.handle(kind, d, said: Reach.said)
     }
 }
 

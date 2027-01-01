@@ -325,17 +325,17 @@ final class Chat {
         return "Today is \(f.string(from: .now)). You know little about recent events and can be wrong on facts, so use your tools: macHelp for how to do something on a Mac, lookUp for what a word or thing is, news for current events, webSearch for anything else, then readPage on the best result if the snippets aren't enough. Never make up facts or addresses. If the tools find nothing, say so."
     }
 
-    private static let checkGuide = "Use checkMac for disk space, battery, memory, network address, uptime, macOS version or busy apps."
+    private static let checkGuide = "Use checkMac for disk space, battery, memory, network address, uptime, macOS version, busy apps, or whether the internet is connected. You don't know the time: for the time or date, call checkMac with dateAndTime."
 
     /// What she can do on the Mac. Actions are only offered with Do things on your Mac switched on.
     private static func macGuide(canAct: Bool) -> String {
-        return canAct ? "When they ask you to open, show, play, switch or run something, use macAction: open an app, a website (like youtube.com) or part of System Settings, show a folder, Dark or Light Mode, volume, Music, or one of their shortcuts (Home scenes are shortcuts). Only shortcuts are asked first; the rest just happen. Don't tell them to do it themselves when macAction can. Only say it's done if the tool says so."
+        return canAct ? "When they ask you to open, show, play, switch or run something, use macAction: open an app, a website (like youtube.com) or part of System Settings, show a folder, Dark or Light Mode, volume, Music, search the web or YouTube (searchWeb), directions in Maps, a screenshot, a new note, turning the screen off, or one of their shortcuts (Home scenes are shortcuts). Only shortcuts are asked first; the rest just happen. Don't tell them to do it themselves when macAction can. Only say it's done if the tool says so."
             : "You can't open apps or websites or change settings here. If asked, say you could if they turn on Do things on your Mac in Settings > Advanced."
     }
 
     /// Using the screen, watching for things, and lessons. Only what's switched on is mentioned.
     private static func screenGuide() -> String {
-        var s = "Use watch when they want to know when a download, a build or an app finishes, or when a web page changes."
+        var s = "Use watch when they want to know when a download, a build or an app finishes, or when a web page changes. For a timer or a reminder, use watch with timer."
         if Reach.canRead || Reach.canSee {
             s += " To work on their screen, use screen one step per call and read each result before the next: readWindow first when you need to know what's there, showWhere to point something out, click for a button, link or tab, chooseMenu for a menu command (like File > Export), "
             s += Reach.canAct ? "typeText to type (it never presses Return), pressKeys for keys like command+s or return. For a task with several steps, do them in order and stop if one fails." : "and say you can point but not click until they turn on Click and type for you in Settings > Advanced."

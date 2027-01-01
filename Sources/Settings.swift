@@ -336,7 +336,7 @@ private struct AdvancedSettings: View {
                         Button("Video") { actions.demo(.video) }
                     }
                     .padding(.leading, 20)
-                    part(.actions, $macActions, "Opens apps and sites, changes volume and Dark Mode, and runs your shortcuts after asking.")
+                    part(.actions, $macActions, "Opens apps and sites, searches the web, takes notes and screenshots, changes volume and Dark Mode, and runs your shortcuts after asking.")
                 }
                 row("Files and Folders", "Look with Terminal commands", [.terminal]) {
                     note(Advanced.Feature.terminal.about)

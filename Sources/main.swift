@@ -17,7 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if args.contains("--check-actions") {
-            Task { await MacActions.selfCheck(); exit(0) }
+            let i = args.firstIndex(of: "--ask")
+            Task { if let i { await MacActions.rehearse(Array(args.dropFirst(i + 1))) } else { await MacActions.selfCheck() }; exit(0) }
             return
         }
         if let i = args.firstIndex(of: "--check-terminal") {

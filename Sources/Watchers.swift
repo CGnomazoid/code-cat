@@ -6,7 +6,7 @@ import AppKit
 /// are stopped, or half a day passes (a day for pages), and they end when Code Cat quits.
 @MainActor
 final class Watchers {
-    enum Ask { case download, build, app, page, list, stop }
+    enum Ask { case download, build, app, page, timer, list, stop }
     struct Fired { let line: String; var offers: [BubbleText.Offer] = [] }
 
     final class Watch {
@@ -17,6 +17,7 @@ final class Watchers {
         let started = Date()
         var next = 0.0
         var busy = false
+        var isTimer = false
         let check: @MainActor () async -> Fired?
         init(says: String, every: Double, for seconds: Double = 43_200, check: @escaping @MainActor () async -> Fired?) {
             self.says = says; self.every = every; self.until = Date(timeIntervalSinceNow: seconds); self.check = check
@@ -31,13 +32,14 @@ final class Watchers {
     init(pet: Pet) { self.pet = pet }
 
     /// From the watch tool.
-    static func handle(_ ask: Ask, _ detail: String) async -> String {
+    static func handle(_ ask: Ask, _ detail: String, said: String = "") async -> String {
         guard let w = Reach.pet?.watchers else { return "Couldn't start watching." }
         switch ask {
         case .download: return w.watchDownloads()
         case .build: return await w.watchBuild()
         case .app: return await w.watchApp(detail)
         case .page: return await w.watchPage(detail)
+        case .timer: return w.startTimer(said: said, detail: detail)
         case .list: return w.list()
         case .stop: return w.stop(detail)
         }
@@ -55,6 +57,16 @@ final class Watchers {
             let n = all.count; all = []
             return n == 1 ? "Stopped watching." : "Stopped all \(n) watches."
         }
+        let lower = which.lowercased()
+        if ["timer", "timers", "alarm", "alarms", "reminder", "reminders"].contains(where: { lower.hasSuffix($0) }) {
+            let mine = all.filter(\.isTimer)
+            guard !mine.isEmpty else { return "There's no timer or reminder set." }
+            // One named, like "the laundry reminder", or else all of them.
+            let named = mine.filter { w in lower.split(separator: " ").contains { $0.count > 3 && !["timer", "timers", "alarm", "alarms", "reminder", "reminders"].contains($0) && w.says.lowercased().contains($0) } }
+            let gone = named.isEmpty ? mine : named
+            all.removeAll { w in gone.contains { $0 === w } }
+            return "Cancelled " + gone.map(\.says).joined(separator: " and ") + "."
+        }
         guard let w = all.max(by: { AX.score($0.says, which) < AX.score($1.says, which) }), AX.score(w.says, which) > 0 else {
             return "You aren't watching anything like “\(which)”. " + list()
         }
@@ -65,6 +77,86 @@ final class Watchers {
     func remove(_ id: UUID) { all.removeAll { $0.id == id } }
 
     // MARK: What she can watch
+
+    /// A timer or a reminder. It lives only as long as Code Cat runs, and she says so.
+    func startTimer(said: String, detail: String) -> String {
+        guard let t = Self.timer(said, now: .now) ?? Self.timer(detail, now: .now) ?? Self.timer("in " + detail, now: .now) else {
+            return "Ask how long, like 10 minutes, or what time today, like 5:30. Nothing was set."
+        }
+        let seconds = t.due.timeIntervalSinceNow
+        guard seconds <= 43_200 else { return "You can only count up to 12 hours. Nothing was set; suggest the Reminders app for later than that." }
+        let clock = DateFormatter(); clock.timeStyle = .short; clock.dateStyle = .none
+        let at = clock.string(from: t.due)
+        let says = t.what.map { "the reminder to \($0) at \(at)" } ?? "the timer for \(at)"
+        let line = t.what.map { "Reminder: \($0)." } ?? "Time's up!"
+        let w = Watch(says: says, every: 1, for: seconds + 86_400) {
+            guard Date.now >= t.due else { return nil }
+            if !Backstage.isOn { NSSound(named: "Glass")?.play() }   // the checks are silent
+            return Fired(line: line)
+        }
+        w.isTimer = true
+        add(w)
+        return "Set. You'll say “\(line)” at \(at), as long as Code Cat stays open."
+    }
+
+    /// "Set a timer for 10 minutes", "remind me to call Sam in an hour and a half", "remind me at 5 to leave".
+    /// Nil when there's no time in it, or it's for another day.
+    nonisolated static func timer(_ said: String, now: Date) -> (due: Date, what: String?)? {
+        var s = " " + said.replacingOccurrences(of: "’", with: "'") + " "
+        func swap(_ pattern: String, _ with: String) { s = s.replacingOccurrences(of: pattern, with: with, options: [.regularExpression, .caseInsensitive]) }
+        guard s.range(of: "\\b(tomorrow|next week|(mon|tues|wednes|thurs|fri|satur|sun)day)\\b", options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        swap("\\bhalf an? hour\\b", "30 minutes")
+        swap("\\ban? hour and a half\\b", "90 minutes")
+        swap("\\b(\\d+) and a half (hours?)\\b", "$1.5 $2")
+        swap("\\ba couple (of )?", "2 ")
+        for (word, n) in [("forty[ -]five", 45), ("ninety", 90), ("sixty", 60), ("fifty", 50), ("forty", 40), ("thirty", 30), ("twenty[ -]five", 25), ("twenty", 20), ("fifteen", 15),
+                          ("twelve", 12), ("eleven", 11), ("ten", 10), ("nine", 9), ("eight", 8), ("seven", 7), ("six", 6), ("five", 5), ("four", 4), ("three", 3), ("two", 2), ("one", 1), ("an?", 1)] {
+            swap("\\b\(word)(?=[ -](hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b)", "\(n)")
+        }
+        var due: Date?
+        var times: [Range<String.Index>] = []
+        let one = "(\\d+(?:\\.\\d+)?)[ -]?(hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b"
+        let lengths = (try? NSRegularExpression(pattern: one, options: .caseInsensitive))?.matches(in: s, range: NSRange(s.startIndex..., in: s)) ?? []
+        if !lengths.isEmpty {
+            var total = 0.0, end: String.Index?
+            for m in lengths {
+                guard let all = Range(m.range, in: s), let n = Range(m.range(at: 1), in: s), let u = Range(m.range(at: 2), in: s), let v = Double(s[n]) else { return nil }
+                // Two separate lengths are two timers, and guessing which would set the wrong one.
+                if let end, !["", "and", ","].contains(s[end..<all.lowerBound].trimmingCharacters(in: .whitespaces).lowercased()) { return nil }
+                end = all.upperBound
+                total += v * (s[u].lowercased().hasPrefix("h") ? 3600 : s[u].lowercased().hasPrefix("m") ? 60 : 1)
+                times.append(all)
+            }
+            if total > 0 { due = now.addingTimeInterval(total) }
+        } else if let r = s.range(of: "\\b(?:at |for )?(noon|midnight)\\b|(?:\\b(?:at|for) )(\\d{1,2})(?::(\\d\\d))? ?(a\\.?m\\.?|p\\.?m\\.?|o'clock)?(?![a-z0-9])|\\b(\\d{1,2})(?::(\\d\\d))? ?(a\\.?m\\.?|p\\.?m\\.?)(?![a-z])", options: [.regularExpression, .caseInsensitive]) {
+            let found = s[r].lowercased()
+            let digits = found.split { !$0.isNumber }.compactMap { Int($0) }
+            var hour = found.contains("noon") ? 12 : found.contains("midnight") ? 0 : digits.first ?? 99
+            let minute = digits.count > 1 ? digits[1] : 0
+            guard hour < 24, minute < 60 else { return nil }
+            let named = found.contains("noon") || found.contains("midnight")
+            let pm = found.contains("pm") || found.contains("p.m") || s.lowercased().contains("tonight")
+            let am = found.contains("am") || found.contains("a.m")
+            if pm, hour < 12 { hour += 12 }
+            if am, hour == 12 { hour = 0 }
+            // Without am or pm, whichever comes first.
+            let hours = !named && !am && !pm && (1...12).contains(hour) ? [hour % 12, hour % 12 + 12] : [hour]
+            due = hours.compactMap { Calendar.current.nextDate(after: now, matching: DateComponents(hour: $0, minute: minute, second: 0), matchingPolicy: .nextTime) }.min()
+            times.append(r)
+        }
+        guard let due else { return nil }
+        for r in times.reversed() { s.replaceSubrange(r, with: "\u{1}") }
+        // What it's for is what follows "to" or "about", up to where the time was.
+        var what: String?
+        if let r = s.range(of: "\\b(?:remind me|reminder|timer|alarm|wake me)\\b[^\u{1}]*?(?:\u{1}\\s*)?\\b(?:to|about|that|for) (?=[^\u{1}\\s])", options: [.regularExpression, .caseInsensitive]) {
+            var rest = String(s[r.upperBound...].prefix { $0 != "\u{1}" })
+            rest = rest.replacingOccurrences(of: "\\s+(?:in|at|after|for)\\s*$|(?:\\s|,)*(?:please|tonight|today)?[.!?\\s]*$", with: "", options: [.regularExpression, .caseInsensitive])
+            rest = rest.replacingOccurrences(of: "\\s+(?:in|at|after)$", with: "", options: [.regularExpression, .caseInsensitive])
+            rest = rest.replacingOccurrences(of: "\\bmy\\b", with: "your", options: [.regularExpression, .caseInsensitive])
+            if !rest.isEmpty { what = String(rest.prefix(120)) }
+        }
+        return (due, what)
+    }
 
     static let partial: Set<String> = ["download", "crdownload", "part", "partial", "opdownload", "filepart"]
 
