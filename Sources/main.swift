@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         let args = CommandLine.arguments
+        Backstage.enter(args)
         Reset.onLaunch(args) // after a reset from the Developer page, before any setting is read
         if let i = args.firstIndex(of: "--compare-dictation") {
             guard i + 1 < args.count else { print("Provide an audio file"); exit(2) }
@@ -44,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if args[i] == "--check-demos" { pet!.checkDemos(into: args[i + 1], gif: true); exit(0) }
                 if args[i] == "--check-browse" { await pet!.checkBrowsingLive(into: args[i + 1]); exit(0) }
                 if args[i] == "--check-updates" { await pet!.checkUpdates(into: args[i + 1]); exit(0) }
-                await pet?.selfCheck(into: args[i + 1], audio: i + 2 < args.count ? args[i + 2] : nil)
+                await pet?.selfCheck(into: args[i + 1], audio: i + 2 < args.count && !args[i + 2].hasPrefix("--") ? args[i + 2] : nil, parts: CheckPart.chosen(args))
             }
         } else {
             pet?.updateMenuBar()

@@ -201,7 +201,7 @@ final class Purr {
     func set(_ want: Bool) {
         guard want != on else { return }
         on = want
-        if want { player?.play() }
+        if want, !Backstage.isOn { player?.play() } // no purring out loud while a check runs
         player?.setVolume(want ? 0.45 : 0, fadeDuration: want ? 0.6 : 0.9)
         if !want { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in if self?.on == false { self?.player?.pause() } } }
     }
