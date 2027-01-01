@@ -51,7 +51,7 @@ if (( ! $#want )); then
       Sources/(Petting|Hand|Tiny|Carry).swift|Resources/(petting|moments|turns|hand-mask|carried|scruff-hand).png) want+=(pet) ;;
       Sources/Toys.swift) want+=(toys) ;;
       Sources/Life.swift) want+=(alerts pet) ;;
-      Sources/BrowseAlong.swift) want+=(browse) ;;
+      Sources/BrowseAlong.swift|tools/blood-browser.sh) want+=(browse) ;;
       Sources/(Calls|Music|AppleMusic).swift|Resources/phone*) want+=(calls) ;;
       Sources/(PetChats|Bubble*|LocalModel).swift) want+=(chats) ;;
       Sources/(DesktopApp|Dictation*|LocalSpeech|CharacterVoices).swift) want+=(bar sending) ;;

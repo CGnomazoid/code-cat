@@ -128,7 +128,7 @@ enum Browsers {
     }
 }
 
-/// Try the optional local renderer first. Only a public homepage goes on the command
+/// Try the bundled renderer first. Only a public homepage goes on the command
 /// line. PNG bytes stay in memory, and no browser process needs to stay up to scroll.
 @MainActor
 final class PagePicture {
@@ -138,7 +138,7 @@ final class PagePicture {
     private let executable: URL?
     private(set) var renderer = ""
 
-    init(executable: URL? = URL.homeDirectory.appending(path: ".local/bin/blood-browser")) {
+    init(executable: URL? = Bundle.main.bundleURL.appending(path: "Contents/Helpers/blood-browser")) {
         self.executable = executable
     }
 
@@ -160,9 +160,9 @@ final class PagePicture {
         let task = Process(), output = Pipe()
         task.executableURL = executable
         task.arguments = ["screenshot", "--viewport", "390x1100", "--scale", "0.52",
-                          "--user-agent", WebKitPicture.mobile, "--no-js", "--block", "media",
+                          "--user-agent", WebKitPicture.mobile, "--no-js", "--block-private-networks", "--block", "media",
                           "--timeout-ms", "4000", "-o", "-", url.absoluteString]
-        task.environment = ["HOME": URL.homeDirectory.path, "PATH": "/usr/bin:/bin"]
+        task.environment = ["HOME": URL.homeDirectory.path, "PATH": "/usr/bin:/bin", "BLOOD_BROWSER_NO_UPDATE_NOTIFIER": "1"]
         task.standardInput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
         task.standardOutput = output
@@ -935,7 +935,9 @@ extension Pet {
         print(shown != nil ? "ok  " : "FAIL", "a real page lands on her phone (\(browsing.picture.renderer), \(elapsed))")
         if let shown { try? NSBitmapImageRep(cgImage: shown).representation(using: .png, properties: [:])?.write(to: URL(filePath: dir).appending(path: "browse-google.png")) }
 
-        // Force a failed helper even on Macs where Blood Browser isn't installed.
+        print(browsing.picture.renderer == "Blood Browser" && page != nil ? "ok  " : "FAIL",
+              "the bundled Blood Browser renders the homepage")
+        // Force a failed helper to exercise the fallback independently.
         let retry = PagePicture(executable: URL(filePath: "/usr/bin/false"))
         var cancelled = 0
         retry.take(homepage) { if $0 == nil { cancelled += 1 } }
