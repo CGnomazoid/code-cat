@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreAudio
 import FoundationModels
 import UniformTypeIdentifiers

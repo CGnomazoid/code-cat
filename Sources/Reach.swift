@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 
 /// Her paws on your Mac: she runs over to a button or menu, lights it up, and presses it. Or, without Click and type for you,

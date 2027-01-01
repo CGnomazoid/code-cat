@@ -392,6 +392,7 @@ private struct AdvancedSettings: View {
         switch f {
         case .press: actions.allowAccess()
         case .screen: actions.allowScreen()
+        case .read, .hands: actions.allowHands()
         case .dictation, .music, .browse, .actions: break
         }
     }

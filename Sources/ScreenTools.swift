@@ -76,7 +76,7 @@ struct WindowTool: Tool {
         case .nextDisplay: .nextDisplay
         case .list: .list
         }
-        if move != .list { log.onLooking(await Reach.progress("Arranging windows")) }
+        if case .list = arguments.action {} else { log.onLooking(await Reach.progress("Arranging windows")) }
         return await Reach.window(move, arguments.app)
     }
 }
