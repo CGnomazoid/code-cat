@@ -277,7 +277,7 @@ enum AX {
     static let clickable: Set<String> = ["AXButton", "AXMenuItem", "AXMenuBarItem", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton",
                                          "AXLink", "AXTextField", "AXTextArea", "AXComboBox", "AXCell", "AXRow", "AXDisclosureTriangle", "AXTab",
                                          "AXStaticText", "AXImage", "AXSlider", "AXIncrementor", "AXColorWell"]
-    static let typable: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+    nonisolated static let typable: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
 
     /// Words people add that aren't part of the name: "the Export button".
     nonisolated static func tidy(_ said: String) -> (words: String, role: String?) {
@@ -313,6 +313,19 @@ enum AX {
         return hit > 0 && hit * 2 >= ww.count && ww.count > 1 ? 20 + hit * 5 : 0
     }
 
+    /// How good a match is once what it is and where it is count too.
+    nonisolated static func rank(_ fit: Int, role r: String, hint: String?, enabled: Bool, hidden: Bool = false, window: Int = 0, dialog: Bool) -> Int {
+        var s = fit
+        if let hint { s += (r == hint || (hint == "AXTextField" && typable.contains(r))) ? 15 : -10 }
+        if r == "AXButton" || r == "AXMenuItem" || r == "AXLink" { s += 8 }
+        if r == "AXStaticText" || r == "AXImage" { s -= 12 }
+        if !enabled { s -= 30 }
+        if hidden { s -= 40 }   // off screen
+        s -= window * 5         // the window in front first
+        if dialog { s += 10 }   // an open sheet is usually what they mean
+        return s
+    }
+
     /// Finds things in the app's front window (and its other windows) by what they're called, best match first.
     /// Gives up after a few thousand elements or a second and a half, so a huge web page can't freeze her.
     static func find(_ said: String, in a: NSRunningApplication, typing: Bool = false, limit: Int = 5) -> [Found] {
@@ -325,7 +338,7 @@ enum AX {
         var scored: [(Int, AXUIElement, String, String, Bool, String)] = []
         let deadline = ProcessInfo.processInfo.systemUptime + 1.5
         var seen = 0
-        for (rank, root) in roots.prefix(4).enumerated() {
+        for (number, root) in roots.prefix(4).enumerated() {
             var queue: [(AXUIElement, Bool, String)] = [(root, false, "")]
             while !queue.isEmpty, seen < 5000, ProcessInfo.processInfo.systemUptime < deadline {
                 let (e, inDialog, dialogText) = queue.removeFirst(); seen += 1
@@ -337,16 +350,9 @@ enum AX {
                 if clickable.contains(r) || typable.contains(sub) {
                     let okRole = typing ? (typable.contains(r) || typable.contains(sub)) && !isSecure(e) : true
                     if okRole {
-                        let name = label(e)
-                        var s = score(name, want)
-                        if s > 0 {
-                            if let roleHint { s += (r == roleHint || (roleHint == "AXTextField" && typable.contains(r))) ? 15 : -10 }
-                            if r == "AXButton" || r == "AXMenuItem" || r == "AXLink" { s += 8 }
-                            if r == "AXStaticText" || r == "AXImage" { s -= 12 }
-                            if !isEnabled(e) { s -= 30 }
-                            if frame(e) == nil { s -= 40 }   // off screen or hidden
-                            s -= rank * 5                    // the window in front first
-                            if dialog { s += 10 }            // an open sheet is usually what they mean
+                        let name = label(e), fit = score(name, want)
+                        if fit > 0 {
+                            let s = rank(fit, role: r, hint: roleHint, enabled: isEnabled(e), hidden: frame(e) == nil, window: number, dialog: dialog)
                             scored.append((s, e, r, name, dialog, words))
                         }
                     }
@@ -359,6 +365,32 @@ enum AX {
             Found(id: keep($0.1), role: $0.2, label: $0.3, frame: frame($0.1), enabled: isEnabled($0.1), inDialog: $0.4, score: $0.0, dialogText: $0.5,
                   app: a.bundleIdentifier ?? "", appName: a.localizedName ?? "the app")
         }
+    }
+
+    /// How well a menu command fits once the menus it's in count too: every earlier part has to fit somewhere along the way.
+    nonisolated static func menuRank(_ fit: Int, path: [String], parts: [String]) -> Int {
+        guard fit > 0, parts.count > 1 else { return fit }
+        return parts.dropLast().allSatisfy { p in path.dropLast().contains { score($0, p) >= 50 } } ? fit + 20 : fit - 40
+    }
+
+    /// Every command in the app's menus, without opening them. Not the Apple menu.
+    static func menuItems(of a: NSRunningApplication) -> [(path: [String], item: AXUIElement)] {
+        guard let bar = element(app(a), "AXMenuBar") else { return [] }
+        var out: [([String], AXUIElement)] = [], seen = 0
+        let end = ProcessInfo.processInfo.systemUptime + 1
+        func walk(_ menu: AXUIElement, _ path: [String]) {
+            for item in children(menu) where seen < 1500 && ProcessInfo.processInfo.systemUptime < end {
+                seen += 1
+                guard let title = string(item, "AXTitle") else { continue }
+                if let sub = children(item).first(where: { role($0) == "AXMenu" }) { if path.count < 3 { walk(sub, path + [title]) } }
+                else { out.append((path + [title], item)) }
+            }
+        }
+        for top in children(bar) {
+            guard let title = string(top, "AXTitle"), title != "Apple", let menu = children(top).first(where: { role($0) == "AXMenu" }) else { continue }
+            walk(menu, [title])
+        }
+        return out
     }
 
     /// A menu command, by its name or its path ("File > Export…", "Export", "view then show sidebar").
@@ -376,12 +408,7 @@ enum AX {
                 let title = string(item, "AXTitle") ?? ""
                 guard !title.isEmpty else { continue }
                 let here = path + [title]
-                var s = score(title, last)
-                if s > 0, parts.count > 1 {
-                    // Every earlier part has to fit somewhere along the way.
-                    let fits = parts.dropLast().allSatisfy { p in here.dropLast().contains { score($0, p) >= 50 } }
-                    s = fits ? s + 20 : s - 40
-                }
+                var s = menuRank(score(title, last), path: here, parts: parts)
                 if s > 15 {
                     if !isEnabled(item) { s -= 30 }
                     out.append((s, item, here.joined(separator: " > "), topFrame))

@@ -59,6 +59,8 @@ enum Reach {
 
     /// For the checks: gets each step instead of it happening, and answers for it.
     static var rehearsal: ((String) -> String)?
+    /// For the click test: a made-up window that her clicks go to.
+    static var stage: ClickTest.Stage?
 
     static func setUp(_ p: Pet) {
         pet = p

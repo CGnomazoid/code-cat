@@ -27,6 +27,7 @@ struct ScreenTool: Tool {
         if case .chooseMenu = arguments.action, !rest.isEmpty, !t.contains(">"), AX.norm(rest) != AX.norm(t) { t = t.isEmpty ? rest : "\(t) > \(rest)" }
         // The words to type, given as the box's name too: it's the search box if they said so, or the box they're in.
         if case .typeText = arguments.action, AX.norm(t) == AX.norm(rest) { t = AX.norm(await Reach.said).contains("search") ? "search" : "" }
+        if let stage = await Reach.stage { return await stage.step("\(arguments.action)", t) }
         if let r = await Reach.rehearsal { return r("screen \(arguments.action) “\(t)” “\(arguments.text)”") }
         switch arguments.action {
         case .showWhere:
