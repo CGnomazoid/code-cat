@@ -132,6 +132,7 @@ enum ClickTest {
     static func run(_ args: [String]) async -> Bool {
         setvbuf(stdout, nil, _IOLBF, 0)
         func after(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        if let n = after("--limit").flatMap(Int.init) { Choices.limit = n }
         if args.contains("--count") { return await count() }
         if let said = after("--find"), let name = after("--app") {
             guard let a = Reach.running(named: name), AX.mayUse(a.bundleIdentifier), AX.offLimitsReason(a) == nil else { print("Can't read \(name)."); return false }

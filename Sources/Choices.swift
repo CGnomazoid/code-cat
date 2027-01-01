@@ -22,7 +22,7 @@ enum Choices {
     }
 
     /// How many lines fit. A line is some 12 tokens. Newer Macs' model holds 8,000, older ones' 4,000.
-    static var limit: Int { SystemLanguageModel.default.contextSize >= 8000 ? 120 : 50 }
+    static var limit = SystemLanguageModel.default.contextSize >= 8000 ? 120 : 50
 
     // MARK: Which ones to show
 
@@ -120,7 +120,7 @@ enum Choices {
         guard let i = await ask(Reach.said, looking: target, in: app.localizedName ?? "the app", list) else { return nil }
         let c = list[i]
         // It thought for a second or two; the window may have moved on.
-        guard let e = c.element, c.path != nil || (AX.label(e) == c.label && AX.frame(e) != nil) else { return nil }
+        guard let e = c.element, c.path != nil || (name(e, c.role) == c.label && AX.frame(e) != nil) else { return nil }
         note(c, for: Reach.said)
         return c
     }
@@ -135,6 +135,19 @@ enum Choices {
     private static let listed: Set<String> = ["AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXLink", "AXTextField", "AXTextArea",
                                               "AXComboBox", "AXRow", "AXDisclosureTriangle", "AXTab", "AXSlider"]
     private static let places = ["AXToolbar": "toolbar", "AXSheet": "dialog", "AXTabGroup": "tabs", "AXOutline": "sidebar", "AXWebArea": "page", "AXTable": "list", "AXList": "list"]
+
+    /// Rows keep their words a few levels down: in Finder's sidebar, Downloads is a text in a cell in a row.
+    private static func name(_ e: AXUIElement, _ role: String) -> String {
+        let l = AX.label(e)
+        guard l.isEmpty, role == "AXRow" else { return l }
+        var queue = AX.children(e), seen = 0
+        while !queue.isEmpty, seen < 12 {
+            let x = queue.removeFirst(); seen += 1
+            if ["AXStaticText", "AXTextField"].contains(AX.role(x)), let v = AX.string(x, "AXValue") { return v }
+            queue += AX.children(x)
+        }
+        return ""
+    }
 
     /// The named controls in the front window and the app's menu commands. `unnamed` counts the ones with no name at all.
     /// A busy window can take a second or two, so it lets her move in between.
@@ -151,7 +164,7 @@ enum Choices {
                 if let p = places[r] { place = p }
                 if r == "AXSheet" || sub == "AXDialog" || sub == "AXSystemDialog" { dialog = true; place = "dialog"; words = AX.text(of: e, limit: 600, nodes: 120) }
                 if listed.contains(r), !AX.isSecure(e), AX.frame(e) != nil {
-                    let l = AX.label(e)
+                    let l = name(e, r)
                     if !l.isEmpty { out.append(Control(role: r, label: l, place: place, enabled: AX.isEnabled(e), dialog: dialog, element: e, words: words)) }
                     else if ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXLink"].contains(r),
                             !["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"].contains(sub) { unnamed += 1 }
