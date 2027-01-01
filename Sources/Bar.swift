@@ -1,6 +1,10 @@
 import AppKit
 
 final class IconButton: NSButton {
+    /// What a right-click or Control-click offers.
+    var makeMenu: (() -> NSMenu)?
+    override func menu(for event: NSEvent) -> NSMenu? { makeMenu?() ?? super.menu(for: event) }
+
     /// `tall` fits the drawing to an exact height; symbols of one point size vary a lot.
     init(_ symbol: String, _ label: String, size: CGFloat, tall: CGFloat? = nil, target: AnyObject, action: Selector) {
         super.init(frame: .zero)
@@ -47,92 +51,77 @@ extension NSImage {
     }
 }
 
-/// The pill under the cat: nothing at rest, a few buttons on hover, or a text box.
+/// Under the cat: nothing at rest. On hover, her message box with a row of buttons below it.
+/// Return sends what's in the box to her; the assistant button on the left sends the same words to Claude, ChatGPT or whoever is picked.
 final class Bar: NSView, NSTextFieldDelegate {
-    enum Mode { case handle, buttons, assistant, compose }
+    /// `compose` looks the same as `buttons`, with the keyboard in the box.
+    enum Mode { case handle, buttons, compose }
 
     private(set) var mode = Mode.handle
     var onCompose: () -> Void = {}
-    var onVoice: () -> Void = {}
     var onVoiceMode: () -> Void = {}
-    var onAssistantAction: () -> Void = {}
-    var onAssistant: () -> Void = {}
-    var onPetVoice: () -> Void = {}
+    /// The assistant button: what's in the box, or nil when it's empty.
+    var onAssistant: (String?) -> Void = { _ in }
+    var assistantMenu: () -> NSMenu = { NSMenu() }
     var onPet: () -> Void = {}
     var onDictate: () -> Void = {}
     var onScreenshot: () -> Void = {}
     var onSettings: () -> Void = {}
-    var onResize: () -> Void = {}
     var onSend: (String) -> Void = { _ in }
     var onCancel: () -> Void = {}
     var onType: () -> Void = {}
     var onSwitch: (_ step: Int) -> Void = { _ in }
 
     let field = NSTextField()
+    private let well = NSView() // the message box itself
+    private let pill = NSView() // behind the assistant button and its words
     private lazy var assistant = IconButton("text.bubble", "Assistant", size: 16, target: self, action: #selector(tapAssistant))
-    private lazy var petVoice = IconButton("waveform", "Voice mode", size: 15, tall: 16, target: self, action: #selector(tapPetVoice))
+    private lazy var sendTo = NSButton(title: "", target: self, action: #selector(tapAssistant))
     private let wave = VoiceWave()
-    private lazy var write = IconButton("square.and.pencil", "Write", size: 15, tall: 16, target: self, action: #selector(tapCompose))
-    private lazy var voice = IconButton("waveform", "Talk", size: 15, tall: 16, target: self, action: #selector(tapVoice))
-    private lazy var pet = IconButton("text.bubble", "Talk to your pet", size: 15, tall: 16, target: self, action: #selector(tapPet))
     // Fitted to their drawn shape, so they sit in the middle of their circles; symbols carry extra room below.
     private lazy var send = IconButton("arrow.up", "Send", size: 12, tall: 12, target: self, action: #selector(tapSend))
-    private lazy var dictate = IconButton("mic", "Dictate", size: 15, tall: 16, target: self, action: #selector(tapDictate))
-    private lazy var mic = IconButton("mic", "Dictate", size: 14, tall: 15, target: self, action: #selector(tapDictate))
-    private lazy var voiceModeBtn = IconButton("waveform", "Voice mode", size: 14, tall: 14, target: self, action: #selector(tapVoiceMode))
-    private lazy var shoot = IconButton("camera.viewfinder", "Screenshot", size: 15, tall: 16, target: self, action: #selector(tapScreenshot))
+    private lazy var mic = IconButton("mic", "Dictate", size: 15, tall: 16, target: self, action: #selector(tapDictate))
+    private lazy var voiceModeBtn = IconButton("waveform", "Voice mode", size: 15, tall: 16, target: self, action: #selector(tapVoiceMode))
+    private lazy var shoot = IconButton("camera.viewfinder", "Add a screenshot", size: 15, tall: 16, target: self, action: #selector(tapScreenshot))
+    private lazy var pet = IconButton("text.bubble", "Your chats", size: 15, tall: 16, target: self, action: #selector(tapPet))
     private lazy var gear = IconButton("gearshape", "Settings", size: 15, tall: 16, target: self, action: #selector(tapSettings))
     private let thumb = NSImageView()
     private lazy var drop = IconButton("xmark.circle.fill", "Remove picture", size: 11, target: self, action: #selector(tapDrop))
-    private let dividers = [NSView(), NSView(), NSView(), NSView(), NSView()]
-    private let who = NSTextField(labelWithString: "") // who gets the message, once it covers the hint
-    private lazy var tab = NSButton(title: "", target: self, action: #selector(tapSwitch))
-    /// The color of whoever gets the message: the Send button, and the mic or voice button while listening.
-    var accent = NSColor(srgbRed: 0xD2 / 255, green: 0x43 / 255, blue: 0x0F / 255, alpha: 1) {
-        didSet {
-            assistant.layer?.backgroundColor = accent.cgColor
-            refreshSend()
-            if listening && !voiceMode { mic.contentTintColor = accent }
-            if voiceMode { voiceModeBtn.contentTintColor = accent }
-        }
-    }
+    private static let quiet = NSColor(white: 0.86, alpha: 1)
+
+    /// The assistant's color: its button, and the mic or voice button while listening.
+    var accent = NSColor(srgbRed: 0xD2 / 255, green: 0x43 / 255, blue: 0x0F / 255, alpha: 1) { didSet { refreshSend(); refreshListening() } }
 
     /// Off for a moment at the start, or longer while macOS downloads its speech model.
-    var micIsOn = true { didSet { if listening && statusHint == nil { setHint(listeningHint) } } }
-    private var listeningHint: String { micIsOn ? "Listening…" : "Getting ready…" }
+    var micIsOn = true { didSet { if listening && statusHint == nil { refreshHint() } } }
 
     /// Overrides the placeholder while voice mode is thinking or speaking.
-    var statusHint: String? {
-        didSet {
-            if let statusHint { setHint(statusHint) }
-            else { setHint(listening ? listeningHint : "Ask \(askWho)") }
-        }
-    }
+    var statusHint: String? { didSet { refreshHint() } }
 
     var listening = false {
         didSet {
             if !listening { wave.clear() }
-            mic.contentTintColor = (listening && !voiceMode) ? accent : NSColor(white: 0.8, alpha: 1)
-            mic.toolTip = listening ? (voiceMode ? "Switch to dictation" : "Stop dictating") : "Dictate"
-            if let statusHint { setHint(statusHint) }
-            else { setHint(listening ? listeningHint : "Ask \(askWho)") }
-            layoutText()
+            refreshListening()
+            refreshHint()
         }
     }
 
     var voiceMode = false {
         didSet {
-            voiceModeBtn.contentTintColor = voiceMode ? accent : NSColor(white: 0.8, alpha: 1)
-            voiceModeBtn.image = NSImage(systemSymbolName: voiceMode ? "xmark" : "waveform", accessibilityDescription: nil)?.fitted(to: 14)
-            voiceModeBtn.toolTip = voiceMode ? "End voice mode" : "Voice mode"
-            voiceModeBtn.setAccessibilityLabel(voiceModeBtn.toolTip)
-            mic.contentTintColor = (listening && !voiceMode) ? accent : NSColor(white: 0.8, alpha: 1)
-            mic.toolTip = listening ? (voiceMode ? "Switch to dictation" : "Stop dictating") : "Dictate"
-            if !voiceMode { statusHint = nil }
-            else { setHint(statusHint ?? (listening ? listeningHint : "Getting ready…")) }
+            voiceModeBtn.image = NSImage(systemSymbolName: voiceMode ? "xmark" : "waveform", accessibilityDescription: nil)?.fitted(to: voiceMode ? 14 : 16)
+            refreshListening()
+            if !voiceMode { statusHint = nil } else { refreshHint() }
             apply(mode)
-            onResize()
         }
+    }
+
+    private func refreshListening() {
+        mic.contentTintColor = listening && !voiceMode ? accent : Self.quiet
+        mic.toolTip = listening ? (voiceMode ? "Switch to dictation" : "Stop dictating") : "Dictate"
+        mic.setAccessibilityLabel(mic.toolTip)
+        voiceModeBtn.contentTintColor = voiceMode ? accent : Self.quiet
+        voiceModeBtn.toolTip = voiceMode ? "End voice mode" : "Talk to \(petName) out loud"
+        voiceModeBtn.setAccessibilityLabel(voiceModeBtn.toolTip)
     }
 
     func transcribing() {
@@ -141,26 +130,34 @@ final class Bar: NSView, NSTextFieldDelegate {
         statusHint = "Transcribing…"
     }
 
-    func setHint(_ s: String) {
-        field.placeholderAttributedString = NSAttributedString(string: s, attributes: [
-            .foregroundColor: NSColor(white: 1, alpha: 0.45), .font: NSFont.systemFont(ofSize: 14)])
+    private func refreshHint() {
+        setHint(statusHint ?? (listening ? (micIsOn ? "Listening…" : "Getting ready…") : voiceMode ? "Getting ready…" : "Ask \(petName)"))
     }
 
-    var askWho = "Claude" { didSet { if !listening && statusHint == nil { setHint("Ask \(askWho)") }; layoutText() } }
-    /// Shows the Tab hint when there's someone else to switch to.
-    var canSwitch = false { didSet { layoutText() } }
+    func setHint(_ s: String) {
+        field.placeholderAttributedString = NSAttributedString(string: s, attributes: [
+            .foregroundColor: NSColor(white: 1, alpha: 0.5), .font: NSFont.systemFont(ofSize: 14)])
+    }
+
+    /// Who Return sends to.
     var petName = "your pet" {
         didSet {
-            pet.toolTip = "Type to \(petName)"
+            pet.toolTip = "Your chats with \(petName)"
             pet.setAccessibilityLabel(pet.toolTip)
-            petVoice.toolTip = "Talk to \(petName)"
-            petVoice.setAccessibilityLabel(petVoice.toolTip)
+            send.toolTip = "Send to \(petName) (Return)"
+            send.setAccessibilityLabel("Send to \(petName)")
+            refreshListening()
+            refreshHint()
         }
     }
 
-    func showAssistant(_ brain: Brain) {
-        assistant.toolTip = "Actions for \(brain.name)"
-        assistant.setAccessibilityLabel(assistant.toolTip)
+    /// Who the button on the left sends to.
+    private(set) var assistantName = "Claude"
+    private var opens = true // it has an app or website to open when the box is empty
+
+    func showAssistant(_ brain: Brain, name: String) {
+        assistantName = name
+        opens = brain.app != nil
         let mark: NSImage?
         switch brain {
         case .claude:
@@ -173,25 +170,21 @@ final class Bar: NSView, NSTextFieldDelegate {
         }
         assistant.image = mark?.fitted(to: 19)
             ?? NSImage(systemSymbolName: brain.icon, accessibilityDescription: brain.name)?.fitted(to: 15)
-        assistant.layer?.backgroundColor = accent.cgColor
-        assistant.layer?.cornerRadius = 15
+        refreshSend()
     }
 
     func meter(_ level: CGFloat) { wave.push(level) }
-    var hasVoice = true { didSet { if hasVoice != oldValue { apply(mode) } } }
 
     /// A screenshot waiting to go with the message.
     var picture: CGImage? {
         didSet {
             thumb.image = picture.map { NSImage(cgImage: $0, size: .zero) }
-            if !listening && statusHint == nil { setHint("Ask \(askWho)") }
             refreshSend()
-            onResize()
         }
     }
 
     /// A Claude Code session is waiting. Nothing is drawn for it any more; she shows it with her waiting pose.
-    var alert = false { didSet { if alert != oldValue { apply(mode) } } }
+    var alert = false
 
     /// Replaces the text and leaves the cursor at the end, scrolled into view.
     func setText(_ s: String) {
@@ -208,30 +201,31 @@ final class Bar: NSView, NSTextFieldDelegate {
         super.init(frame: frame)
         wantsLayer = true
         layer?.masksToBounds = true
-        layer?.borderWidth = 1
         layer?.borderColor = NSColor(white: 1, alpha: 0.16).cgColor
 
-        for d in dividers {
-            d.wantsLayer = true
-            d.layer?.backgroundColor = NSColor(white: 1, alpha: 0.18).cgColor
-        }
+        well.wantsLayer = true
+        well.layer?.cornerRadius = 17
+        well.layer?.borderWidth = 1
+        pill.wantsLayer = true
+        pill.layer?.cornerRadius = 15
 
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 14)
         field.textColor = .white
-        listening = false
-        voiceMode = false
-        setHint("Ask \(askWho)")
-        mic.contentTintColor = NSColor(white: 0.8, alpha: 1)
-        voiceModeBtn.contentTintColor = NSColor(white: 0.8, alpha: 1)
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.delegate = self
         field.setAccessibilityLabel("Message")
+        sendTo.isBordered = false
+        sendTo.alignment = .left
+        sendTo.lineBreakMode = .byTruncatingTail
+        for b in [assistant, sendTo] as [NSView] { b.setAccessibilityIdentifier("assistant") }
+        assistant.makeMenu = { [weak self] in self?.assistantMenu() ?? NSMenu() }
         send.layer?.cornerRadius = 13
+        for b in [shoot, pet, gear] { b.contentTintColor = Self.quiet }
         thumb.imageScaling = .scaleProportionallyUpOrDown
         thumb.wantsLayer = true
         thumb.layer?.cornerRadius = 5
@@ -239,128 +233,84 @@ final class Bar: NSView, NSTextFieldDelegate {
         thumb.layer?.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
         thumb.setAccessibilityLabel("Screenshot")
 
-        who.font = .systemFont(ofSize: 11)
-        who.textColor = NSColor(white: 1, alpha: 0.45)
-        who.alignment = .right
-        who.lineBreakMode = .byTruncatingTail
-        tab.isBordered = false
-        tab.wantsLayer = true
-        tab.layer?.cornerRadius = 4
-        tab.layer?.borderWidth = 1
-        tab.layer?.borderColor = NSColor(white: 1, alpha: 0.18).cgColor
-        tab.attributedTitle = NSAttributedString(string: "tab", attributes: [
-            .foregroundColor: NSColor(white: 1, alpha: 0.38), .font: NSFont.systemFont(ofSize: 10, weight: .medium)])
-        tab.toolTip = "Press Tab to ask someone else"
-        tab.setAccessibilityLabel("Ask someone else")
-
-        ([assistant, petVoice, wave, write, dictate, shoot, voice, pet, gear, mic, voiceModeBtn, thumb, drop, field, who, tab, send] + dividers).forEach(addSubview)
+        [well, pill, assistant, sendTo, wave, mic, voiceModeBtn, shoot, pet, gear, thumb, drop, field, send].forEach(addSubview)
+        refreshListening()
+        refreshHint()
         apply(.handle)
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func size(_ m: Mode) -> CGSize {
-        switch m {
-        case .handle: return CGSize(width: 24, height: 6)
-        case .buttons: return CGSize(width: 155, height: 38)
-        case .assistant: return CGSize(width: hasVoice ? 192 : 155, height: 38)
-        case .compose: return CGSize(width: picture == nil ? 360 : 404, height: voiceMode ? 76 : 40)
-        }
-    }
+    /// Open, it's always one size, so nothing jumps when you click into the box or start to type.
+    static let open = CGSize(width: 340, height: 82)
+    func size(_ m: Mode) -> CGSize { m == .handle ? CGSize(width: 24, height: 6) : Self.open }
 
     func apply(_ m: Mode) {
         mode = m
-        let s = size(m)
-        layer?.cornerRadius = min(22, s.height / 2)
-        // At rest there's nothing under her. Hovering over her still brings up the buttons.
-        layer?.backgroundColor = m == .handle ? NSColor.clear.cgColor : NSColor(white: 0.19, alpha: 0.96).cgColor
-        layer?.borderWidth = m == .handle ? 0 : 1 // or its outline still shows, an empty pill under her
-        let actions = hasVoice ? [write, dictate, shoot, voice] : [write, dictate, shoot]
-        let buttons = m == .assistant ? [assistant] + actions : [assistant, petVoice, pet, gear]
-        for button in [assistant, petVoice, pet, gear, write, dictate, shoot, voice] {
-            button.isHidden = !buttons.contains(button) || (m != .assistant && m != .buttons)
+        let closed = m == .handle
+        layer?.cornerRadius = closed ? 3 : 22
+        // At rest there's nothing under her. Hovering over her still brings up the box.
+        layer?.backgroundColor = closed ? NSColor.clear.cgColor : NSColor(white: 0.19, alpha: 0.96).cgColor
+        layer?.borderWidth = closed ? 0 : 1 // or its outline still shows, an empty pill under her
+        well.layer?.backgroundColor = NSColor(white: 0, alpha: 0.28).cgColor
+        well.layer?.borderColor = NSColor(white: 1, alpha: m == .compose ? 0.42 : 0.14).cgColor
+        for v in [well, field, send, mic, voiceModeBtn] { v.isHidden = closed }
+        for v in [shoot, pet, gear, assistant, pill] { v.isHidden = closed || voiceMode }
+        wave.isHidden = closed || !voiceMode
+
+        let end = Self.open.width
+        well.frame = NSRect(x: 7, y: 41, width: end - 14, height: 34)
+        send.frame = NSRect(x: end - 37, y: 45, width: 26, height: 26)
+        if voiceMode {
+            mic.frame = NSRect(x: 7, y: 2, width: 36, height: 38)
+            wave.frame = NSRect(x: 48, y: 6, width: end - 96, height: 30)
+            voiceModeBtn.frame = NSRect(x: end - 43, y: 2, width: 36, height: 38)
+        } else {
+            for (i, b) in [mic, voiceModeBtn, shoot, pet, gear].enumerated() {
+                b.frame = NSRect(x: end - 7 - 34 * CGFloat(5 - i), y: 2, width: 34, height: 38)
+            }
         }
-        for (index, button) in buttons.enumerated() {
-            button.frame = NSRect(x: 4 + 37 * CGFloat(index), y: 0, width: 36, height: 38)
-        }
-        assistant.frame = NSRect(x: 7, y: 4, width: 30, height: 30)
-        for (index, divider) in dividers.enumerated() {
-            divider.isHidden = assistant.isHidden || index >= buttons.count - 1
-            divider.frame = NSRect(x: 40 + 37 * CGFloat(index), y: 10, width: 1, height: 18)
-        }
-        mic.isHidden = m != .compose
-        voiceModeBtn.isHidden = m != .compose
-        field.isHidden = m != .compose
-        send.isHidden = m != .compose
-        mic.frame = NSRect(x: 7, y: 5, width: 30, height: 30)
-        voiceModeBtn.frame = NSRect(x: 37, y: 5, width: 30, height: 30)
         refreshSend()
     }
 
     private var text: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// What would be sent now: the words, or a few to go with a screenshot on its own.
+    private var message: String? {
+        text.isEmpty ? (picture == nil ? nil : "Take a look at this screenshot.") : String(text.prefix(DesktopApp.maxPrompt))
+    }
 
-    /// Empty: "tab to switch AI". Once a message covers the hint: who gets it, then the key.
-    /// The text field gives up only as much room as that needs.
     private func layoutText() {
-
-        let show = mode == .compose && canSwitch
-        let shown = mode == .compose && picture != nil
+        let shown = mode != .handle && picture != nil
         thumb.isHidden = !shown
         drop.isHidden = !shown
-        thumb.frame = NSRect(x: 70, y: 7, width: 34, height: 26)
-        drop.frame = NSRect(x: 96, y: 24, width: 14, height: 14)
-        let end = size(.compose).width
-        wave.isHidden = mode != .compose || !voiceMode
-        if !wave.isHidden {
-            let left: CGFloat = shown ? 58 : 16
-            thumb.frame = NSRect(x: 14, y: 42, width: 34, height: 26)
-            drop.frame = NSRect(x: 40, y: 59, width: 14, height: 14)
-            let transcript = NSRect(x: left, y: 44, width: end - left - 16, height: 20)
-            if field.frame != transcript { field.frame = transcript }
-            tab.isHidden = true
-            who.isHidden = true
-            mic.frame = NSRect(x: 10, y: 6, width: 30, height: 30)
-            wave.frame = NSRect(x: 48, y: 6, width: end - 136, height: 30)
-            send.frame = NSRect(x: end - 80, y: 8, width: 26, height: 26)
-            voiceModeBtn.frame = NSRect(x: end - 44, y: 6, width: 30, height: 30)
-            return
-        }
-        let left: CGFloat = shown ? 114 : 70
-        tab.isHidden = !show
-        who.isHidden = !show
-        send.frame = NSRect(x: end - 34, y: 7, width: 26, height: 26)
-        var right = end - 42
-        if show {
-            func width(_ s: String) -> CGFloat { who.stringValue = s; return min(ceil(who.attributedStringValue.size().width) + 6, 96) } // labels need a little slack
-            if field.stringValue.isEmpty, !listening, !voiceMode {
-                let hint = ceil(field.placeholderAttributedString?.size().width ?? 0) + 12
-                var w = width("to switch AI")
-                if left + hint + 28 + 4 + w > right { w = width("to switch") }
-                who.alignment = .left
-                who.frame = NSRect(x: right - w, y: 13, width: w, height: 14)
-                tab.frame = NSRect(x: right - w - 31, y: 12, width: 28, height: 16)
-                right -= w + 37
-            } else {
-                let w = width(askWho == "Apple Intelligence" ? "Apple" : askWho)
-                who.alignment = .right
-                tab.frame = NSRect(x: right - 28, y: 12, width: 28, height: 16)
-                who.frame = NSRect(x: right - 34 - w, y: 13, width: w, height: 14)
-                right -= w + 40
-            }
-        }
-        // Just tall enough for one line, placed so the middle of the letters is the bar's middle, where the mic and Send sit.
+        thumb.frame = NSRect(x: 14, y: 45, width: 34, height: 26)
+        drop.frame = NSRect(x: 40, y: 61, width: 14, height: 14)
+        // Just tall enough for one line, placed so the middle of the letters is the middle of the box, where Send sits.
         let font = field.font ?? .systemFont(ofSize: 14)
         // Text draws from the top of the field, so the 2 points of slack go below, where they don't move it.
         let line = ceil(font.ascender - font.descender), slack: CGFloat = 2
-        let y = (size(.compose).height / 2 - font.capHeight / 2 + font.ascender - line - slack) * 2
-        let f = NSRect(x: left, y: y.rounded() / 2, width: right - left, height: line + slack)
+        let y = (well.frame.midY - font.capHeight / 2 + font.ascender - line - slack) * 2
+        let left: CGFloat = shown ? 58 : 18
+        let f = NSRect(x: left, y: y.rounded() / 2, width: send.frame.minX - 8 - left, height: line + slack)
         if field.frame != f { field.frame = f }
     }
 
     func refreshSend() {
         layoutText()
-        let empty = text.isEmpty && picture == nil
+        let empty = message == nil
         send.isEnabled = !empty
-        send.layer?.backgroundColor = (empty ? NSColor(white: 0.34, alpha: 1) : accent).cgColor
+        send.contentTintColor = empty ? NSColor(white: 0.6, alpha: 1) : NSColor(white: 0.12, alpha: 1)
+        send.layer?.backgroundColor = NSColor(white: empty ? 0.34 : 0.95, alpha: 1).cgColor // never the assistant's color: this one is hers
+
+        // With something to send, the assistant button says so.
+        let label = empty ? (opens ? "Open \(assistantName)" : "Ask \(assistantName)") : "Send to \(assistantName)"
+        for b in [assistant, sendTo] as [NSButton] { b.toolTip = label; b.setAccessibilityLabel(label) }
+        sendTo.attributedTitle = NSAttributedString(string: label, attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
+        sendTo.isHidden = mode == .handle || voiceMode || empty
+        let words = min(ceil(sendTo.attributedTitle.size().width) + 4, mic.frame.minX - 54)
+        pill.layer?.backgroundColor = accent.cgColor
+        pill.frame = NSRect(x: 7, y: 6, width: sendTo.isHidden ? 30 : 30 + words + 10, height: 30)
+        assistant.frame = NSRect(x: 7, y: 6, width: 30, height: 30)
+        sendTo.frame = NSRect(x: 38, y: 6, width: words, height: 30)
     }
 
     /// Where the text cursor is on screen, so the cat can watch it.
@@ -372,30 +322,24 @@ final class Bar: NSView, NSTextFieldDelegate {
         return CGPoint(x: min(max(r.minX, box.minX), box.maxX), y: box.midY)
     }
 
-    @objc private func tapAssistant() { onAssistant() }
-    @objc private func tapPetVoice() { onPetVoice() }
-    @objc private func tapCompose() { onCompose() }
-    @objc private func tapVoice() {
-        if mode == .assistant { onAssistantAction() }
-        onVoice()
+    // Until it's clicked, the box belongs to the bar: the click has to bring the keyboard here first.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return mode == .buttons && (hit === field || hit === well) ? self : hit
     }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with e: NSEvent) {
+        if mode != .handle, well.frame.contains(convert(e.locationInWindow, from: nil)) { onCompose() }
+    }
+
+    @objc private func tapAssistant() { onAssistant(message) }
     @objc private func tapVoiceMode() { onVoiceMode() }
     @objc private func tapPet() { onPet() }
-    @objc private func tapDictate() {
-        if mode == .assistant { onAssistantAction() }
-        onDictate()
-    }
-    @objc private func tapSwitch() { onSwitch(1) }
-    @objc private func tapScreenshot() {
-        if mode == .assistant { onAssistantAction() }
-        onScreenshot()
-    }
+    @objc private func tapDictate() { onDictate() }
+    @objc private func tapScreenshot() { onScreenshot() }
     @objc private func tapSettings() { onSettings() }
     @objc private func tapDrop() { picture = nil }
-    @objc private func tapSend() {
-        guard !text.isEmpty || picture != nil else { return }
-        onSend(text.isEmpty ? "Take a look at this screenshot." : String(text.prefix(DesktopApp.maxPrompt)))
-    }
+    @objc private func tapSend() { if let message { onSend(message) } }
 
     func controlTextDidChange(_ obj: Notification) { refreshSend(); onType() }
 

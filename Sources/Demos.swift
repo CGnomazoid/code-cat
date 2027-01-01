@@ -177,17 +177,22 @@ private struct Drawing {
         else if !still, t > sent, t < 4.4 { pet(.curious, since: sent, x: x, feet: feet) }
         else { pet(.idle, since: nil, x: x, feet: feet) }
 
-        // The handle under your pet opens into a text box.
-        let bar = CGRect(x: x - mix(12, 56, open), y: 124 - mix(3, 0, open), width: mix(24, 112, open), height: mix(6, 24, open))
-        c.fill(Path(roundedRect: bar, cornerRadius: bar.height / 2), with: .color(Color(white: mix(0.42, 0.19, open)).opacity(0.95)))
+        // Under your pet: the message box, with the assistant's button below it. That button sends to the app; the arrow sends to your pet.
+        let bar = CGRect(x: x - mix(12, 56, open), y: 124 - mix(3, 2, open), width: mix(24, 112, open), height: mix(6, 42, open))
+        c.fill(Path(roundedRect: bar, cornerRadius: min(12, bar.height / 2)), with: .color(Color(white: mix(0.42, 0.19, open)).opacity(0.95)))
+        let arrow = CGPoint(x: x + 44, y: 133), button = CGPoint(x: x - 44, y: 153)
         if open > 0.9 {
-            let typed = String(question.prefix(Int(max(0, t - 1.45) * 14)))
-            write(typed, at: CGPoint(x: bar.minX + 10, y: bar.midY), size: 9.5, weight: .medium, .white, anchor: .leading)
-            let press = tap(at: sent), dot = CGRect(x: bar.maxX - 21, y: bar.minY + 3, width: 18, height: 18).insetBy(dx: press, dy: press)
-            c.fill(Path(ellipseIn: dot), with: accent)
-            symbol("arrow.up", CGPoint(x: dot.midX, y: dot.midY), size: 9, .white)
+            let typed = String(question.prefix(Int(max(0, t - 1.45) * 14))), press = tap(at: sent)
+            c.fill(Path(roundedRect: CGRect(x: bar.minX + 4, y: 125, width: bar.width - 8, height: 17), cornerRadius: 8.5), with: .color(.black.opacity(0.28)))
+            write(typed, at: CGPoint(x: bar.minX + 11, y: arrow.y), size: 9.5, weight: .medium, .white, anchor: .leading)
+            let up = CGRect(x: arrow.x - 6.5, y: arrow.y - 6.5, width: 13, height: 13).insetBy(dx: inApp ? 0 : press, dy: inApp ? 0 : press)
+            c.fill(Path(ellipseIn: up), with: .color(Color(white: typed.isEmpty ? 0.34 : 0.95)))
+            symbol("arrow.up", arrow, size: 7, Color(white: 0.12))
+            let to = CGRect(x: button.x - 7.5, y: button.y - 7.5, width: 15, height: 15).insetBy(dx: inApp ? press : 0, dy: inApp ? press : 0)
+            c.fill(Path(ellipseIn: to), with: accent)
+            symbol(b.icon, button, size: 7.5, .white)
         }
-        let handle = CGPoint(x: x + 2, y: 124), send = CGPoint(x: x + 46, y: 135)
+        let handle = CGPoint(x: x + 2, y: 124), send = inApp ? CGPoint(x: button.x + 2, y: button.y + 1) : CGPoint(x: arrow.x + 2, y: arrow.y + 1)
         let aside = CGPoint(x: 104, y: 153) // clear of the typing
         let hand = t < 1.15 ? mix(CGPoint(x: 112, y: 156), handle, ramp(t, 0.35, 0.95)) : t < 2.4 ? mix(handle, aside, ramp(t, 1.15, 1.5)) : mix(aside, send, ramp(t, 2.45, 2.85))
         faded(1 - ramp(t, 3.3, 3.6)) { $0.cursor(hand, down: $0.tap(at: 1.05) > 0.2 || $0.tap(at: sent) > 0.2) }
