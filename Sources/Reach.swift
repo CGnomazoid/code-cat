@@ -338,7 +338,7 @@ enum Reach {
             if let r = f.frame { await show(r, warn: true, for: 3) }
             return "“\(name)” is greyed out, so it can't be clicked right now."
         }
-        let risk = Risk.check(f.label, dialog: f.dialogText) ?? f.path.flatMap { Risk.check($0) }
+        let risk = Risk.check(f.label, dialog: f.dialogText) ?? f.path.flatMap { Risk.check($0) } ?? (Choices.guesses.contains(f.label) ? "a guess" : nil)
         if let r = f.frame { await show(r, warn: risk != nil) }
         if stopped { return stoppedLine }
         guard canAct, await mayWork(in: app) else {
@@ -707,6 +707,8 @@ extension Reach {
         expect(Which.position("the blue one", of: 3) == nil && Which.position("the fourth", of: 3) == nil, "the blue one, or one that isn't there")
         expect(Which.beside("Reply next to Invoice 2211").map { $0.name == "reply" && $0.near == "invoice 2211" } == true, "Reply next to Invoice 2211")
         expect(Which.ordinal("second Reply").map { $0.rest == "reply" && $0.n == 1 } == true, "second Reply")
+        print("\n== Picking from a list")
+        await ClickTest.selfCheck(expect)
         print("\n== Opening first")
         expect(appToOpen("Open Dictionary, then type purr in the search box") == "Dictionary", "Open Dictionary, then…")
         expect(appToOpen("open the TextEdit app and choose File > New") == "TextEdit", "open the TextEdit app and…")

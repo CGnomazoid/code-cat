@@ -33,7 +33,8 @@ enum Choices {
             return w
         })
     }
-    nonisolated private static let dull: Set<String> = ["the", "and", "for", "with", "that", "this", "click", "press", "button", "please", "can", "you", "could", "item", "menu", "one"]
+    nonisolated private static let dull: Set<String> = ["the", "and", "for", "with", "that", "this", "click", "press", "button", "please", "can", "you", "could", "item", "menu", "one",
+                                                        "open", "show", "make", "get", "put", "let", "want", "need", "from", "just", "now"]
 
     /// Everything when it fits. Otherwise the ones that share words with what was asked come first, then a dialog's own buttons,
     /// then the rest from the top. They keep their order on screen.
@@ -47,15 +48,24 @@ enum Choices {
         return best.map { all[$0] }
     }
 
+    // MARK: Guesses
+
+    /// What she took without any of their words being on it, like Clean Up for “my desk is a mess”. In the click test about a quarter
+    /// of those were wrong, so she asks before pressing one.
+    private(set) static var guesses: Set<String> = []
+    static func isGuess(_ c: Control, for said: String) -> Bool { stems(c.path ?? c.label).isDisjoint(with: stems(said)) }
+    static func note(_ c: Control, for said: String) { if isGuess(c, for: said) { guesses.insert(c.label) } }
+
     // MARK: Asking the model
 
     static let none = "0: none of these"
 
     /// Puts the list to Apple's model and returns the one it takes, or nil for none of them. It can only answer with a line that's on the list.
+    static var thinksFirst = false
     static func ask(_ said: String, looking target: String? = nil, in app: String, _ list: [Control]) async -> Int? {
         guard !list.isEmpty, SystemLanguageModel.default.isAvailable else { return nil }
         let lines = list.enumerated().map { "\($0 + 1): \($1.line)" }
-        let answer = DynamicGenerationSchema(name: "Choice", properties: [
+        let answer = DynamicGenerationSchema(name: "Choice", properties: (thinksFirst ? [.init(name: "wanted", description: "What they want to happen, in a few words", schema: DynamicGenerationSchema(type: String.self))] : []) + [
             .init(name: "choice", description: "The line that does it, or “\(none)”", schema: DynamicGenerationSchema(name: "Line", anyOf: [none] + lines))])
         guard let schema = try? GenerationSchema(root: answer, dependencies: []) else { return nil }
         let session = LanguageModelSession(instructions: """
@@ -92,6 +102,7 @@ enum Choices {
     /// Before Apple's model answers a request about the app in front: it finds the control that fits first. Asked for a button by what it does
     /// and not by its name, the model otherwise often says it can't, and never looks.
     static func lookFirst(_ said: String) async -> String {
+        guesses = []
         if let stage = Reach.stage { return await stage.listed(said) }
         guard Reach.rehearsal == nil, Reach.canAct, worthAsking(said, []), let app = AX.frontApp(), AX.mayUse(app.bundleIdentifier), AX.offLimitsReason(app) == nil else { return said }
         await AX.wake(app)
@@ -99,6 +110,7 @@ enum Choices {
         guard worthAsking(said, all), !Task.isCancelled else { return said }
         let name = app.localizedName ?? "the app", list = shortlist(all, for: said, limit: limit)
         guard let i = await ask(said, in: name, list) else { return said }
+        note(list[i], for: said)
         return mention(list[i], in: name, said)
     }
 
@@ -109,6 +121,7 @@ enum Choices {
         let c = list[i]
         // It thought for a second or two; the window may have moved on.
         guard let e = c.element, c.path != nil || (AX.label(e) == c.label && AX.frame(e) != nil) else { return nil }
+        note(c, for: Reach.said)
         return c
     }
 

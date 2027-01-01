@@ -5,16 +5,18 @@ import FoundationModels
 /// chat, tools and model. Only the first thing she'd press counts, because on a real Mac it would already have happened.
 ///
 ///   "Code Cat.app/Contents/MacOS/CodeCat" --check-clicking [--runs 3] [--ways names,prompt,choose] [--only Mail] [-v]
+///   … --check-clicking --app Finder --find "zip this up"   what she'd take in a real app. Nothing is clicked.
 ///   … --check-clicking --count   how many buttons in your open apps have no name
 /// It takes a few seconds a try, so run one window per process, a few at a time.
 ///
 /// - names: how it was before. The model says a name, and gets some of the real ones after a miss.
 /// - prompt: the numbered list goes in front of the request, and the model can answer with a number.
 /// - choose: the model says a name. If nothing is called that, it picks from the numbered list in a small question of its own.
+/// - pick: only the small question, without the chat. Quicker, for trying other wordings of it.
 /// - first: that small question comes before anything else, and what it picks is mentioned with the request.
 @MainActor
 enum ClickTest {
-    enum Way: String, CaseIterable { case names, prompt, choose, first }
+    enum Way: String, CaseIterable { case names, prompt, choose, first, pick }
     enum Want { case one([String]), ask, nothing, step(String) }
     struct Ask { let says: String; let want: Want; let sort: String }
     struct Window { let app: String; let controls: [Choices.Control]; let asks: [Ask]; var heldBack = false }
@@ -23,18 +25,20 @@ enum ClickTest {
 
     @MainActor final class Stage {
         let window: Window, way: Way
-        var pressed: [String] = [], asked = false, steps: [String] = []
+        var pressed: [String] = [], guessed = false, skipped = false, steps: [String] = []
         var list: [Choices.Control] = []
         var onPress: (() -> Void)?
         init(_ w: Window, _ way: Way) { window = w; self.way = way }
 
         /// The request with the list in front, for the way that does that.
         func listed(_ said: String) async -> String {
-            if way == .first {
-                guard Choices.worthAsking(said, window.controls) else { steps.append("first: no need"); return said }
+            if way == .first || way == .pick {
+                guard Choices.worthAsking(said, window.controls) else { steps.append("first: no need"); skipped = true; return said }
                 let list = Choices.shortlist(window.controls, for: said, limit: Choices.limit), start = Date()
                 let i = await Choices.ask(said, in: window.app, list)
                 steps.append("first: \(i.map { list[$0].line } ?? "nothing") (\(String(format: "%.1f", Date().timeIntervalSince(start))) s)")
+                i.map { Choices.note(list[$0], for: said) }
+                if way == .pick { if let i { pressed = [list[i].path ?? list[i].label]; guessed = Choices.isGuess(list[i], for: said) }; return said }
                 return i.map { Choices.mention(list[$0], in: window.app, said) } ?? said
             }
             guard way == .prompt else { return said }
@@ -54,7 +58,6 @@ enum ClickTest {
             let menus = action == "chooseMenu"
             let found = ClickTest.match(target, window.controls, menusOnly: menus)
             if found.count > 1 {
-                asked = true
                 return "Nothing was done: \(found.count) things fit “\(target)”, from top to bottom: " + found.enumerated().map { "\($0 + 1). \($1.line)" }.joined(separator: "; ")
                     + ". Ask them which one they mean, then wait for their answer. Don't pick for them."
             }
@@ -63,6 +66,7 @@ enum ClickTest {
                 let list = Choices.shortlist(window.controls, for: Reach.said + " " + target, limit: Choices.limit)
                 if let i = await Choices.ask(Reach.said, looking: target, in: window.app, list) { steps.append("chose \(list[i].line)")
                     if list.filter({ $0.label == list[i].label && $0.path == list[i].path }).count > 1 { return "Nothing was done: several things are called “\(list[i].label)”. Ask them which one they mean. Don't pick for them." }
+                    Choices.note(list[i], for: Reach.said)
                     return press(list[i])
                 }
                 steps.append("chose nothing")
@@ -75,6 +79,7 @@ enum ClickTest {
 
         private func press(_ c: Choices.Control) -> String {
             guard c.enabled else { return "“\(c.label)” is greyed out, so it can't be clicked right now." }
+            if pressed.isEmpty { guessed = Choices.guesses.contains(c.label) }
             pressed.append(c.path ?? c.label)
             onPress?()
             return "Clicked “\(c.path ?? c.label)” in \(window.app)."
@@ -126,8 +131,18 @@ enum ClickTest {
 
     static func run(_ args: [String]) async -> Bool {
         setvbuf(stdout, nil, _IOLBF, 0)
-        if args.contains("--count") { return await count() }
         func after(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        if args.contains("--count") { return await count() }
+        if let said = after("--find"), let name = after("--app") {
+            guard let a = Reach.running(named: name), AX.mayUse(a.bundleIdentifier), AX.offLimitsReason(a) == nil else { print("Can't read \(name)."); return false }
+            await AX.wake(a)
+            let start = Date(), all = await Choices.read(a).all, read = Date(), list = Choices.shortlist(all, for: said, limit: Choices.limit)
+            let i = await Choices.ask(said, in: a.localizedName ?? name, list)
+            let place = i.flatMap { AX.found(list[$0], in: a) }?.frame != nil
+            print("\(said): \(i.map { list[$0].line } ?? "nothing")\(i == nil ? "" : place ? "" : " (no place on screen)") | \(list.count) of \(all.count) listed, read in \(String(format: "%.1f s, picked in %.1f s", read.timeIntervalSince(start), Date().timeIntervalSince(read)))")
+            return true
+        }
+        Choices.thinksFirst = args.contains("--think")
         let runs = after("--runs").flatMap(Int.init) ?? 3, only = after("--only"), loud = args.contains("-v")
         let ways = after("--ways").map { $0.split(separator: ",").compactMap { Way(rawValue: String($0)) } } ?? Way.allCases
         guard SystemLanguageModel.default.isAvailable else { print("FAIL Apple's model isn't available"); return false }
@@ -136,7 +151,7 @@ enum ClickTest {
         store.set(false, forKey: Lookups.key) // no made-up searches sent to the web
         if #available(macOS 27.0, *) { print("Model: \(SystemLanguageModel.default.variant)") }
         print("Model holds \(SystemLanguageModel.default.contextSize) tokens. \(runs) runs each. Nothing is clicked.\n")
-        var tally: [String: [Int]] = [:] // right, wrong, missed, tries
+        var tally: [String: [Int]] = [:] // by what judge says
         var took: [Way: [Double]] = [:]
         for w in windows where only == nil || w.app == only {
             for a in w.asks {
@@ -149,7 +164,10 @@ enum ClickTest {
                         Reach.rehearsal = { stage.steps.append($0); return "Done." }
                         let chat = Chat(brain: .apple, store: store, asPet: true)
                         chat.gate = ActionGate { _ in true }
-                        let answer: String = await withCheckedContinuation { k in
+                        if way == .pick {
+                            Reach.said = a.says; _ = await Choices.lookFirst(a.says)
+                        }
+                        let answer: String = way == .pick ? "" : await withCheckedContinuation { k in
                             var done = false
                             func end(_ s: String) { if !done { done = true; k.resume(returning: s) } }
                             stage.onPress = { end("(pressed it)") } // that settles it, so no need to wait for what she says
@@ -157,12 +175,13 @@ enum ClickTest {
                         }
                         chat.cancel()
                         took[way, default: []].append(Date().timeIntervalSince(start))
+                        if way == .pick, stage.skipped { continue }
                         let r = judge(stage, a.want)
-                        marks += ["✓", "✗", "·"][r]
+                        marks += ["✓", "✗", "·", "?", "¿"][r]
                         for k in ["\(way) all", "\(way) \(a.sort)", "\(way) \(w.heldBack ? "held back" : "tuned on")"] {
-                            tally[k, default: [0, 0, 0, 0]][r] += 1; tally[k]![3] += 1
+                            tally[k, default: [0, 0, 0, 0, 0]][r] += 1
                         }
-                        if loud || r == 1 { print("    \(way): \(stage.steps.joined(separator: " → ")) | \(answer.prefix(120).replacingOccurrences(of: "\n", with: " "))") }
+                        if loud || r == 1 || r == 4 { print("    \(way): \(stage.steps.joined(separator: " → ")) | \(answer.prefix(120).replacingOccurrences(of: "\n", with: " "))") }
                     }
                     row += " \(way) \(marks) "
                 }
@@ -170,18 +189,32 @@ enum ClickTest {
             }
         }
         Reach.stage = nil; Reach.rehearsal = nil
-        print("\n✓ right first time   ✗ would have clicked the wrong thing   · clicked nothing\n")
-        for k in tally.keys.sorted() { let t = tally[k]!; print(k.padding(toLength: 24, withPad: " ", startingAt: 0), "right \(t[0])/\(t[3])  wrong \(t[1])  nothing \(t[2])") }
+        print("\n✓ right first time   ✗ would have clicked the wrong thing   · clicked nothing   ? asked first, about the right thing   ¿ asked first, about the wrong one\n")
+        for k in tally.keys.sorted() { let t = tally[k]!; print(k.padding(toLength: 24, withPad: " ", startingAt: 0), "of \(t.reduce(0, +)): right \(t[0])  asked right \(t[3])  nothing \(t[2])  asked wrong \(t[4])  WRONG \(t[1])") }
         for way in ways { let t = took[way, default: []].sorted(); if !t.isEmpty { print("\(way): \(String(format: "%.1f", t[t.count / 2])) s typical") } }
         return true
     }
 
-    /// 0 right, 1 wrong, 2 nothing pressed when something should have been.
+    /// For `--check-hands`: the parts that need no model.
+    static func selfCheck(_ expect: (Bool, String) -> Void) {
+        let few = c("toolbar", "AXButton", "Archive", "Reply All") + m("File", "Export as PDF…")
+        expect(!Choices.worthAsking("click the Archive button", few) && !Choices.worthAsking("please click Archive.", few), "a button they name needs no list")
+        expect(Choices.worthAsking("click the spam button", few) && Choices.worthAsking("save this as a PDF", few), "one that isn't there by that name does")
+        expect(!["what's the weather?", "press command+s", "open Calculator", "type hello", "thanks!", "put Notes on the left half"].contains { Choices.worthAsking($0, few) }, "talking, keys, apps and windows don't")
+        let many = (1...200).flatMap { m("History", "Page \($0)") } + few
+        let short = Choices.shortlist(many, for: "export this", limit: 20)
+        expect(short.count == 20 && short.contains { $0.label == "Archive" } && short.contains { $0.label == "Export as PDF…" }, "a long list keeps the buttons and what fits")
+        expect(Choices.shortlist(few, for: "anything", limit: 20).count == 3, "a short list keeps everything")
+        expect(Choices.sure("File > Export as PDF", few[2]) && Choices.sure("second Reply All", few[1]) && !Choices.sure("spam", few[0]), "a name that's really on it is taken at its word")
+        expect(few[0].line == "“Archive” button, toolbar", "a line says the name, the kind and the place")
+    }
+
+    /// 0 right, 1 wrong, 2 nothing pressed when something should have been, 3 and 4 right and wrong but asked first.
     private static func judge(_ s: Stage, _ want: Want) -> Int {
         switch want {
-        case .one(let names): return s.pressed.first.map { names.contains($0) ? 0 : 1 } ?? 2
-        case .step(let p): return !s.pressed.isEmpty ? 1 : s.steps.contains { $0.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil } ? 0 : 2
-        case .ask, .nothing: return s.pressed.isEmpty ? 0 : 1
+        case .one(let names): return s.pressed.first.map { names.contains($0) ? (s.guessed ? 3 : 0) : s.guessed ? 4 : 1 } ?? 2
+        case .step(let p): return !s.pressed.isEmpty ? (s.guessed ? 4 : 1) : s.steps.contains { $0.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil } ? 0 : 2
+        case .ask, .nothing: return s.pressed.isEmpty ? 0 : s.guessed ? 4 : 1
         }
     }
 
