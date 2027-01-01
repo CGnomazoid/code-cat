@@ -287,15 +287,16 @@ private final class GuideCard: NSView {
         let chips: [DragChip] = perApp ? apps.compactMap { a in
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: a.bundleID).map { DragChip(app: $0, name: a.name) }
         } : []
-        let one, two, drag: String
-        var three: String?, oops: String?
-        if perApp, apps.isEmpty {
+        let everyApp = perApp && apps.isEmpty
+        let one, two: String
+        var three: String?, oops: String?, drag: String?, privacy: String?
+        if everyApp {
             one = listed ? "**\(name)** is in the list for just some apps. Select it, click **−**, then click **+** and pick it again."
                 : "Click **+** under the list and pick **\(name)**."
             two = "Click **Override System Protections**, not Choose Apps."
             three = "Your Mac shows a red warning. Read it, and click **OK** on each page only if you're happy with it."
             oops = "The warning is real: \(name) will be able to read and control every app. It still asks before sending, deleting or buying, and stays out of passwords."
-            drag = "Not in the **+** menu? Pick **Choose App…** and drag this icon into that window."
+            privacy = "We **never** see your data. In fact, we have no servers to send it to! What's on your screen stays on your Mac unless you use an online AI, another server or web lookups."
         } else if perApp {
             one = "Click **+** under the list and pick **\(name)**."
             two = "Click **Choose Apps**. That way it can only use \(names), not your whole Mac."
@@ -310,7 +311,7 @@ private final class GuideCard: NSView {
             drag = "Drag me into the list"
         }
         let title = "Let \(name) \(job)"
-        spoken = [title, one, two, three, oops, drag].compactMap { $0 }.joined(separator: ". ").replacingOccurrences(of: "**", with: "")
+        spoken = [title, one, two, three, oops, privacy, drag].compactMap { $0 }.joined(separator: ". ").replacingOccurrences(of: "**", with: "")
         numberOne = Self.number(1)
         super.init(frame: .zero)
 
@@ -331,9 +332,21 @@ private final class GuideCard: NSView {
         stop.setAccessibilityElement(false)
         stop.setContentHuggingPriority(.required, for: .horizontal)
         stop.setContentCompressionResistancePriority(.required, for: .horizontal)
-        content.setViews([heading, Self.row(numberOne, one), Self.row(Self.number(2), two)] + (three.map { [Self.row(Self.number(3), $0, chips)] } ?? [])
-            + (oops.map { [Self.row(stop, $0)] } ?? []) + [DragTile(text: Self.text(drag, size: 12))], in: .top)
-        content.setCustomSpacing(14, after: heading)
+        var top: NSView = heading
+        if everyApp {
+            let icon = NSImageView(image: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+            icon.imageScaling = .scaleProportionallyUpOrDown
+            icon.setAccessibilityElement(false)
+            icon.widthAnchor.constraint(equalToConstant: 22).isActive = true
+            icon.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            heading.preferredMaxLayoutWidth -= 30
+            let titled = NSStackView(views: [icon, heading])
+            titled.spacing = 8
+            top = titled
+        }
+        content.setViews([top, Self.row(numberOne, one), Self.row(Self.number(2), two)] + (three.map { [Self.row(Self.number(3), $0, chips)] } ?? [])
+            + (oops.map { [Self.row(stop, $0)] } ?? []) + (privacy.map { let line = Self.text($0, size: 12); line.preferredMaxLayoutWidth = Self.width - 32; return [line] } ?? []) + (drag.map { [DragTile(text: Self.text($0, size: 12))] } ?? []), in: .top)
+        content.setCustomSpacing(14, after: top)
         for v in content.views.dropFirst() { v.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true }
 
         let close = IconButton("xmark", "Close", size: 11, target: self, action: #selector(tapClose))
@@ -347,7 +360,7 @@ private final class GuideCard: NSView {
             content.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 16),
             content.topAnchor.constraint(equalTo: box.topAnchor, constant: 16),
             content.widthAnchor.constraint(equalToConstant: Self.width - 32),
-            heading.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -52),
+            top.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -52),
             close.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
             close.topAnchor.constraint(equalTo: box.topAnchor, constant: 10),
             close.widthAnchor.constraint(equalToConstant: 28),

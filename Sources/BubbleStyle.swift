@@ -47,6 +47,22 @@ enum BubbleStyle: Equatable {
         }
     }
 
+    /// For the waveform on her dark glass box: the picked colors, left to right, lightened where they'd be lost on it.
+    /// Code Cat's are the brand's own, at full strength since no words sit on them.
+    var wave: [UInt32] {
+        let picked: [UInt32] = switch self {
+        case .preset(.codeCat): [Brand.blue, Brand.violet, Brand.pink, Brand.gold, Brand.orange]
+        case .preset(let p): p.colors(dark: false)
+        case .color(let c): [c]
+        case .gradient(let a, let b): [a, b]
+        }
+        return picked.map { c in
+            var c = c
+            while Palette.contrast(c, 0x303030) < 3.2 { c = Self.mix(c, 0xFFFFFF, 0.1) }
+            return c
+        }
+    }
+
     // MARK: Colors
 
     static func mix(_ a: UInt32, _ b: UInt32, _ much: Double) -> UInt32 {

@@ -28,7 +28,7 @@ final class WelcomeModel: ObservableObject {
     @Published var found: [PetShelf.Entry] = []
     @Published var shelf: [PetShelf.Entry] = []    // the pets in the first page's row, after Astra
     @Published var petPath = DesktopApp.settings.string(forKey: "pet") // the one picked there; nothing is Astra
-    var back = WelcomePage.name                   // where Back goes from making a pet: the first page, with its +
+    var back = WelcomePage.name                   // where Back goes from making a pet: the first page
     @Published var fresh: PetShelf.Entry?          // the one to show off on the last page
     @Published var makerOn = PetMaker.isOn
     @Published var problem: String?
@@ -228,6 +228,7 @@ struct WelcomeView: View {
                 Text("Pick a pet, give it a name, and choose the AI that answers when you ask it something.")
                     .foregroundStyle(.primary.opacity(0.7)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
                 bubbles.padding(.top, 14)
+                ownPet.padding(.top, 14)
                 if let p = model.problem {
                     Label(p, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
                 }
@@ -248,36 +249,44 @@ struct WelcomeView: View {
 
     private var shown: Sprites { model.chosen ?? current }
 
-    /// Astra, the pets that come with her and any they've added, each in a bubble, then + for a new one.
+    /// Astra, the pets that come with her and any they've added, each in a bubble.
     private var bubbles: some View {
-        // Two rows, so every pet and the + show without scrolling.
-        let count = model.shelf.count + 3, across = min(6, (count + 1) / 2)
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(PetBubble.size + 12), spacing: 8), count: across), spacing: 10) {
+        // One row while they fit, then more, so every pet shows without scrolling.
+        let count = model.shelf.count + 1, rows = (count + 5) / 6, across = (count + rows - 1) / rows
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(PetBubble.size + 8), spacing: 2), count: across), spacing: 10) {
             PetBubble(entry: nil, name: PetShelf.name(nil, in: DesktopApp.settings), on: model.petPath == nil) { choose(nil, $0) }
             ForEach(model.shelf, id: \.sheet) { e in
                 PetBubble(entry: e, name: PetShelf.name(e, in: DesktopApp.settings), on: model.petPath == e.sheet.path) { choose(e, $0) }
             }
-            extra("square.and.arrow.down", "Import", "Import a pet file", act: importPet)
-            extra("plus", "New", "Make a new pet") { model.back = .name; model.page = .make }
         }
         .frame(maxWidth: .infinity)
     }
 
-    /// The round, dashed bubbles after the pets.
-    private func extra(_ icon: String, _ s: String, _ label: String, act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 24, weight: .semibold)).foregroundStyle(palette.accent)
-                    .frame(width: PetBubble.size, height: PetBubble.size)
-                    .background {
-                        Circle().fill(palette.accent.opacity(0.06))
-                            .overlay { Circle().strokeBorder(palette.accent.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }
+    /// Making one of their own, in words and with a button. As one more bubble after the pets, people took it for another pet.
+    private var ownPet: some View {
+        VStack(spacing: 8) {
+            Button { model.back = .name; model.page = .make } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 44, height: 44).background(palette.gradient, in: .circle)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Make your own pet").font(.title3.weight(.semibold))
+                        Text("Turn a photo of your real pet into one like these").font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                Text(s).font(.callout).foregroundStyle(.secondary).frame(width: PetBubble.size + 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right").font(.body.weight(.semibold)).foregroundStyle(palette.accent)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 11)
             }
-            .contentShape(.rect)
+            .buttonStyle(CardButton())
+            .accessibilityElement(children: .ignore).accessibilityLabel("Make your own pet from a photo").accessibilityAddTraits(.isButton)
+            HStack(spacing: 4) {
+                Text("Already have a pet file?").foregroundStyle(.secondary)
+                Button("Import it…", action: importPet).buttonStyle(.plain).foregroundStyle(palette.accent).fontWeight(.medium)
+            }
+            .font(.callout)
         }
-        .buttonStyle(.plain).accessibilityLabel(label)
     }
 
     /// A pet file someone sent them, or one they made elsewhere. It joins the row, picked.
