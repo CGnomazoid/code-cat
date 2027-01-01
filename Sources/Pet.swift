@@ -649,6 +649,12 @@ final class Pet: NSObject, NSWindowDelegate {
     /// Before any action: what she'll do, with a yes and Not Now. Closing the bubble or asking something else is a no.
     func confirmAction(_ plan: String, command: String? = nil, about: String = "", yes title: String = "Do It") async -> Bool {
         pendingAction?(false)
+        if Advanced.skipsAsking(store) {
+            // No question, but what she's doing still shows.
+            lookingShown = true
+            bubble.model.answer = command.map { "Running this:\n```\n\($0)\n```" } ?? "\(plan)…"
+            return true
+        }
         return await withCheckedContinuation { k in
             let once = Once()
             let answer: (Bool) -> Void = { [weak self] yes in

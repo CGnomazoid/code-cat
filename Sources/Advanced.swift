@@ -68,6 +68,11 @@ enum Advanced {
         }
     }
 
+    /// "Dangerously Skip Permissions": every question she'd ask before acting counts as a yes. Off until they turn it on and
+    /// say they're sure. Only her questions go: the command checker, the sandbox and staying out of password windows don't.
+    static let skipKey = "advSkipAsking"
+    static func skipsAsking(_ store: UserDefaults) -> Bool { store.bool(forKey: skipKey) && !ShowOff.running } // the show says no for them
+
     static func isOn(_ f: Feature, _ store: UserDefaults) -> Bool { store.bool(forKey: f.rawValue) }
 
     /// Whether the Mac allows it now. Never asks. The music tap has no way to check, so it counts as allowed
