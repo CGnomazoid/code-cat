@@ -383,21 +383,23 @@ enum AX {
     }
 
     /// Every command in the app's menus, without opening them. Not the Apple menu.
-    static func menuItems(of a: NSRunningApplication) -> [(path: [String], item: AXUIElement)] {
+    static func menuItems(of a: NSRunningApplication) async -> [(path: [String], item: AXUIElement)] {
         guard let bar = element(app(a), "AXMenuBar") else { return [] }
         var out: [([String], AXUIElement)] = [], seen = 0
         let end = ProcessInfo.processInfo.systemUptime + 1
-        func walk(_ menu: AXUIElement, _ path: [String]) {
+        var breath = Choices.Breath()
+        func walk(_ menu: AXUIElement, _ path: [String]) async {
             for item in children(menu) where seen < 1500 && ProcessInfo.processInfo.systemUptime < end {
                 seen += 1
+                await breath.take()
                 guard let title = string(item, "AXTitle") else { continue }
-                if let sub = children(item).first(where: { role($0) == "AXMenu" }) { if path.count < 3 { walk(sub, path + [title]) } }
+                if let sub = children(item).first(where: { role($0) == "AXMenu" }) { if path.count < 3 { await walk(sub, path + [title]) } }
                 else { out.append((path + [title], item)) }
             }
         }
         for top in children(bar) {
             guard let title = string(top, "AXTitle"), title != "Apple", let menu = children(top).first(where: { role($0) == "AXMenu" }) else { continue }
-            walk(menu, [title])
+            await walk(menu, [title])
         }
         return out
     }

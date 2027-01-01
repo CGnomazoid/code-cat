@@ -21,8 +21,8 @@ enum Choices {
         }
     }
 
-    /// The model holds about 4,000 tokens; 45 lines is some 600 of them.
-    nonisolated static let limit = 45
+    /// How many lines fit. A line is some 12 tokens. Newer Macs' model holds 8,000, older ones' 4,000.
+    static var limit: Int { SystemLanguageModel.default.contextSize >= 8000 ? 120 : 50 }
 
     // MARK: Which ones to show
 
@@ -40,12 +40,11 @@ enum Choices {
     nonisolated static func shortlist(_ all: [Control], for said: String, limit: Int) -> [Control] {
         let want = stems(said)
         func shared(_ c: Control) -> Int { stems(c.path ?? c.label).intersection(want).count }
-        // Menu commands are hundreds, so only the ones with a word in common.
-        let fit = all.filter { $0.path == nil || shared($0) > 0 }
-        guard fit.count > limit else { return fit }
-        let best = fit.enumerated().map { i, c in (i, shared(c) * 10 + (c.dialog ? 5 : 0) + (["AXRow", "AXCell", "AXLink"].contains(c.role) ? 0 : 1)) }
+        guard all.count > limit else { return all }
+        // A menu command with no word in common comes last, but still goes in when there's room: “get rid of my changes” is Revert to Original.
+        let best = all.enumerated().map { i, c in (i, shared(c) * 10 + (c.dialog ? 5 : 0) + (c.path != nil ? 0 : ["AXRow", "AXCell", "AXLink"].contains(c.role) ? 1 : 2)) }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }.prefix(limit).map(\.0).sorted()
-        return best.map { fit[$0] }
+        return best.map { all[$0] }
     }
 
     // MARK: Asking the model
@@ -96,7 +95,7 @@ enum Choices {
         if let stage = Reach.stage { return await stage.listed(said) }
         guard Reach.rehearsal == nil, Reach.canAct, worthAsking(said, []), let app = AX.frontApp(), AX.mayUse(app.bundleIdentifier), AX.offLimitsReason(app) == nil else { return said }
         await AX.wake(app)
-        let all = read(app).all
+        let all = await read(app).all
         guard worthAsking(said, all), !Task.isCancelled else { return said }
         let name = app.localizedName ?? "the app", list = shortlist(all, for: said, limit: limit)
         guard let i = await ask(said, in: name, list) else { return said }
@@ -105,7 +104,7 @@ enum Choices {
 
     /// After a name that isn't on anything: the control that does what was asked, or nil.
     static func instead(of target: String, in app: NSRunningApplication) async -> Control? {
-        let list = shortlist(read(app).all, for: Reach.said + " " + target, limit: limit)
+        let list = shortlist(await read(app).all, for: Reach.said + " " + target, limit: limit)
         guard let i = await ask(Reach.said, looking: target, in: app.localizedName ?? "the app", list) else { return nil }
         let c = list[i]
         // It thought for a second or two; the window may have moved on.
@@ -125,12 +124,15 @@ enum Choices {
     private static let places = ["AXToolbar": "toolbar", "AXSheet": "dialog", "AXTabGroup": "tabs", "AXOutline": "sidebar", "AXWebArea": "page", "AXTable": "list", "AXList": "list"]
 
     /// The named controls in the front window and the app's menu commands. `unnamed` counts the ones with no name at all.
-    static func read(_ a: NSRunningApplication, menus: Bool = true) -> (all: [Control], unnamed: Int) {
+    /// A busy window can take a second or two, so it lets her move in between.
+    static func read(_ a: NSRunningApplication) async -> (all: [Control], unnamed: Int) {
+        var breath = Breath()
         var out: [Control] = [], unnamed = 0, seen = 0
         let end = ProcessInfo.processInfo.systemUptime + 1.5
         if let w = AX.frontWindow(of: a) {
             var queue: [(AXUIElement, String, Bool, String)] = [(w, "", false, "")]
             while !queue.isEmpty, seen < 4000, ProcessInfo.processInfo.systemUptime < end {
+                await breath.take()
                 var (e, place, dialog, words) = queue.removeFirst(); seen += 1
                 let r = AX.role(e), sub = AX.subrole(e)
                 if let p = places[r] { place = p }
@@ -144,7 +146,17 @@ enum Choices {
                 if r != "AXMenu" && r != "AXMenuBar" { queue += AX.children(e).map { ($0, place, dialog, words) } }
             }
         }
-        if menus { out += AX.menuItems(of: a).map { Control(role: "AXMenuItem", label: $0.path.last ?? "", enabled: AX.isEnabled($0.item), path: $0.path.joined(separator: " > "), element: $0.item) } }
+        out += await AX.menuItems(of: a).map { Control(role: "AXMenuItem", label: $0.path.last ?? "", path: $0.path.joined(separator: " > "), element: $0.item) }
         return (out, unnamed)
+    }
+
+    /// Gives the main thread back every few milliseconds during long reading, so she doesn't freeze mid-step.
+    struct Breath {
+        private var last = ProcessInfo.processInfo.systemUptime
+        mutating func take() async {
+            guard ProcessInfo.processInfo.systemUptime - last > 0.006 else { return }
+            try? await Task.sleep(for: .milliseconds(1))
+            last = ProcessInfo.processInfo.systemUptime
+        }
     }
 }

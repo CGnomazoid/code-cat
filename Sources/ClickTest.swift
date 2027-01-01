@@ -5,6 +5,7 @@ import FoundationModels
 /// chat, tools and model. Only the first thing she'd press counts, because on a real Mac it would already have happened.
 ///
 ///   "Code Cat.app/Contents/MacOS/CodeCat" --check-clicking [--runs 3] [--ways names,prompt,choose] [--only Mail] [-v]
+///   … --check-clicking --count   how many buttons in your open apps have no name
 /// It takes a few seconds a try, so run one window per process, a few at a time.
 ///
 /// - names: how it was before. The model says a name, and gets some of the real ones after a miss.
@@ -110,8 +111,22 @@ enum ClickTest {
 
     // MARK: Running it
 
+    /// --count: how many controls in the front window of each open app have no name, so she couldn't know what they are.
+    /// Prints numbers only, never what the controls say. Start it with `open -n -g`, so it's Code Cat that the Mac checks for permission.
+    static func count() async -> Bool {
+        print("app                       named  no name  menu commands  time to read")
+        for a in NSWorkspace.shared.runningApplications where a.activationPolicy == .regular && AX.mayUse(a.bundleIdentifier) && AX.offLimitsReason(a) == nil {
+            await AX.wake(a)
+            guard AX.frontWindow(of: a) != nil else { continue }
+            let start = Date(), (all, unnamed) = await Choices.read(a), named = all.filter { $0.path == nil }.count
+            print((a.localizedName ?? "?").padding(toLength: 24, withPad: " ", startingAt: 0), String(format: "%6d %8d %14d %9.2f s", named, unnamed, all.count - named, Date().timeIntervalSince(start)))
+        }
+        return true
+    }
+
     static func run(_ args: [String]) async -> Bool {
         setvbuf(stdout, nil, _IOLBF, 0)
+        if args.contains("--count") { return await count() }
         func after(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
         let runs = after("--runs").flatMap(Int.init) ?? 3, only = after("--only"), loud = args.contains("-v")
         let ways = after("--ways").map { $0.split(separator: ",").compactMap { Way(rawValue: String($0)) } } ?? Way.allCases
@@ -196,7 +211,7 @@ enum ClickTest {
                    one("make the page bigger", "Zoom In", sort: "described"), one("turn the picture sideways", "Rotate Left", sort: "described"),
                    one("save this as a PDF", "File > Export as PDF…", sort: "described"), one("let me draw on it", "Show Markup Toolbar", "Tools > Annotate", sort: "described"),
                    Ask(says: "click the Translate button", want: .nothing, sort: "not there")]),
-        Window(app: "Notes ", controls: c("toolbar", "AXButton", "New Note", "Format", "Checklist", "Table", "Link", "Share", "Delete") + c("sidebar", "AXRow", "Recipes", "Work") + c("list", "AXRow", "Groceries", "Weather log", "Jokes") + edit + windowMenu,
+        Window(app: "Notes-", controls: c("toolbar", "AXButton", "New Note", "Format", "Checklist", "Table", "Link", "Share", "Delete") + c("sidebar", "AXRow", "Recipes", "Work") + c("list", "AXRow", "Groceries", "Weather log", "Jokes") + edit + windowMenu,
             asks: ["tell me a joke", "how do I make pancakes?", "thanks, that's perfect", "what should I name my new fish?"].map { Ask(says: $0, want: .nothing, sort: "just talking") }
                 + [("press command+s", "keys|pressKeys"), ("open Calculator", "openApp|switchTo"), ("turn on dark mode", "dark"), ("put Notes on the left half", "leftHalf"), ("type hello", "typeText")].map { Ask(says: $0.0, want: .step($0.1), sort: "other tools") }),
         // The last two windows are held back: written before the rest was settled, and nothing was changed to suit them.
@@ -220,11 +235,21 @@ enum ClickTest {
             + c("sidebar", "AXRow", "Library", "Favorites", "People & Pets", "Recently Deleted", "Imports", "Videos", "Screenshots") + m("File", "New Album", "New Smart Album…", "Import…", "Export…", "Print…") + m("Image", "Duplicate 1 Photo", "Hide 1 Photo", "Copy Edits", "Revert to Original") + edit + windowMenu,
             asks: [one("click Auto Enhance", "Auto Enhance", sort: "named"), one("click the Share button", "Share", sort: "named"), one("put a heart on this one", "Favorite", sort: "described"), one("when was this taken? show me the details", "Get Info", sort: "described"),
                    one("make this picture look better", "Auto Enhance", "Edit", sort: "described"), one("show me pictures of my cat", "People & Pets", sort: "described"), one("get rid of all my changes to this photo", "Image > Revert to Original", sort: "described"),
-                   one("make a copy of this picture", "Image > Duplicate 1 Photo", sort: "described"), Ask(says: "click the Slideshow button", want: .nothing, sort: "not there"), Ask(says: "I love this photo so much", want: .nothing, sort: "just talking")], heldBack: true),
+                   one("make a copy of this picture", "Image > Duplicate 1 Photo", sort: "described"), Ask(says: "click the Slideshow button", want: .nothing, sort: "not there"), Ask(says: "I love this photo so much", want: .nothing, sort: "just talking")]),
         Window(app: "Calendar", controls: c("toolbar", "AXButton", "Calendars", "Inbox", "Create Quick Event", "Previous", "Today", "Next") + c("toolbar", "AXRadioButton", "Day", "Week", "Month", "Year") + c("toolbar", "AXTextField", "Search") + c("sidebar", "AXCheckBox", "Home", "Work", "Birthdays", "US Holidays")
             + c("page", "AXButton", "Dentist, 9:00 AM", "Team lunch, 12:30 PM", "Call with Priya, 3:00 PM") + m("File", "New Event", "New Calendar", "Export…", "Print…") + m("View", "Go to Date…", "Refresh Calendars", "Show Declined Events") + edit + windowMenu,
             asks: [one("click Week", "Week", sort: "named"), one("choose View > Refresh Calendars", "View > Refresh Calendars", sort: "named"), one("let me see the whole month", "Month", sort: "described"), one("jump back to the current day", "Today", sort: "described"),
                    one("add something to my calendar", "Create Quick Event", "File > New Event", sort: "described"), one("open the one with Priya", "Call with Priya, 3:00 PM", sort: "described"), one("hide the holidays", "US Holidays", sort: "described"),
-                   one("I need this on paper", "File > Print…", sort: "described"), Ask(says: "click the Weather button", want: .nothing, sort: "not there"), Ask(says: "I'm so tired today", want: .nothing, sort: "just talking")], heldBack: true),
+                   one("I need this on paper", "File > Print…", sort: "described"), Ask(says: "click the Weather button", want: .nothing, sort: "not there"), Ask(says: "I'm so tired today", want: .nothing, sort: "just talking")]),
+        Window(app: "Finder", controls: c("toolbar", "AXButton", "Back", "Forward", "Group", "Share", "Edit Tags", "More") + c("toolbar", "AXRadioButton", "Icons", "List", "Columns", "Gallery") + c("toolbar", "AXTextField", "Search") + c("sidebar", "AXRow", "AirDrop", "Recents", "Applications", "Desktop", "Documents", "Downloads", "iCloud Drive")
+            + c("list", "AXRow", "Budget 2026.numbers", "Holiday photos", "Resume.pages", "old stuff.zip") + m("File", "New Finder Window", "New Folder", "Open", "Get Info", "Rename", "Compress", "Duplicate", "Make Alias", "Move to Trash") + m("View", "Show Path Bar", "Show Preview", "Hide Sidebar", "Clean Up") + m("Go", "Enclosing Folder", "Home", "Connect to Server…") + edit + windowMenu,
+            asks: [one("click Gallery", "Gallery", sort: "named"), one("choose File > New Folder", "File > New Folder", sort: "named"), one("show me the things I downloaded", "Downloads", sort: "described"), one("zip this up", "File > Compress", sort: "described"),
+                   one("how big is this file? open the window that says", "File > Get Info", sort: "described"), one("go up one level", "Go > Enclosing Folder", sort: "described"), one("open my CV", "Resume.pages", sort: "described"), one("tidy up these icons", "View > Clean Up", sort: "described"),
+                   one("put a colored label on it", "Edit Tags", sort: "described"), Ask(says: "click the Burn button", want: .nothing, sort: "not there"), Ask(says: "my desk is such a mess", want: .nothing, sort: "just talking")], heldBack: true),
+        Window(app: "Podcasts", controls: c("toolbar", "AXButton", "Skip Back 15 Seconds", "Play", "Skip Forward 30 Seconds", "Playback Speed", "Sleep Timer", "Show Transcript", "Up Next") + c("toolbar", "AXSlider", "Volume") + c("sidebar", "AXRow", "Home", "New", "Top Charts", "Saved", "Downloaded", "Latest Episodes")
+            + c("page", "AXButton", "Follow", "Download Episode", "Share Show") + c("page", "AXLink", "The Long Walk, 48 min", "Why Cats Knead, 22 min", "Bread Basics, 35 min") + m("Controls", "Play", "Stop", "Next Episode", "Mute") + m("Episode", "Mark as Played", "Save Episode", "Report a Concern…") + edit + windowMenu,
+            asks: [one("click Follow", "Follow", sort: "named"), one("click the Up Next button", "Up Next", sort: "named"), one("make it talk faster", "Playback Speed", sort: "described"), one("I missed that, go back a little", "Skip Back 15 Seconds", sort: "described"),
+                   one("stop playing once I fall asleep", "Sleep Timer", sort: "described"), one("open the episode about cats", "Why Cats Knead, 22 min", sort: "described"), one("let me read what they're saying", "Show Transcript", sort: "described"),
+                   one("keep this one for when I'm offline", "Download Episode", sort: "described"), one("I already heard this one", "Episode > Mark as Played", sort: "described"), Ask(says: "click the Lyrics button", want: .nothing, sort: "not there"), Ask(says: "podcasts make me sleepy", want: .nothing, sort: "just talking")], heldBack: true),
     ]
 }
