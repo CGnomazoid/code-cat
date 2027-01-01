@@ -101,10 +101,11 @@ enum Choices {
 
     /// Before Apple's model answers a request about the app in front: it finds the control that fits first. Asked for a button by what it does
     /// and not by its name, the model otherwise often says it can't, and never looks.
-    static func lookFirst(_ said: String) async -> String {
+    static func lookFirst(_ said: String, _ log: LookupLog? = nil) async -> String {
         guesses = []
         if let stage = Reach.stage { return await stage.listed(said) }
         guard Reach.rehearsal == nil, Reach.canAct, worthAsking(said, []), let app = AX.frontApp(), AX.mayUse(app.bundleIdentifier), AX.offLimitsReason(app) == nil else { return said }
+        log?.onLooking("Looking at \(app.localizedName ?? "the window")…")
         await AX.wake(app)
         let all = await read(app).all
         guard worthAsking(said, all), !Task.isCancelled else { return said }

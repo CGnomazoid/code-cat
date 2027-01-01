@@ -255,7 +255,7 @@ final class Chat {
         if key != spokeAs { apple = nil; spokeAs = key }
         road = step.road
         // For the screen, the button that fits is looked up first. By itself she often says she can't, without looking.
-        let text = step.road == .screen && gate != nil ? await Choices.lookFirst(step.text) : step.text
+        let text = step.road == .screen && gate != nil ? await Choices.lookFirst(step.text, log) : step.text
         try Task.checkCancellation()
         let instructions = persona + " " + guide
         for attempt in 0..<2 {
