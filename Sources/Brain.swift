@@ -131,15 +131,21 @@ final class Chat {
         var system = inCharacter ? Self.persona(petName, kind, canSave: asPet && brain == .apple)
             : "Your answer shows in a small speech bubble on someone's Mac desktop. Keep it short and conversational: usually two to four sentences. No headings or tables, and a short list only when it really helps."
         // Another pet, or a new name or kind: the conversation starts over as that pet.
-        if system != spokeAs { apple = nil; spokeAs = system }
+        // A new set of tools starts over too, so she knows what she can do now.
+        let toolKey = "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)\(Advanced.isOn(.actions, store))"
+        if system + toolKey != spokeAs { apple = nil; spokeAs = system + toolKey }
         if brain == .apple, Lookups.isOn(store) { system += " " + Self.lookupGuide() }
         if brain == .apple { system += " " + Self.macGuide(canAct: gate != nil && Advanced.isOn(.actions, store)) }
+        if brain == .apple, gate != nil { system += " " + Self.screenGuide() }
+        let hands = brain == .server ? ServerHands.tools(store, gate, log) : []
+        if !hands.isEmpty { system += " " + ServerHands.guide }
+        Reach.said = text
         log.reset()
         log.whenLooking { line in Task { @MainActor in onLooking?(line) } }
         asking = message(text, picture)
         task = Task {
             do {
-                let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, onText)
+                let answer = brain == .apple ? try await askApple(text, picture, system, onText) : try await askServer(text, picture, system, hands, onText)
                 guard !Task.isCancelled else { return }
                 guard !answer.isEmpty else { throw PetProblem(errorDescription: "The model didn't say anything back.") }
                 lastAnswer = answer
@@ -170,6 +176,12 @@ final class Chat {
         tools.append(CheckMacTool(log: log))
         if asPet, kind.species == nil { tools.append(RememberKindTool(path: DesktopApp.settings.string(forKey: "pet"))) }
         if let gate, Advanced.isOn(.actions, store) { tools.append(MacActionTool(gate: gate, log: log)) }
+        if gate != nil {
+            if Reach.canRead || Reach.canSee { tools.append(ScreenTool(log: log)) }
+            if Reach.canSwitch { tools.append(WindowTool(log: log)) }
+            tools.append(WatchTool(log: log))
+            if Reach.canAct, !Lessons.saved().isEmpty { tools.append(LessonTool(log: log)) }
+        }
         for attempt in 0..<2 {
             // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.
             if apple == nil || attempt > 0 {
@@ -243,7 +255,22 @@ final class Chat {
             : check + " You can't open apps or websites or change settings here. If asked, say you could if they turn on Do things on your Mac in Settings > Advanced."
     }
 
-    private func askServer(_ text: String, _ picture: CGImage?, _ system: String?, _ onText: (String) -> Void) async throws -> String {
+    /// Using the screen, watching for things, and lessons. Only what's switched on is mentioned.
+    private static func screenGuide() -> String {
+        var s = "Use watch when they want to know when a download, a build or an app finishes, or when a web page changes."
+        if Reach.canRead || Reach.canSee {
+            s += " To work on their screen, use screen one step per call and read each result before the next: readWindow first when you need to know what's there, showWhere to point something out, click for a button, link or tab, chooseMenu for a menu command (like File > Export), "
+            s += Reach.canAct ? "typeText to type (it never presses Return), pressKeys for keys like command+s or return. For a task with several steps, do them in order and stop if one fails." : "and say you can point but not click until they turn on Click and type for you in Settings > Advanced."
+            s += " Never type or read passwords. Only say a step worked if the tool says so."
+        } else {
+            s += " You can't see or click things on their screen unless they turn on Read what's on screen in Settings > Advanced."
+        }
+        if Reach.canSwitch { s += " Use windows to switch to, hide, quit or arrange apps." }
+        if Reach.canAct, !Lessons.saved().isEmpty { s += " Use lessons for tasks they taught you." }
+        return s
+    }
+
+    private func askServer(_ text: String, _ picture: CGImage?, _ system: String?, _ hands: [any Tool], _ onText: (String) -> Void) async throws -> String {
         var messages = history + [message(text, picture)]
         if let system { messages.insert(["role": "system", "content": system], at: 0) }
         var body: [String: Any] = ["messages": messages, "stream": true]
@@ -269,8 +296,45 @@ final class Chat {
         request.httpMethod = "POST"
         request.timeoutInterval = 180 // big local models take a while to load
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        if !hands.isEmpty { body["tools"] = try ServerHands.described(hands) }
 
+        // Look, act, check: until it answers without asking for another step.
+        var unchecked = false // did something since she last looked
+        for _ in 0..<ServerHands.maxRounds {
+            body["messages"] = messages
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            // What it says before looking isn't shown yet: it may be wrong.
+            let (said, calls) = try await readAnswer(request, unchecked ? { _ in } : onText)
+            if calls.isEmpty || hands.isEmpty {
+                guard unchecked else { return said }
+                guard let seen = await ServerHands.look() else { onText(said); return said }
+                unchecked = false
+                messages += [["role": "assistant", "content": said], ["role": "user", "content": ServerHands.checkFirst(seen)]]
+                continue
+            }
+            messages.append(["role": "assistant", "content": said.isEmpty ? NSNull() : said as Any, "tool_calls": calls.map {
+                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments.isEmpty ? "{}" : $0.arguments]] as [String: Any]
+            }])
+            onText("") // so what she's doing shows in place of what she said on the way
+            for c in calls {
+                try Task.checkCancellation()
+                let result = await ServerHands.run(c, hands)
+                ServerHands.trace?("\(c.name) \(c.arguments) -> \(result)")
+                unchecked = !c.isLooking
+                try Task.checkCancellation()
+                // Escape or a click on her: done, without asking the model what it thinks of that.
+                if Reach.busy, Reach.stopped { onText("Okay, I stopped."); return "Okay, I stopped." }
+                messages.append(["role": "tool", "tool_call_id": c.id, "content": result])
+            }
+        }
+        let enough = "That took more steps than I allow myself, so I stopped partway. Have a look at how far I got."
+        onText(enough)
+        return enough
+    }
+
+    /// One answer from the server: its words, and any steps it wants taken.
+    private func readAnswer(_ request: URLRequest, _ onText: (String) -> Void) async throws -> (String, [ServerHands.Call]) {
+        var calls: [ServerHands.Call] = []
         let (lines, response) = try await Server.session.bytes(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             var said = ""
@@ -288,6 +352,7 @@ final class Chat {
             if let problem = Server.complaint(json) { throw PetProblem(errorDescription: problem) }
             let choice = (d["choices"] as? [[String: Any]])?.first
             let delta = choice?["delta"] as? [String: Any], said = d["message"] as? [String: Any]
+            if let more = delta?["tool_calls"] as? [[String: Any]] { ServerHands.add(more, to: &calls) }
             let piece = delta?["content"] as? String ?? said?["content"] as? String ?? ""
             // Ollama sends reasoning as "thinking"; OpenAI-style servers as "reasoning_content" or "reasoning".
             let reasoning = said?["thinking"] as? String ?? delta?["reasoning_content"] as? String ?? delta?["reasoning"] as? String ?? ""
@@ -297,7 +362,9 @@ final class Chat {
             let shown = Self.withoutThinking(raw)
             if !shown.isEmpty { onText(shown) } else if raw.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<think>") { ponder() }
         }
-        return Self.withoutThinking(raw)
+        // Some servers leave out the ids, which the results have to name.
+        for i in calls.indices where calls[i].id.isEmpty { calls[i].id = "step-\(i)-\(UUID().uuidString.prefix(8))" }
+        return (Self.withoutThinking(raw), calls.filter { !$0.name.isEmpty })
     }
 
     static let thinkingLine = "Let me think about that…"
@@ -410,7 +477,13 @@ enum Server {
         struct List: Decodable { struct M: Decodable { let id: String }; let data: [M] }
         var r = URLRequest(url: try url(address, "models"))
         r.timeoutInterval = 10
-        if let key = Keychain.read(), !key.isEmpty { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        if let key = Keychain.read(), !key.isEmpty {
+            // Claude's chat address takes the key the usual way, but its list of models wants it like this.
+            if r.url?.host() == "api.anthropic.com" {
+                r.setValue(key, forHTTPHeaderField: "x-api-key")
+                r.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            } else { r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        }
         let (d, response) = try await session.data(for: r)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw PetProblem(errorDescription: complaint(String(decoding: d.prefix(2000), as: UTF8.self)) ?? "The server didn't list its models.")

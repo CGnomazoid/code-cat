@@ -305,7 +305,11 @@ struct ReadPageTool: Tool {
     func call(arguments: Arguments) async throws -> String { await read(arguments.url) }
 
     func read(_ address: String) async -> String {
-        guard let u = URL(string: address), log.isAllowed(u) else { return "That page isn't from your search results, so it wasn't read. If they want it opened, use macAction with openWebsite; don't tell them to do it themselves." }
+        guard let u = URL(string: address), log.isAllowed(u) else {
+            // "Read my screen" sometimes lands here.
+            if let window = await Reach.readInstead(log) { return window }
+            return "That page isn't from your search results, so it wasn't read. If they want it opened, use macAction with openWebsite; don't tell them to do it themselves."
+        }
         log.onLooking("Reading \(u.host()?.replacingOccurrences(of: "www.", with: "") ?? "the page")…")
         guard let text = await PageReader.text(of: u), text.count > 80 else { return "That page couldn't be read. Try another result." }
         log.cite(u.host()?.replacingOccurrences(of: "www.", with: "") ?? "The page", u)

@@ -47,7 +47,7 @@ if (( ! $#want )); then
     case $f in
       Sources/(Bar|Brain|Brand|Screenshot|VoiceMode).swift|Resources/assistant-icons/*) want+=(bar) ;;
       Sources/(Pet|Sprites).swift|Resources/spritesheet.png) want+=(bar pet) ;;
-      Sources/(Petting|Hand).swift|Resources/(petting|moments|turns|hand-mask).png) want+=(pet) ;;
+      Sources/(Petting|Hand|Tiny).swift|Resources/(petting|moments|turns|hand-mask).png) want+=(pet) ;;
       Sources/Toys.swift) want+=(toys) ;;
       Sources/Life.swift) want+=(alerts pet) ;;
       Sources/(Calls|Music|AppleMusic).swift|Resources/phone*) want+=(calls) ;;
