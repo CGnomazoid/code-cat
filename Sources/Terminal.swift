@@ -369,7 +369,8 @@ struct TerminalTool: Tool {
     }
     func call(arguments: Arguments) async throws -> String {
         let r = try await go(arguments.command)
-        if Terminal.testHome != nil { Terminal.heard.append((arguments.command, r)) }
+        // The model can call it twice at once, so this is added to in one place.
+        if Terminal.testHome != nil { await MainActor.run { Terminal.heard.append((arguments.command, r)) } }
         return r
     }
 
