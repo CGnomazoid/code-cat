@@ -45,7 +45,7 @@ extension Pet {
             guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 play(.sad)
                 return say(canExplain ? "I couldn't read anything in that window." : "I can't read windows yet. Turn on Read what's on screen in Settings > Advanced, and I'll explain them for you.",
-                           offers: canExplain ? [] : [.init(title: "Open Advanced") { [weak self] in self?.openAdvanced() }])
+                           offers: canExplain ? [] : [.init(title: "Open Advanced") { self.openAdvanced() }])
             }
             guard SystemLanguageModel.default.isAvailable else {
                 play(.sad)

@@ -2,7 +2,7 @@ import AppKit
 
 /// A glowing outline around the thing she's about to click or is showing you. It never takes a click.
 @MainActor
-final class Spotlight {
+final class PointRing {
     private lazy var panel: NSPanel = {
         let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         // Above open menus too, so a menu item can be shown.

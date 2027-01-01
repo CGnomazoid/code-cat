@@ -13,7 +13,7 @@ import Carbon.HIToolbox
 @MainActor
 enum Reach {
     weak static var pet: Pet?
-    static let spotlight = Spotlight()
+    static let spotlight = PointRing()
     static private(set) var stopped = false
     static private(set) var busy = false
     private static var steps = 0
