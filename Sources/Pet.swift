@@ -618,7 +618,7 @@ final class Pet: NSObject, NSWindowDelegate {
         bubble.open()
         play(.paw, loop: true)
         lookingShown = false
-        chat?.ask(context.map { text + "\n\n" + $0 } ?? text, picture: picture, as: sprites.name, onLooking: { [weak self] line in
+        chat?.ask(context.map { text + "\n\n" + $0 } ?? text, picture: picture, as: sprites.name, road: context == nil ? nil : .talk, onLooking: { [weak self] line in
             guard let self, self.pendingAction == nil, self.bubble.model.busy, self.bubble.model.answer.isEmpty || self.lookingShown else { return }
             self.lookingShown = true
             self.bubble.model.answer = line
