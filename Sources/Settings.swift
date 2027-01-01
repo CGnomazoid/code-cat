@@ -336,7 +336,7 @@ private struct AdvancedSettings: View {
                 Text("Right-click \(g.her) and choose Talk to, then ask, like \"open youtube.com\", \"play my Focus playlist\" or \"run Movie Night\". \(g.She) picks from a short list and says what \(g.she) did. Before running a shortcut, \(g.she) shows its name and waits for Do It, since a shortcut can do anything. Shortcuts must already be in your Shortcuts app. Nothing is deleted, sent or bought, unless one of your shortcuts does that. Checks like disk space and battery work even with this off.")
             }
             feature(.terminal, $terminal) {} footer: {
-                Text("Ask, like \"how big is my Documents folder?\" or \"find PDFs in Downloads\". Commands run in a sandbox that can't write, go online or start other programs. \(g.She) can't open hidden files, your Library folder or your photo library, where passwords and other apps' data are. \(g.She) uses Apple's model for this, so nothing leaves your Mac, and it can get a command wrong, so look at it before you choose Do It.")
+                Text("Ask, like \"how big is my Documents folder?\" or \"find PDFs in Downloads\". Commands run in a sandbox that can't write, go online or start other programs. \(g.She) can't open hidden files, your Library folder or your photo library, where passwords and other apps' data are. \(g.She) uses Apple's model for this, so nothing leaves your Mac, and it can get a command wrong, so look at it before you choose Run It.")
             }
             feature(.read, $read) {
                 if read { Toggle("Offer to explain a window when I drop \(g.her) on it", isOn: $offerExplain) }

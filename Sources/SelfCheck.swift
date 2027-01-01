@@ -499,11 +499,19 @@ extension Pet {
             expect("says why voice didn't start", anim == .sad && bubble.model.answer.contains("voice")); closeBubble()
             // A terminal command is shown whole, in code letters, and waits.
             bubble.open()
-            let may = Task { await confirmAction("Can I run this? It only looks.\n```\nfind ~/Downloads -iname \"*.zip\" | wc -l\n```") }
+            bubble.model.busy = true
+            let c = "find ~/Downloads -iname \"*.zip\" | wc -l", about = Terminal.explain((try? Terminal.parse(c)) ?? [])
+            let may = Task { await confirmAction("Can I run this command?", command: c, about: about, yes: "Run It") }
             try? await Task.sleep(for: .milliseconds(400))
-            expect("asks before a terminal command, with Do It and Not Now", bubble.model.answer.contains("find ~/Downloads") && bubble.model.offers.map(\.title) == ["Do It", "Not Now"])
+            expect("asks before a terminal command, with the whole command and a yes or no", bubble.model.question?.command == c && bubble.model.question?.yes == "Run It"
+                   && about == "Searches “Downloads” and the folders inside it for names like *.zip, then counts what it found. It can't change anything.")
             await picture(of: bubble.panel.contentView, dir + "/terminal-question.png")
-            pendingAction?(false); let ran = await may.value
+            bubble.panel.appearance = NSAppearance(named: .darkAqua); await picture(of: bubble.panel.contentView, dir + "/terminal-question-dark.png"); bubble.panel.appearance = nil
+            bubble.model.question?.answer(false); let ran = await may.value
+            let other = Task { await confirmAction("Run your shortcut “Movie Night”") }
+            try? await Task.sleep(for: .milliseconds(200)); await picture(of: bubble.panel.contentView, dir + "/action-question.png")
+            pendingAction?(false); _ = await other.value
+            expect("the question goes once it's answered", bubble.model.question == nil)
             expect("Not Now means no", !ran)
             chat = Chat(brain: .server, store: store); bubble.model.answer = "Half an ans"; bubble.model.busy = true; bubble.open()
             bubble.model.close()

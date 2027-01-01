@@ -128,7 +128,7 @@ extension Terminal {
         final class Seen: @unchecked Sendable { var asked: [String] = [], yes = false }
         let seen = Seen(), log = LookupLog(), tool = TerminalTool(gate: ActionGate { seen.asked.append($0); return seen.yes }, log: log, home: home)
         func call(_ c: String) async -> String { (try? await tool.call(arguments: .init(GeneratedContent(properties: ["command": c])))) ?? "stopped" }
-        let no = await call("ls ~/Desktop"); expect(no.contains("not now") && seen.asked == ["Can I run this? It only looks.\n```\nls ~/Desktop\n```"] && !log.hasReadFiles, "the exact command is shown, and Not Now runs nothing")
+        let no = await call("ls ~/Desktop"); expect(no.contains("not now") && seen.asked == ["ls ~/Desktop"] && !log.hasReadFiles, "the exact command is shown, and Not Now runs nothing")
         _ = await call("rm x"); expect(seen.asked.count == 1, "a refused command isn't even asked about")
         seen.yes = true
         let yes = await call("ls ~/Desktop"), web = await WebSearchTool(log: log).search("milk")
@@ -137,8 +137,6 @@ extension Terminal {
         expect(four.contains("enough") && five == "stopped", "it's told to stop after \(limit), then stopped")
         log.reset(); let none = await call("find ~ -iname \"zebra\""); expect(none.contains("printed nothing") && none.contains("*word*"), "a search that skipped private folders and found nothing says nothing matched")
         log.reset(); let again = await call("ls ~/Desktop"); expect(again.contains("notes.txt"), "a new question starts fresh")
-        let shown = String(BubbleMarkdown.render("Can I run this? It only looks.\n```\nfind ~/a_b_c -name \"*x*\"\n```").characters)
-        expect(shown.contains("find ~/a_b_c -name \"*x*\""), "her bubble shows every character of a command: \(shown.split(separator: "\n").last ?? "")")
         print(fails == 0 ? "\nAll fine." : "\nFAILED \(fails)")
         return fails == 0
     }

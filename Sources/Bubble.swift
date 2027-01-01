@@ -9,6 +9,9 @@ final class BubbleText {
     /// Things to click under what she says.
     struct Offer { let title: String; var stays = false; let act: () -> Void }
     var offers: [Offer] = []
+    /// She's waiting for a yes or no before doing something. Shown in place of her answer, with real buttons.
+    struct Question { let title: String; var command: String?; var about = ""; let yes: String; let answer: (Bool) -> Void }
+    var question: Question?
     /// Talking to the pet herself: what was said before, what was just asked, and the saved chats to pick from.
     var isPetChat = false
     var past: [PetChat.Turn] = []
@@ -47,7 +50,9 @@ struct BubbleView: View {
         let look = BubblePaint.shared.style.look(dark: scheme == .dark)
         VStack(alignment: .leading, spacing: 8) {
             let thinking = model.busy && model.answer.isEmpty, talk = !model.past.isEmpty || model.asked != nil
-            if thinking && !talk {
+            if let q = model.question {
+                QuestionView(question: q, look: look)
+            } else if thinking && !talk {
                 PixelDots().frame(height: 20, alignment: .bottom).accessibilityLabel("Thinking")
             } else {
                 ScrollView {
@@ -65,9 +70,9 @@ struct BubbleView: View {
                 ForEach(Array(model.offers.enumerated()), id: \.offset) { _, o in
                     Button(o.title) { if !o.stays { model.close() }; o.act() }.labelStyle(.titleOnly).underline()
                 }
-                if model.isPetChat { chatButtons }
+                if model.isPetChat, model.question == nil { chatButtons }
                 Spacer()
-                if !model.busy, model.problem == nil, !model.toCopy.isEmpty {
+                if !model.busy, model.question == nil, model.problem == nil, !model.toCopy.isEmpty {
                     Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(model.toCopy, forType: .string)
@@ -75,13 +80,13 @@ struct BubbleView: View {
                         Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                     }
                 }
-                Button(model.busy ? "Stop" : "Close", systemImage: "xmark") { model.close() }
+                if model.question == nil { Button(model.busy ? "Stop" : "Close", systemImage: "xmark") { model.close() } }
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
             .font(.system(size: 11, weight: .bold, design: .rounded))
             .foregroundStyle(Palette.color(look.softInk))
-            .frame(height: 14)
+            .frame(height: model.question == nil ? 14 : 0)
         }
         .padding(.init(top: 14, leading: 16, bottom: 12, trailing: 16))
         .frame(width: Self.width)
@@ -130,6 +135,59 @@ struct BubbleView: View {
             .fixedSize()
             .help("Past chats")
         }
+    }
+}
+
+/// What she wants to do, and a yes or no. A command sits in a box of its own, like a Terminal window, so it can't be taken for her words.
+private struct QuestionView: View {
+    let question: BubbleText.Question, look: BubbleArt.Look
+    var body: some View {
+        let ink = Palette.color(look.ink)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(question.title)
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .foregroundStyle(ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if let c = question.command {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Terminal command", systemImage: "terminal")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text(verbatim: c)
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(red: 0.09, green: 0.09, blue: 0.11), in: .rect(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.22)) }
+            }
+            if !question.about.isEmpty {
+                Text(question.about)
+                    .font(.system(size: 12.5, design: .rounded))
+                    .foregroundStyle(ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                button("Not Now", filled: false) { question.answer(false) }
+                button(question.yes, filled: true) { question.answer(true) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func button(_ title: String, filled: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(title)
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(Palette.color(filled ? look.fill[look.fill.count / 2] : look.ink))
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .background { if filled { Capsule().fill(Palette.color(look.ink)) } else { Capsule().fill(Palette.color(look.ink).opacity(0.16)) } }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
     }
 }
 

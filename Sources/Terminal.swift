@@ -6,7 +6,7 @@ import FoundationModels
 /// Every command passes three checks, each enough on its own to stop it changing something:
 /// 1. `parse`: only the programs in `programs`, only the options listed for each, at most three joined with |.
 ///    There is no shell, so ; && > $( ) and the like have no meaning, and they're refused anyway.
-/// 2. The person sees the exact command in her bubble and it waits for Do It.
+/// 2. The person sees the exact command in her bubble and it waits for Run It.
 /// 3. It runs in a macOS sandbox (`profile`) that can't write, use the network, start other programs, or open
 ///    hidden files or ~/Library, where keys, passwords and other apps' data are.
 /// It also gives up after `seconds`, keeps only the start of a long answer, and runs at most `limit` times per question.
@@ -161,6 +161,39 @@ enum Terminal {
                 i += 2
             } else { throw Refusal(why: "find can't be used with \(a.prefix(30)) here. It can only look.") }
         }
+    }
+
+    /// What a command does, in plain words for her question. Worked out from the command itself, never by the model.
+    static func explain(_ steps: [Step]) -> String {
+        guard let first = steps.first else { return "" }
+        func program(_ s: Step) -> String { s.path.split(separator: "/").last.map(String.init) ?? "" }
+        let words = first.words.map(\.text)
+        // The place is the last word that looks like one. In find it comes first.
+        let paths = words.filter { $0.hasPrefix("~") || $0.hasPrefix("/") || (!$0.hasPrefix("-") && $0.contains("/")) }
+        let path = (program(first) == "find" ? paths.first : paths.last) ?? ""
+        let place = ["~", "~/"].contains(path) ? "your home folder" : path.split(separator: "/").last.map { "“\($0)”" } ?? "the files it names"
+        let does = switch program(first) {
+        case "ls": "Lists what's in \(place)"
+        case "find": "Searches \(place) and the folders inside it" + (zip(words, words.dropFirst()).first { ["-name", "-iname"].contains($0.0) }.map { " for names like \($0.1)" } ?? "")
+        case "grep": "Looks for words in \(place)"
+        case "du": "Adds up how much space \(place) takes"
+        case "head", "tail": "Reads part of \(place)"
+        case "cat": "Reads \(place)"
+        case "wc": "Counts what's in \(place)"
+        case "file", "stat": "Checks the details of \(place)"
+        case "cal", "date": "Shows the date or a calendar"
+        default: "Looks something up on your Mac"
+        }
+        let then = steps.dropFirst().compactMap { s -> String? in
+            switch program(s) {
+            case "wc": "counts what it found"
+            case "head", "tail": "keeps only a few lines"
+            case "sort": "sorts it"
+            case "grep": "picks out the lines that match"
+            default: nil
+            }
+        }
+        return ([does] + then).joined(separator: ", then ") + ". It can't change anything."
     }
 
     // MARK: Names
@@ -349,7 +382,7 @@ struct TerminalTool: Tool {
         do { steps = try Terminal.parse(command) }
         catch let no as Terminal.Refusal { return "Nothing was run. \(no.why)" }
         if Terminal.testHome == nil, let r = await Reach.rehearsal { return r("terminal “\(command)”") }
-        guard await gate.confirm("Can I run this? It only looks.\n```\n\(command.trimmingCharacters(in: .whitespacesAndNewlines))\n```") else {
+        guard await gate.confirmCommand(command.trimmingCharacters(in: .whitespacesAndNewlines), Terminal.explain(steps)) else {
             return "They said not now, so nothing was run. Don't try again unless they ask."
         }
         log.readFiles()
