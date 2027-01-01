@@ -1,8 +1,8 @@
 """The five pets. Each draws itself sitting and facing you (`front`) and moving to the right (`side`)."""
 import math
 
-from draw import (LW, THIN, TAU, arm_end, blush, capsule, darker, ell, eye, head, hexc, lighter, line, mix,
-                  mouth, paint, place, poly, rot, rrect, smooth, stroke)
+from draw import (LW, THIN, TAU, arm_end, blush, capsule, darker, ell, eye, fold, head, held, hexc, lighter, line, mix,
+                  mouth, paint, place, poly, rot, rrect, smooth, stroke, upright)
 
 
 def turned(p, k=1.0):
@@ -178,10 +178,10 @@ class Fox:
         c.rotate(math.radians(tilt))
         # far legs
         for (hx, hy), off in (((-20, -30), math.pi + 0.7), ((20, -30), 0.7)):
-            a = math.sin(ph + off) * 0.85
-            self.leg(c, hx, hy, hx + 24 * math.sin(a), hy + 24 * math.cos(a), 7, near=False)
+            a, L = math.sin(ph + off) * 0.85 * (1 - p.tuck) + 0.3 * p.tuck, 24 - 5 * p.tuck
+            self.leg(c, hx, hy, hx + L * math.sin(a), hy + L * math.cos(a), 7, near=False)
         # tail streams out behind
-        a = math.sin(ph) * 8
+        a = math.sin(ph) * 8 + p.tail * 8
         pts = [rot(q, a, (-30, -36)) for q in [(-26, -40), (-46, -52), (-70, -50), (-80, -38), (-68, -30), (-46, -30), (-30, -30)]]
         c.new_path()
         smooth(c, pts)
@@ -211,11 +211,12 @@ class Fox:
         c.restore()
         # near legs
         for (hx, hy), off in (((-18, -28), math.pi), ((22, -28), 0)):
-            a = math.sin(ph + off) * 0.85
-            self.leg(c, hx, hy, hx + 24 * math.sin(a), hy + 24 * math.cos(a), 7.5)
+            a, L = math.sin(ph + off) * 0.85 * (1 - p.tuck), 24 - 5 * p.tuck
+            self.leg(c, hx, hy, hx + L * math.sin(a), hy + L * math.cos(a), 7.5)
         # head
         c.save()
-        c.translate(38, -58 + math.sin(ph * 2) * 1.2)
+        c.translate(38 + p.hx, -58 + p.hy + math.sin(ph * 2) * 1.2)
+        c.rotate(math.radians(p.tilt))
         for dx, near in ((-8, False), (4, True)):
             base = (dx, -14)
             col = self.OR if near else darker(self.OR, 0.12)
@@ -249,6 +250,11 @@ class Fox:
         smooth(c, [(28, 8), (32, 10), (36, 8)], closed=False)
         stroke(c, self.OUT, THIN)
         c.restore()
+
+    def carried(self, c, p):
+        size, grip, a = self.S * 0.9, (24, -47), -36 - 30 * p.hang
+        fold(c, p, self.OR, self.OUT)
+        held(c, self.side, upright(p, a, (24, -4), (38, -58), grip, size), grip, a, size, dx=-3)
 
 
 
@@ -487,7 +493,7 @@ class Robot:
         c.save()
         c.translate(0, -60 + math.sin(ph * 2) * 1.2)
         c.rotate(math.radians(math.sin(ph) * 2))
-        self.antenna(c, p.but(droop=-0.6 + 0.25 * math.sin(ph * 2)), -6, -64)
+        self.antenna(c, p.but(droop=(0.9 if p.tuck else -0.6) + 0.25 * math.sin(ph * 2)), -6, -64)
         c.new_path()
         ell(c, -26, -33, 8, 11)
         paint(c, self.TEAL, self.OUT)
@@ -507,6 +513,15 @@ class Robot:
             c.new_path(); rrect(c, 26, -24, 7, 3.5, 1.7); paint(c, (1.0, 0.55, 0.65), shade=0, alpha=0.65 * p.blush)
         self.screen_mouth(c, 20, -23, p)
         c.restore()
+
+    def carried(self, c, p):
+        # No scruff on a robot, so there's a handle on his back.
+        x, y = 96, 90
+        for col, w in ((self.OUT, 8), (self.METAL, 3.4)):
+            c.new_path()
+            smooth(c, [(x + 8, y - 4), (x - 8, y - 11), (x - 17, y - 2), (x - 8, y + 12), (x + 8, y + 14)], closed=False)
+            stroke(c, col, w)
+        held(c, self.side, p, (-27, -50), 2 + 6 * p.hang, self.S, shrink=0.92)
 
 
 
@@ -668,6 +683,10 @@ class Crab:  # noqa
         # Crabs walk sideways, so running is the front view, scuttling, eyes on the way ahead.
         self.front(c, p.but(view="front", dy=-abs(math.sin(p.phase * 2)) * 3, rot=math.sin(p.phase * 2) * 3, px=0.9, tx=0.3), phase=p.phase)
 
+    def carried(self, c, p):
+        # Held by the edge of his shell, claws and legs hanging.
+        held(c, self.front, p, (-35, -50), 25 + 10 * p.hang, self.S, shrink=0.81)
+
 
 
 # ======================================================================
@@ -784,11 +803,11 @@ class Axolotl:
         place(c, p.but(dy=p.dy + bob, dx=p.dx - 4), self.S * 0.84)
         # far legs
         for hx, off in ((-14, math.pi + 0.5), (22, 0.5)):
-            a = math.sin(ph + off) * 0.8
+            a = math.sin(ph + off) * 0.8 * (1 - p.tuck) + 0.3 * p.tuck
             c.new_path(); capsule(c, hx, -18, hx + 12 * math.sin(a), -18 + 12 * math.cos(a), 5.5, 5)
             paint(c, darker(self.PINK, 0.12), self.OUT, 2.6)
         # tail wiggles
-        w = math.sin(ph)
+        w = math.sin(ph) + p.tail
         pts = [(-24, -30), (-44, -34 + w * 3), (-64, -28 - w * 4), (-80, -36 - w * 6), (-74, -22 - w * 3), (-52, -16 + w * 3), (-26, -14)]
         c.new_path(); smooth(c, pts); paint(c, self.PINK, self.OUT)
         c.save(); c.new_path(); smooth(c, pts); c.clip()
@@ -802,11 +821,12 @@ class Axolotl:
         c.restore()
         c.new_path(); smooth(c, body); stroke(c, self.OUT, LW)
         for hx, off in ((-12, math.pi), (24, 0)):
-            a = math.sin(ph + off) * 0.8
+            a = math.sin(ph + off) * 0.8 * (1 - p.tuck)
             ex, ey = hx + 11 * math.sin(a), -16 + 10.5 * math.cos(a)
             c.new_path(); capsule(c, hx, -16, ex, ey, 6, 5.4); paint(c, self.PINK, self.OUT, 2.6)
         c.save()
-        c.translate(40, -36 + math.sin(ph * 2) * 1)
+        c.translate(40 + p.hx, -36 + p.hy + math.sin(ph * 2) * 1)
+        c.rotate(math.radians(p.tilt))
         for k, ang in enumerate((-30, -60, -92)):
             self.gill(c, -14, -12 + k * 6, ang + math.sin(ph * 2 + k) * 6, 18 - k * 2)
         hd = [(-26, -4), (-20, -22), (4, -28), (24, -20), (30, -4), (22, 10), (-4, 14), (-22, 8)]
@@ -819,6 +839,11 @@ class Axolotl:
         blush(c, 14, 3, 5, 3, p.blush + 0.2)
         c.new_path(); smooth(c, [(14, 6), (22, 8), (29, 4)], closed=False); stroke(c, self.OUT, THIN + 0.3)
         c.restore()
+
+    def carried(self, c, p):
+        size, grip, a = self.S * 0.84, (20, -36), -36 - 30 * p.hang
+        fold(c, p, self.PINK, self.OUT)
+        held(c, self.side, upright(p, a, (27, -2), (40, -36), grip, size), grip, a, size, dx=-4)
 
 
 # ======================================================================
@@ -932,7 +957,8 @@ class Duck:
             c.new_path(); line(c, [(fx * 0.6, -10), (fx, -2 - lift)], self.BEAK if near else darker(self.BEAK, 0.12), 3.2)
             self.foot(c, fx + 3, -lift, near)
         c.save()
-        c.translate(14, -60 + math.sin(ph * 2) * 1)
+        c.translate(14 + p.hx, -60 + p.hy + math.sin(ph * 2) * 1)
+        c.rotate(math.radians(p.tilt))
         self.tuft(c, p.but(droop=0.25 + 0.15 * math.sin(ph * 2)), -4, -22)
         c.new_path(); ell(c, 0, 0, 24, 23); paint(c, self.YEL, self.OUT)
         c.new_path(); smooth(c, [(16, 2), (30, -2), (40, 4), (30, 10), (16, 9)]); paint(c, self.BEAK, self.OUT, 2.6)
@@ -940,6 +966,11 @@ class Duck:
         eye(c, 9, -4, 6.6, p.but(px=0.8), self.IRIS, self.OUT, self.YEL, far=0.85)
         blush(c, 10, 8, 4.5, 2.8, p.blush + 0.1)
         c.restore()
+
+    def carried(self, c, p):
+        size, grip, a = self.S, (-7, -47), -6 - 22 * p.hang
+        fold(c, p, self.YEL, self.OUT)
+        held(c, self.side, upright(p, a, (27, -14), (14, -60), grip, size), grip, a, size)
 
 
 ALL = [Fox(), Robot(), Crab(), Axolotl(), Duck()]

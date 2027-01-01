@@ -64,6 +64,9 @@ class Pose:
     tear: bool = False
     sniff: float = 0      # nose twitch
     extra: float = 0      # each pet's own little thing
+    hang: float = 0       # carried: how far the body hangs, 0 level .. 1 straight down
+    sway: float = 0       # carried: swinging gently, degrees
+    fold: float = 1       # carried: the loose skin in the hand, 0 once it has let go
 
     def but(self, **k):
         return replace(self, **k)
@@ -297,3 +300,36 @@ def head(c, p, ax, ay):
     c.translate(ax + p.hx, ay + p.hy)
     c.rotate(math.radians(p.tilt))
     c.scale(p.hs, p.hs)
+
+
+SCRUFF = (96, 90)   # where the hand holds a carried pet in its cell. Same as Sprites.scruff in the app
+
+
+def held(c, draw, p, grip, angle, size, dx=0, shrink=1.0):
+    """Draws a whole view hanging from `grip`, a point on the pet, which ends up at SCRUFF. `size` and `dx` are the view's own
+    scale and shift. `shrink` is for a pet too big to hang in its cell."""
+    c.save()
+    c.translate(*SCRUFF)
+    c.rotate(math.radians(angle + p.sway))
+    c.scale(shrink, shrink)
+    c.translate(-(CW / 2 + dx + grip[0] * size), -(GROUND + grip[1] * size))
+    draw(c, p)
+    c.restore()
+
+
+def upright(p, angle, at, rest, grip, size):
+    """A pose whose head stays level, `at` pixels from the scruff, while the body turns under it. `rest` is the head's usual place."""
+    a = angle + p.sway
+    x, y = rot((at[0] / size, at[1] / size), -a)
+    return p.but(hx=grip[0] + x - rest[0], hy=grip[1] + y - rest[1], tilt=p.tilt - a)
+
+
+def fold(c, p, fill, out):
+    """The skin of the neck, pulled up a little into the pinch. Drawn first, so the body covers its foot."""
+    if not p.fold:
+        return
+    x, y = SCRUFF
+    c.new_path()
+    smooth(c, [(x - 9, y + 16), (x - 18, y + 1), (x - 18, y - 11), (x - 9, y - 13), (x, y - 7), (x + 8, y + 2), (x + 14, y + 20)])
+    paint(c, fill, out, shade=0.05)
+    line(c, [(x - 8, y), (x - 10, y + 9)], out, 1.4, alpha=0.5)

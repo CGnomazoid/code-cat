@@ -4,6 +4,7 @@ import AppKit
 /// Rows of a pet sheet, top to bottom. The sheet is 8 columns of 192x208 cells.
 /// Rows 9 and 10, when present, are sixteen gaze directions clockwise from straight up.
 /// Full sheets add four rows of turns, three rows for grooming, yawning and sleep, and one for being carried.
+/// Sheets with 12 rows are the first 11 and the carried one. The five pets that come with the app are like that.
 /// ChatGPT's version 3 sheets have 17 rows: four frames per animation, a neutral gaze pose in row 0
 /// column 6, and six more running directions at the end, which aren't used here.
 enum Anim: Int, CaseIterable {
@@ -98,7 +99,7 @@ final class Sprites {
 
     init(picture: Data, name: String) throws {
         self.name = name
-        let (cells, filled) = try Self.cut(CGImageSourceCreateWithData(picture as CFData, nil), rows: [19, 18, 17, 11, 9])
+        let (cells, filled) = try Self.cut(CGImageSourceCreateWithData(picture as CFData, nil), rows: [19, 18, 17, 12, 11, 9])
         frames = cells
         hasGaze = cells.count >= 11 && filled[9...10].joined().allSatisfy { $0 }
         // Rows can be shorter than eight frames; the rest of the row is empty.
@@ -111,7 +112,7 @@ final class Sprites {
                 moments = Array(cells[15...17])
             }
         }
-        if frames.count == 19, filled[18].allSatisfy({ $0 }) { carried = cells[18] }
+        if [12, 19].contains(frames.count), filled[frames.count - 1].allSatisfy({ $0 }) { carried = cells[frames.count - 1] }
         if isVersion3 {
             counts = filled.map { ($0.prefix(4).lastIndex(of: true) ?? -1) + 1 }
             if filled[0][6] { neutral = cells[0][6] }

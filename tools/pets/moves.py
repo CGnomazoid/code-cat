@@ -76,6 +76,13 @@ def gaze():
     return out
 
 
+def carried():
+    """Held by the scruff: lifted, six that loop, then let go. The hand isn't drawn; the app adds it."""
+    calm = BASE.but(view="carried", eyes="open", mouth="smile", tuck=1)
+    loop = [calm.but(hang=1, sway=3 * math.sin(i / 6 * TAU), tail=math.sin(i / 6 * TAU - 1.1), tilt=1.5 * math.sin(i / 6 * TAU)) for i in range(6)]
+    return [calm] + loop + [calm.but(fold=0, tilt=3)]
+
+
 def rows():
     g = gaze()
-    return [idle(), run(), None, wave(), jump(), sad(), waiting(), paw(), curious(), g[:8], g[8:]]
+    return [idle(), run(), None, wave(), jump(), sad(), waiting(), paw(), curious(), g[:8], g[8:], carried()]

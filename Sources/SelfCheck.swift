@@ -1246,12 +1246,15 @@ extension Pet {
         expect("with Reduce Motion she doesn't swing", still2 && grip.isHidden)
         calm = { false }; isCalm = false
 
-        // A full sheet has the row; older ones hang in their jump.
-        for p in [astra.plain()] + PetShelf.builtIn().compactMap({ try? PetShelf.open($0) }) {
+        // The pets that come with the app have the row; older sheets hang in their jump, with the hand behind them.
+        let others = PetShelf.builtIn().compactMap { try? PetShelf.open($0) }
+        expect("all five extra pets have their own carried frames", others.count == 5 && others.allSatisfy { $0.carried.count == 8 && $0.hasGaze })
+        for p in [astra.plain()] + others {
             sprites = p
             p.paint(.medium)
             sit(); cat.onDown(); cat.onDrag(); step(8); still()
-            expect("\(p.name) is picked up too, without the carried row", p.carried.isEmpty && !grip.isHidden && (cat.layer?.sublayers.map { $0.firstIndex(of: grip)! < $0.firstIndex(of: sprite)! } ?? false) && carry != nil)
+            let layers = cat.layer?.sublayers ?? [], behind = (layers.firstIndex(of: grip) ?? 0) < (layers.firstIndex(of: sprite) ?? 0)
+            expect("\(p.name) is picked up too, \(p.carried.isEmpty ? "without the carried row" : "held in front")", !grip.isHidden && behind == p.carried.isEmpty && carry != nil)
             cat.onUp(true); step(30)
         }
         let big = CGSize(width: 1536, height: 19 * 208)

@@ -29,7 +29,7 @@ from draw import CH, CW
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-ROWS = 11
+ROWS = 12   # the twelfth is being carried
 # Names and speeds of the rows, as in Sources/Sprites.swift
 MOVES = ["idle", "run-right", "run-left", "wave", "jump", "sad", "waiting", "paw", "curious"]
 FRAME_TIME = [0.11, 0.08, 0.08, 0.15, 0.10, 0.15, 0.16, 0.16, 0.17]
@@ -42,7 +42,7 @@ def cell(pet, pose, mirror=False):
     if mirror:
         c.translate(CW, 0)
         c.scale(-1, 1)
-    (pet.side if pose.view == "side" else pet.front)(c, pose)
+    {"side": pet.side, "carried": pet.carried}.get(pose.view, pet.front)(c, pose)
     s.flush()
     return to_pil(s)
 
@@ -70,7 +70,7 @@ def sheet(pet):
 def check(im):
     """The same checks Code Cat makes when it opens a sheet, so a mistake shows up here first."""
     w, h = im.size
-    assert (w, h) == (1536, 2288), (w, h)
+    assert (w, h) == (1536, 2496), (w, h)
     a = im.getchannel("A").load()
     solid = 0
     counts = []
@@ -182,10 +182,10 @@ def contact(sheets, path):
     """Every pet's sheet at half size, on a soft background, with Astra first for comparison."""
     astra = Image.open(os.path.join(REPO, "Resources", "spritesheet.png")).convert("RGBA")
     ims = [astra] + list(sheets.values())
-    w, h = 768, 1144
+    w, h = 768, 1248
     out = Image.new("RGBA", (w * len(ims) + 20 * (len(ims) + 1), h + 40), (246, 236, 224, 255))
     for i, im in enumerate(ims):
-        out.alpha_composite(im.resize((w, h), Image.LANCZOS), (20 + i * (w + 20), 20))
+        out.alpha_composite(im.resize((w, im.height // 2), Image.LANCZOS), (20 + i * (w + 20), 20))
     out.convert("RGB").save(path, optimize=True)
 
 
