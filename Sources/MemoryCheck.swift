@@ -28,7 +28,7 @@ extension Memories {
             ("what do you remember about me?", .list), ("What do you know about me", .list), ("show me everything you remember", .list), ("can you tell me what you remember about me?", .list),
             ("what do you know about cats", nil), ("what do you know", nil),
             ("forget my sister", .forget("my sister")), ("Forget that I'm vegan", .forget("I'm vegan")), ("please forget about my birthday.", .forget("my birthday")), ("forget where I live", .forget("where I live")),
-            ("forget everything", .forgetAll), ("forget everything you know about me", .forgetAll), ("forget it", nil), ("forget that, what's 2 plus 2?", nil), ("forget the last question", nil), ("I always forget my keys", nil),
+            ("forget everything", .forgetAll), ("forget everything you know about me", .forgetAll), ("forget it", nil), ("forget that, what's 2 plus 2?", nil), ("forget the last question", nil), ("I always forget my keys", nil), ("make a note that the wifi is on the fridge", nil),
         ]
         for (s, want) in asks { let got = request(s); expect(got == want, "“\(s)” \(got == want ? "" : "-> \(got.map { "\($0)" } ?? "nil")")") }
 

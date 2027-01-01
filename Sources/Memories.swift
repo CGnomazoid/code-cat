@@ -199,7 +199,7 @@ final class Memories {
             guard what.count <= 80, !has(s, "\\?"), has(what, "^(?:my|our|i|i'm|i've|the|where i|what i|how i|who|we)\\b"), !has(what, "^the (?:last|first|previous|question|whole)") else { return nil }
             return .forget(what)
         }
-        guard let m = match(s, "^(?:(?:can|could|would|will) you )?(?:please )?(?:always )?(remember|don'?t (?:ever )?forget|keep in mind|make a note|take a note|note)(?: (that|this|down|for (?:me|later|next time)))*[:,]? (.+)$") else { return nil }
+        guard let m = match(s, "^(?:(?:can|could|would|will) you )?(?:please )?(?:always )?(remember|don'?t (?:ever )?forget|keep in mind)(?: (that|this|down|for (?:me|later|next time)))*[:,]? (.+)$") else { return nil }
         let rest = m[3].hasSuffix("?") && !m[3].dropLast().contains(where: { ".!?,;".contains($0) }) && has(s, "^(?:can|could|would|will) ") ? String(m[3].dropLast()) : m[3]
         // "Remember when we…", "remember to buy milk" and "note the time" aren't about them.
         guard !has(rest, "^(?:when|how|what|who|why|where|the time|to (?!call me))\\b") else { return nil }
