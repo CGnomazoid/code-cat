@@ -112,7 +112,9 @@ enum MacActions {
     static func asksForOne(_ s: String) -> Bool {
         let patterns = [
             "^(?:set|start|make|give me|put on|cancel|stop|delete|clear|turn off) (?:a |an |the |my |all (?:the |my )?)?(?:[a-z0-9]+ ){0,3}(?:timers?|alarms?|reminders?)\\b",
-            "^(?:timer|alarm)\\b", "^remind me\\b", "^(?:in .{1,30} )remind me\\b", "^wake me\\b", "how (?:long|much time) .{0,20}(?:timer|alarm)",
+            "^(?:timer|alarm)\\b",
+            "^(?:start|begin|set|do|end|stop|cancel) (?:a |an |the |my )?(?:[a-z0-9]+ ){0,3}(?:focus (?:session|time|timer)|pomodoro)", "^(?:start |do )?(?:a )?pomodoro\\b",
+            "^focus(?: (?:with me|for|on|time|session|mode for)\\b.*)?$", "^(?:stop|end|done) focusing\\b", "^(?:keep me company|stay with me) (?:while|for)\\b", "^remind me\\b", "^(?:in .{1,30} )remind me\\b", "^wake me\\b", "how (?:long|much time) .{0,20}(?:timer|alarm)",
             "^google (?!(?:how|what|whats|who|whos|when|where|why|is|are|does|do|did|if|whether)\\b)\\w", "^(?:search|look) .{0,60}\\b(?:on youtube|online|on the web|on google)$", "^(?:search|look on|look up on) (?:on )?(?:youtube|google|the web)\\b", "^youtube \\w",
             "^(?:directions|navigate|route) (?:to|from)\\b", "^(?:get|give me|show me) directions\\b",
             "^(?:take|grab|capture|snap) .{0,12}(?:screenshot|screen shot|picture of (?:my |the )?screen)",
@@ -580,10 +582,11 @@ extension MacActions {
         expect(noteScript("say \"hi\" \\ <b>\nbye") == "tell application \"Notes\" to make new note with properties {body:\"say \\\"hi\\\" \\\\ &lt;b&gt;<br>bye\"}", "a note's words can't end the script")
         print("\n== Which way they go")
         for said in ["set a timer for 10 minutes", "remind me to call Sam in an hour", "cancel the timer", "how long is left on my timer", "google cheap flights",
-                     "search youtube for banana bread", "directions to the nearest pharmacy", "take a screenshot", "make a note that the wifi is on the fridge", "lock my screen", "unmute"] {
+                     "search youtube for banana bread", "directions to the nearest pharmacy", "take a screenshot", "make a note that the wifi is on the fridge", "lock my screen", "unmute",
+                     "start a focus session", "focus for 25 minutes", "stop focusing"] {
             expect(Router.plan(said) == .go([.init(road: .screen, text: said)]), "\(said): does it")
         }
-        for said in ["how do I set a timer on my iPhone", "what time is it", "is my internet working", "how do I take a screenshot"] {
+        for said in ["how do I set a timer on my iPhone", "what time is it", "is my internet working", "how do I take a screenshot", "how do I focus better"] {
             if case .go(let steps) = Router.plan(said) { expect(steps.map(\.road) == [.talk], "\(said): answers") } else { expect(true, "\(said): left to the model") }
         }
         print(fails == 0 ? "All fine." : "\(fails) FAILED")
