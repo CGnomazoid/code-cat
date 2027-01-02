@@ -124,6 +124,19 @@ enum MacActions {
         return patterns.contains { s.range(of: $0, options: .regularExpression) != nil }
     }
 
+    /// Whether a ready-made action does this, so there's nothing to look for in the window. Only what's switched on counts.
+    /// In the app that keeps such things (an alarm with Clock in front, a note with Notes), the request is about that app.
+    @MainActor static func hasOwnWay(_ said: String) -> Bool {
+        let s = Router.plain(said)
+        func has(_ p: String) -> Bool { s.range(of: p, options: .regularExpression) != nil }
+        let front = Reach.stage?.window.app ?? AX.frontApp()?.bundleIdentifier ?? ""
+        for (word, apps) in [("note", ["Notes", "com.apple.Notes"]), ("alarms?", ["Clock", "com.apple.clock"]), ("reminders?", ["Reminders", "com.apple.reminders"])]
+            where apps.contains(front) && has("\\b\(word)\\b") { return false }
+        guard asksForOne(s) || has("^turn (?:it|this|that) (?:up|down)\\b|\\b(?:louder|quieter|too (?:loud|quiet))\\b") else { return false }
+        // Timers, reminders and focus sessions need no switch.
+        return has("\\b(?:timers?|alarms?|reminders?|remind me|wake me|focus|focusing|pomodoro|keep me company|stay with me)\\b") || Reach.rehearsal != nil || Advanced.isOn(.actions, Reach.pet?.store ?? .standard)
+    }
+
     // MARK: Actions
 
     enum Kind: String { case openApp, openWebsite, openSettings, showFolder, darkMode, lightMode, setVolume, mute, playMusic, pauseMusic, nextTrack, previousTrack, runShortcut,
@@ -580,6 +593,15 @@ extension MacActions {
         }
         expect(search("  ") == nil && mapsLink("") == nil, "nothing to look for, no plan")
         expect(noteScript("say \"hi\" \\ <b>\nbye") == "tell application \"Notes\" to make new note with properties {body:\"say \\\"hi\\\" \\\\ &lt;b&gt;<br>bye\"}", "a note's words can't end the script")
+        print("\n== What needs no looking in the window")
+        Reach.rehearsal = { _ in "" }   // as with everything switched on
+        for (said, app, own) in [("set a timer for 10 minutes", "Mail", true), ("start a focus session", "Notes", true), ("take a screenshot", "Safari", true), ("google cheap flights", "Safari", true), ("turn it up", "Mail", true),
+                                 ("please make a note that the wifi is on the fridge", "Mail", true), ("make a note that says buy milk", "Notes", false), ("turn off my 6:00 AM alarm", "Clock", false), ("set an alarm for 7", "Mail", true),
+                                 ("delete the stamps reminder", "Reminders", false), ("archive this email", "Mail", false), ("turn on night shift", "System Settings", false), ("focus the search box", "Safari", false)] {
+            Reach.stage = ClickTest.Stage(.init(app: app, controls: [], asks: []), .first)
+            expect(hasOwnWay(said) == own, "\(said), in \(app): \(own ? "a ready-made action" : "steps in the app")")
+        }
+        Reach.stage = nil; Reach.rehearsal = nil
         print("\n== Which way they go")
         for said in ["set a timer for 10 minutes", "remind me to call Sam in an hour", "cancel the timer", "how long is left on my timer", "google cheap flights",
                      "search youtube for banana bread", "directions to the nearest pharmacy", "take a screenshot", "make a note that the wifi is on the fridge", "lock my screen", "unmute",

@@ -64,6 +64,9 @@ enum Router {
         return t
     }
 
+    /// The request as the rules see it: lower case, no punctuation, no politeness.
+    @MainActor static func plain(_ said: String) -> String { bare(words(said), name: Reach.pet?.sprites.name ?? "") }
+
     private static let place = "downloads?(?: folder)?|desk ?top|documents?(?: folder)?|home folder|pictures folder|movies folder|music folder|trash|usb(?: stick| drive)?|external drive"
     private static let fileWord = "file[sz]?|folders?|subfolders?|director(?:y|ies)|pdfs?|zips?|dmgs?|jpe?gs?|pngs?|mp3s?|mp4s?|docx?|xlsx?|csvs?|txt|spreadsheets?|screenshots?|installers?|[a-z0-9_-]+\\.(?:txt|md|pdf|csv|docx?|xlsx?|pages|numbers|key|jpe?g|png|heic|mov|mp4|mp3|zip|dmg|py|js|swift|json|html|log)|~/\\S*"
     /// Things people keep that are usually files. Only with a word that says they're looking for it on this Mac.

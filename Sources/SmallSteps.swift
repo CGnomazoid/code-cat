@@ -24,7 +24,7 @@ enum SmallSteps {
 
     /// Nil when nothing here is a step in an app, and then she goes on with her usual tools.
     static func run(_ said: String, _ log: LookupLog?) async -> String? {
-        guard isOn, Reach.canAct, Reach.stage != nil || Reach.rehearsal == nil, worthTrying(said) else { return nil }
+        guard isOn, Reach.canAct, Reach.stage != nil || Reach.rehearsal == nil, worthTrying(said), !MacActions.hasOwnWay(said) else { return nil }
         Choices.forget()
         plan = ""
         defer { plan = "" }
