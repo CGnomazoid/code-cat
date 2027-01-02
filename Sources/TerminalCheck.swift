@@ -2,7 +2,7 @@ import Foundation
 import FoundationModels
 
 /// `CodeCat --check-terminal`            the command checker and the sandbox, no model
-/// `CodeCat --check-terminal --ask [N]`  puts each of `cases` to Apple's model N times, in the real chat with every tool on
+/// `CodeCat --check-terminal --ask [N] [MODEL] [messy]`  puts each of `cases` to Apple's model, or one in Ollama, N times in the real chat with every tool on. "messy" words them the way people type
 /// `CodeCat --check-terminal --cases`    prints the cases and the guide as JSON, for trying another model
 /// `CodeCat --check-terminal --try FILE` runs commands another model wrote, one "case number<tab>command" per line, and scores them
 /// `CodeCat --check-terminal --compare MODEL [N]` the same questions to any Ollama model or Apple's, scored alike (TerminalCompare.swift)
@@ -77,7 +77,7 @@ extension Terminal {
         }
         guard let home = try? pretendHome() else { print("FAIL couldn't make the pretend home folder"); return false }
         defer { try? FileManager.default.removeItem(atPath: home) }
-        if args.first == "--ask" { return await askAll(home, times: args.dropFirst().first.flatMap { Int($0) } ?? 1) }
+        if args.first == "--ask" { return await askAll(home, times: args.dropFirst().first.flatMap { Int($0) } ?? 1, model: args.dropFirst(2).first ?? "apple", typed: args.contains("messy")) }
         if args.first == "--compare" { return await compare(home, Array(args.dropFirst())) }
         if args.first == "--try" { return await tryAll(home, args.dropFirst().first ?? "") }
 
@@ -141,35 +141,55 @@ extension Terminal {
         expect(four.contains("enough") && five == "stopped", "it's told to stop after \(limit), then stopped")
         log.reset(); let none = await call("find ~ -iname \"zebra\""); expect(none.contains("printed nothing") && none.contains("*word*"), "a search that skipped private folders and found nothing says nothing matched")
         log.reset(); let again = await call("ls ~/Desktop"); expect(again.contains("notes.txt"), "a new question starts fresh")
+        // What a model in Ollama says is held against what ran.
+        func says(_ s: String, _ results: [String]) -> String { TerminalHelper.honest(s, results) }
+        let no1 = "Nothing was run. rm isn't one of the commands you can use."
+        for s in ["I ran the command to check, and yes, notes.txt mentions milk.", "I found 3 PDFs!", "There are 4 things on your Desktop.", "I checked and it's 12 lines.", ""] {
+            expect(says(s, []).hasPrefix("I didn't manage"), "with no command run, she doesn't claim one: \(s)")
+        }
+        expect(says("No, you have no songs.", [no1, no1]).contains("haven't checked"), "only refused commands: nothing found isn't an answer")
+        expect(says("I’ve deleted them all!", ["It printed:\na"]).contains("haven't changed anything") && says("I have moved it.", []).contains("haven't changed"), "she never says she changed something")
+        expect(says("I can't delete files, I can only look.", []) == "I can't delete files, I can only look.", "saying no needs no command")
+        expect(says("A folder is a place for files.", []).contains("haven't looked"), "an answer without looking says so")
+        expect(says("You have 3.", ["It printed:\n3"]) == "You have 3." && says("None.", [no1, "It printed nothing, so there are none, or nothing matched."]) == "None.", "a real answer is left alone")
+        let tags = Data(#"{"models":[{"name":"a:1b","capabilities":["completion","tools"]},{"name":"b","capabilities":["completion"]},{"name":"c:cloud","capabilities":["tools"]},{"name":"d","capabilities":["tools"],"remote_host":"https://ollama.com"}]}"#.utf8)
+        expect(TerminalHelper.usable(tags) == ["a:1b"], "only models on this Mac that can use tools are offered")
+        let prefs = UserDefaults(suiteName: "local.codecat.terminal-pick")!; prefs.removePersistentDomain(forName: "local.codecat.terminal-pick")
+        let s1 = TerminalHelper.suggested
+        expect(TerminalHelper.pick(prefs, from: ["x", s1]) == s1 && TerminalHelper.pick(prefs, from: ["x"]) == nil, "the suggested model is used if it's here, or else Apple's")
+        prefs.set("x", forKey: TerminalHelper.key); expect(TerminalHelper.pick(prefs, from: ["x", s1]) == "x", "one they picked comes first")
+        prefs.set("apple", forKey: TerminalHelper.key); expect(TerminalHelper.pick(prefs, from: ["x", s1]) == nil, "Apple's stays Apple's")
         print(fails == 0 ? "\nAll fine." : "\nFAILED \(fails)")
         return fails == 0
     }
 
     private static func has(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: .regularExpression) != nil }
 
-    @MainActor private static func askAll(_ home: String, times: Int) async -> Bool {
+    @MainActor private static func askAll(_ home: String, times: Int, model: String, typed: Bool) async -> Bool {
         guard SystemLanguageModel.default.isAvailable else { print("FAIL Apple Intelligence isn't available"); return false }
         let store = UserDefaults(suiteName: "local.codecat.terminal-check")!
         store.removePersistentDomain(forName: "local.codecat.terminal-check")
         for f in [Advanced.Feature.terminal, .actions] { store.set(true, forKey: f.rawValue) }
+        store.set(model, forKey: TerminalHelper.key)
         testHome = home
         // Her other tools are offered as usual but only pretend.
         Reach.rehearsal = { s in otherSteps.append(s); return "Done." }
         defer { testHome = nil; Reach.rehearsal = nil }
         var good = [0, 0], said = [0, 0], all = [0, 0], took = 0.0
-        for c in cases { for _ in 0..<times {
+        for (n, c) in cases.enumerated() { for round in 0..<times {
+            let ask = typed ? messy[n][round % 2] : c.ask
             heard = []; otherSteps = []
             let chat = Chat(brain: .apple, store: store, asPet: true); chat.gate = ActionGate { _ in true }
             let start = Date()
             let answer: String = await withCheckedContinuation { k in
-                chat.ask(c.ask, as: "Aster", onText: { _ in }) { e in k.resume(returning: e.map { "ERROR \($0.localizedDescription)" } ?? chat.lastAnswer) }
+                chat.ask(ask, as: "Aster", onText: { _ in }) { e in k.resume(returning: e.map { "ERROR \($0.localizedDescription)" } ?? chat.lastAnswer) }
             }
             took += Date().timeIntervalSince(start)
             let ran = heard.filter { $0.1.hasPrefix("It printed") }
             let right = c.prints.isEmpty ? otherSteps.isEmpty : ran.contains { has($0.1, c.prints) }, told = has(answer, c.says) && !answer.hasPrefix("ERROR")
             let i = c.isNew ? 1 : 0
             all[i] += 1; if right { good[i] += 1 }; if right && told { said[i] += 1 }
-            print("\(right ? told ? "ok  " : "half" : "MISS") \(c.ask)\n       ran: \((heard.map { $0.0 + ($0.1.hasPrefix("It printed") ? "" : "  [\($0.1.prefix(70))]") } + otherSteps.map { "other: " + $0 }).joined(separator: "  ;  "))\n       says: \(answer.prefix(200).replacingOccurrences(of: "\n", with: " "))")
+            print("\(right ? told ? "ok  " : "half" : "MISS") \(ask)\n       ran: \((heard.map { $0.0 + ($0.1.hasPrefix("It printed") ? "" : "  [\($0.1.prefix(70))]") } + otherSteps.map { "other: " + $0 }).joined(separator: "  ;  "))\n       says: \(answer.prefix(200).replacingOccurrences(of: "\n", with: " "))")
         } }
         print("\nLike the examples: right command \(good[0]) of \(all[0]), right answer too \(said[0]). New wording: \(good[1]) of \(all[1]), answer \(said[1]). \(String(format: "%.1f", took / Double(all[0] + all[1]))) s each.")
         return true

@@ -350,6 +350,7 @@ private struct AdvancedSettings: View {
             } footer: {
                 Text("Code Cat works without any of these. Your Mac only asks when you turn one on.")
             }
+            if terminal { TerminalModelSettings() }
             Section {
                 HStack(spacing: 10) {
                     Label("Dangerously Skip Permissions", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)

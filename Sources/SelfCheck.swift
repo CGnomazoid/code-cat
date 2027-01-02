@@ -1120,6 +1120,8 @@ extension Pet {
             for (tab, b, dark) in [(0, Brain.claude, false), (1, .chatGPT, true), (1, .claude, false), (1, .server, true), (2, .siri, false), (3, .ollama, true), (0, .chatGPT, true), (4, .claude, true), (4, .chatGPT, false), (9, .claude, true), (10, .claude, false), (10, .chatGPT, true)] {
                 store.set(b.rawValue, forKey: "brain"); brainChanged()
                 if tab == SettingsView.Page.voice.rawValue { store.set(true, forKey: "advDictation") }
+                let terminal = store.object(forKey: "advTerminal"); defer { store.set(terminal, forKey: "advTerminal") }
+                if tab == 4, b == .chatGPT { store.set(true, forKey: "advTerminal") } // which model writes the commands shows too
                 if tab == SettingsView.Page.memory.rawValue, b == .claude { for s in ["My name is Sam", "My sister is Amy", "I'm vegetarian, and I can't have peanuts or anything made in the same kitchen as peanuts"] { memories.add(s) } } else { memories.deleteAll() }
                 showSettings(tab: tab)
                 settings.content?.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

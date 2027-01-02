@@ -114,12 +114,14 @@ enum OllamaThinking {
 enum Recommended {
     static let name = "qwen3.5:4b"
     static let page = URL(string: "https://ollama.com/library/qwen3.5:4b")!
-    static var command: String { "ollama pull \(name)" }
 }
 
 struct RecommendedModel: View {
     /// Nothing installed yet, so this is the way to get started.
     var empty = false
+    var name = Recommended.name
+    var page = Recommended.page
+    var about: String?
     @State private var copied = false
 
     var body: some View {
@@ -127,17 +129,17 @@ struct RecommendedModel: View {
             HStack(spacing: 6) {
                 Text("Recommended").font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.primary.opacity(0.08), in: .capsule)
-                Link(Recommended.name, destination: Recommended.page).font(.callout.weight(.medium))
+                Link(name, destination: page).font(.callout.weight(.medium))
             }
-            Text(empty ? "To start, paste this into Terminal. It's quick, can look at screenshots, and can use tools like web search if you set them up in Ollama."
-                       : "Quick for simple questions, can look at screenshots, and can use tools like web search if you set them up in Ollama.")
+            Text(about ?? (empty ? "To start, paste this into Terminal. It's quick, can look at screenshots, and can use tools like web search if you set them up in Ollama."
+                       : "Quick for simple questions, can look at screenshots, and can use tools like web search if you set them up in Ollama."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Text(Recommended.command).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                Text("ollama pull \(name)").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 Spacer(minLength: 4)
                 Button(copied ? "Copied" : "Copy Pull Command") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(Recommended.command, forType: .string)
+                    NSPasteboard.general.setString("ollama pull \(name)", forType: .string)
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 }
