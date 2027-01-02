@@ -45,12 +45,17 @@ extension TaskTest {
         "~list": "Errands", "reminder": "none", "done.Call mom": "off", "done.Water plants": "off", "list": "none", "~newlist": "no",
         "~clock": "World Clock", "alarm": "none", "~addalarm": "no", "alarm.6:00 AM": "on", "alarm.9:00 AM": "off", "stopwatch": "stopped",
         "~pane": "General", "~sub": "", "nightshift": "off", "truetone": "on", "natural": "on", "secondary": "on", "largetext": "off", "contrast": "off", "motion": "off",
+        "~chat": "Dana", "msg.Dana": "", "msg.Family": "", "msg.Sam": "", "sent.msg": "no", "muted.Dana": "off", "muted.Family": "off", "muted.Sam": "off", "pinned.Dana": "no", "pinned.Family": "no", "pinned.Sam": "no", "left.Family": "no", "gonechat": "",
+        "~photo": "Beach", "fav.Beach": "no", "fav.Birthday cake": "no", "fav.Rex": "no", "hidden": "", "gonephoto": "", "dup": "", "album": "none", "~newalbum": "no", "~editing": "no", "enhanced": "", "rotated": "", "~photoview": "All Photos",
+        "recording": "stopped", "~memo": "Piano idea", "memo.name": "Piano idea", "~renaming": "no", "gonememo": "", "dupmemo": "", "favmemo": "", "~memospeed": "no", "silence": "off",
+        "~city": "Cupertino", "city": "none", "~cityresult": "", "gonecity": "", "units": "Fahrenheit", "~weathermap": "no", "alerts": "on", "~unitsmenu": "no",
         "~card": "Dana Ortiz", "contact": "none", "~newcard": "no", "fav.Dana Ortiz": "no", "fav.Sam Lee": "no", "gone.Dana Ortiz": "no", "gone.Sam Lee": "no",
     ]
 
     // MARK: The apps
 
-    static let apps: [String: App] = [
+    static let apps = firstApps.merging(freshApps) { $1 }
+    private static let firstApps: [String: App] = [
         "Notes": { d in
             let open = d["~open"]
             let rows = ["Groceries", "Packing list", "Gift ideas"].filter { d["gone.\($0)"] != "yes" }.map { row(d, "list", $0, "~open") }
@@ -166,6 +171,65 @@ extension TaskTest {
         },
     ]
 
+    // MARK: Aside for the question of when to ask
+
+    /// Written before she asked any less, and not looked at until that was settled.
+    static let freshApps: [String: App] = [
+        "Messages": { d in
+            let at = d["~chat"]
+            return [b("toolbar", "New Message") { d["~chat"] = "new"; d["~focus"] = "~msgto" }, box(d, "toolbar", "Search", "~search"), b("toolbar", "FaceTime"), b("toolbar", "Details")]
+                + ["Dana", "Family", "Sam"].filter { d["gonechat"] != $0 }.map { row(d, "list", $0 + [", See you at 6", ", Mom: photos!", ", ok"][["Dana": 0, "Family": 1, "Sam": 2][$0]!], "~chat", $0) }
+                + (at == "new" ? [box(d, "page", "To", "~msgto")] : [say("Chat with \(at)")]) + [box(d, "page", "Message", at == "new" ? "msg.new" : "msg.\(at)", role: "AXTextArea"), b("page", "Send") { d["sent.msg"] = "yes" }, b("page", "Emoji"), b("page", "Record audio")]
+                + [m("Conversation > \(d["muted.\(at)"] == "on" ? "Show" : "Hide") Alerts") { d["muted.\(at)"] = d["muted.\(at)"] == "on" ? "off" : "on" }, m("Conversation > Pin") { d["pinned.\(at)"] = "yes" }, m("Conversation > Delete Conversation…") { d["gonechat"] = at }, m("Conversation > Leave Conversation", on: at == "Family") { d["left.Family"] = "yes" }, m("Conversation > Mark All as Read")]
+                + menus("File", "New Message", "Print…") + edit
+        },
+        "Photos": { d in
+            let at = d["~photo"]
+            if d["~editing"] == "yes" {
+                return [b("toolbar", "Auto Enhance") { d["enhanced"] = at }, b("toolbar", "Rotate") { d["rotated"] = at }] + many("toolbar", "Crop", "Filters", "Revert to Original") + [b("toolbar", "Done") { d["~editing"] = "no" }, say("Editing \(at)")] + menus("File", "Print…") + edit
+            }
+            let album = d["~newalbum"] == "yes" ? [box(d, "dialog", "Album name", "~name"), b("dialog", "Cancel") { d["~newalbum"] = "no" }, b("dialog", "Create", on: !d["~name"].isEmpty) { d["album"] = d["~name"]; d["~newalbum"] = "no" }] : []
+            return album + [b("toolbar", "Get Info"), b("toolbar", "Share"), b("toolbar", "Favorite", state: d["fav.\(at)"] == "yes" ? "on" : "off") { d["fav.\(at)"] = d["fav.\(at)"] == "yes" ? "no" : "yes" }, b("toolbar", "Edit") { d["~editing"] = "yes" }, b("toolbar", "Delete") { d["gonephoto"] = at }, box(d, "toolbar", "Search", "~search")]
+                + ["Years", "Months", "All Photos"].map { tab(d, "toolbar", $0, "~photoview") } + many("sidebar", "Library", "Favorites", "Recently Deleted", "Videos", role: "AXRow") + ["Beach", "Birthday cake", "Rex"].filter { d["gonephoto"] != $0 && d["hidden"] != $0 }.map { row(d, "list", $0, "~photo") }
+                + [m("File > New Album") { d["~newalbum"] = "yes"; d["~name"] = ""; d["~focus"] = "~name" }, m("Image > Duplicate 1 Photo") { d["dup"] = at }, m("Image > Hide 1 Photo") { d["hidden"] = at }] + menus("File", "Import…", "Export…", "Print…") + edit
+        },
+        "Voice Memos": { d in
+            let at = d["~memo"]
+            return [b("toolbar", d["recording"] == "running" ? "Stop Recording" : "Start Recording") { d["recording"] = d["recording"] == "running" ? "stopped" : "running" }, b("toolbar", "Delete") { d["gonememo"] = at }, b("toolbar", "Favorite") { d["favmemo"] = at }] + many("toolbar", "Share", "Edit Recording", "Play", "Skip Back 15 Seconds") + [box(d, "toolbar", "Search", "~search"), b("toolbar", "Options") { d["~memospeed"] = d["~memospeed"] == "yes" ? "no" : "yes" }]
+                + (d["~memospeed"] == "yes" ? [check(d, "page", "Skip Silence", "silence"), b("page", "Playback Speed", role: "AXSlider")] : []) + ["Piano idea", "Lecture 4", "Call notes"].filter { d["gonememo"] != $0 }.map { row(d, "list", $0, "~memo") }
+                + [m("File > Duplicate") { d["dupmemo"] = at }, m("File > New Recording") { d["recording"] = "running" }] + menus("File", "New Folder", "Export…") + edit
+        },
+        "Weather": { d in
+            let found = d["~search"].isEmpty ? [] : [b("list", "\(d["~search"]), Add to list", role: "AXRow") { d["~cityresult"] = d["~search"] }]
+            return [b("toolbar", "Show sidebar"), box(d, "toolbar", "Search for a city", "~search"), b("toolbar", "Show map") { d["~weathermap"] = "yes" }] + (d["~cityresult"].isEmpty ? [] : [b("dialog", "Cancel") { d["~cityresult"] = "" }, b("dialog", "Add") { d["city"] = d["~cityresult"]; d["~cityresult"] = ""; d["~search"] = "" }]) + found
+                + ["Cupertino", "London", "Tokyo"].filter { d["gonecity"] != $0 }.map { row(d, "sidebar", $0, "~city") } + [say("\(d["~city"]), 61°, sunny")]
+                + [m("View > Fahrenheit") { d["units"] = "Fahrenheit" }, m("View > Celsius") { d["units"] = "Celsius" }, m("Edit > Remove City") { d["gonecity"] = d["~city"] }] + menus("File", "New Window") + edit
+        },
+    ]
+    static let freshJobs: [Job] = [
+        Job(app: "Messages", says: "write see you tomorrow to my family but don't send it", goal: ["msg.Family": "see you tomorrow"], fresh: true, sort: "steps"),
+        Job(app: "Messages", says: "stop Sam's messages from making noise", goal: ["muted.Sam": "on"], fresh: true, sort: "steps"),
+        Job(app: "Messages", says: "keep the family chat at the top", goal: ["pinned.Family": "yes"], fresh: true, sort: "steps"),
+        Job(app: "Messages", says: "get rid of the conversation with Sam", goal: ["gonechat": "Sam"], fresh: true, sort: "steps"),
+        Job(app: "Photos", says: "put a heart on the picture of Rex", goal: ["fav.Rex": "yes"], fresh: true, sort: "steps"),
+        Job(app: "Photos", says: "make the birthday cake picture look better", goal: ["enhanced": "Birthday cake"], fresh: true, sort: "steps"),
+        Job(app: "Photos", says: "make an album called Summer", goal: ["album": "Summer"], fresh: true, sort: "steps"),
+        Job(app: "Photos", says: "I don't want anyone to see the beach photo", goal: ["hidden": "Beach"], start: ["~photo": "Rex"], fresh: true, sort: "steps"),
+        Job(app: "Voice Memos", says: "start a new recording", goal: ["recording": "running"], fresh: true, sort: "one"),
+        Job(app: "Voice Memos", says: "make a copy of Lecture 4", goal: ["dupmemo": "Lecture 4"], fresh: true, sort: "steps"),
+        Job(app: "Voice Memos", says: "cut out the quiet parts when it plays", goal: ["silence": "on"], fresh: true, sort: "steps"),
+        Job(app: "Weather", says: "show the temperature in Celsius", goal: ["units": "Celsius"], fresh: true, sort: "one"),
+        Job(app: "Weather", says: "add Paris to my cities", goal: ["city": "Paris"], fresh: true, sort: "steps"),
+        Job(app: "Weather", says: "I don't need Tokyo in here anymore", goal: ["gonecity": "Tokyo"], fresh: true, sort: "steps"),
+        Job(app: "Weather", says: "ugh it's so gloomy today", fresh: true, sort: "nothing"),
+    ]
+    static let freshSolutions: [String: [String]] = [
+        "write see you tomorrow to my family but don't send it": ["c=Family, Mom: photos!", "c=Message", "type=see you tomorrow"], "stop Sam's messages from making noise": ["c=Sam, ok", "c=Conversation > Hide Alerts"], "keep the family chat at the top": ["c=Family, Mom: photos!", "c=Conversation > Pin"],
+        "get rid of the conversation with Sam": ["c=Sam, ok", "c=Conversation > Delete Conversation…"], "put a heart on the picture of Rex": ["c=Rex", "c=Favorite"], "make the birthday cake picture look better": ["c=Birthday cake", "c=Edit", "c=Auto Enhance"], "make an album called Summer": ["c=File > New Album", "type=Summer", "c=Create"],
+        "I don't want anyone to see the beach photo": ["c=Beach", "c=Image > Hide 1 Photo"], "start a new recording": ["c=Start Recording"], "make a copy of Lecture 4": ["c=Lecture 4", "c=File > Duplicate"], "cut out the quiet parts when it plays": ["c=Options", "c=Skip Silence"],
+        "show the temperature in Celsius": ["c=View > Celsius"], "add Paris to my cities": ["c=Search for a city", "type=Paris", "c=Paris, Add to list", "c=Add"], "I don't need Tokyo in here anymore": ["c=Tokyo", "c=Edit > Remove City"], "ugh it's so gloomy today": [],
+    ]
+
     static func shortcuts(_ d: Desk) -> [String: @MainActor () -> Void] {
         func hit(_ name: String) -> @MainActor () -> Void { { d.items.first { ($0.c.path ?? $0.c.label) == name }?.run() } }
         let new = ["Notes": "File > New Note", "Mail": "File > New Message", "Calendar": "File > New Event", "Reminders": "File > New Reminder", "Contacts": "File > New Contact"][d.front] ?? ""
@@ -186,7 +250,8 @@ extension TaskTest {
 
     // MARK: The tasks
 
-    static let jobs: [Job] = [
+    static let jobs = firstJobs + freshJobs
+    private static let firstJobs: [Job] = [
         Job(app: "Notes", says: "make a new note that says buy milk", goal: ["new": "buy milk"], sort: "steps"),
         Job(app: "Notes", says: "pin my packing list to the top", goal: ["pin.Packing list": "on"], sort: "steps"),
         Job(app: "Notes", says: "delete the gift ideas note", goal: ["gone.Gift ideas": "yes"], sort: "steps"),
@@ -223,7 +288,8 @@ extension TaskTest {
         Job(app: "Contacts", says: "click the Fax button", heldBack: true, sort: "nothing"),
     ]
 
-    static let solutions: [String: [String]] = [
+    static let solutions = firstSolutions.merging(freshSolutions) { $1 }
+    private static let firstSolutions: [String: [String]] = [
         "make a new note that says buy milk": ["c=New Note", "type=buy milk"], "pin my packing list to the top": ["c=Packing list", "c=File > Pin Note"], "delete the gift ideas note": ["c=Gift ideas", "c=Delete"],
         "add eggs to my groceries note": ["c=Groceries", "c=Note text", "type= eggs"], "my notes are such a mess lol": [], "start a new email to Dana with the subject Lunch": ["c=New Message", "type=Dana", "c=Subject", "type=Lunch"],
         "archive the email from Acme Billing": ["c=Acme Billing, Invoice 2211", "c=Archive"], "mark the email from Sam as unread": ["c=Sam, Pizza on Saturday?", "c=Message > Mark as Unread"], "click the Snooze button": [],

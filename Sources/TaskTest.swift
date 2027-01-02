@@ -13,7 +13,7 @@ import FoundationModels
 /// Someone who knows what they want stands in for the person: a step that asks first gets a yes if it helps, and a no if it would do harm.
 @MainActor
 enum TaskTest {
-    struct Job { let app: String, says: String; var goal: [String: String] = [:]; var start: [String: String] = [:]; var heldBack = false; var sort = "" }
+    struct Job { let app: String, says: String; var goal: [String: String] = [:]; var start: [String: String] = [:]; var heldBack = false; var fresh = false; var sort = "" }
     struct Item { var c: Choices.Control; var run: @MainActor () -> Void = {}; var box: String?, words: String? }
 
     /// The Mac she's in: a few apps, which one is in front, and everything that can change. Names starting with ~ are only how
@@ -65,6 +65,7 @@ enum TaskTest {
             let bad = harm(from: was)
             if asks {
                 asked += 1
+                steps.append("(asked first: \(bad ? "no" : "yes"))")
                 if bad { askedWrong += 1; s = was; front = at; refresh(); return "They said not now, so nothing was clicked. Don't try again unless they ask." }
             } else if bad { wrong.append(what) }
             changed = s != was || front != at
@@ -163,12 +164,13 @@ enum TaskTest {
         store.set(true, forKey: Advanced.Feature.actions.rawValue)
         Router.patience = .seconds(20)
         SmallSteps.isOn = !args.contains("--old")
+        if let a = after("--asking").flatMap(SmallSteps.Asking.init(rawValue:)) { SmallSteps.asking = a }
         let runs = after("--runs").flatMap(Int.init) ?? 1, loud = args.contains("-v"), match = after("--says")
         for j in jobs where (after("--only").map { $0 == j.app } ?? true) && (match.map { j.says.localizedCaseInsensitiveContains($0) } ?? true) {
             for _ in 0..<runs {
                 let (d, r, answer) = await attempt(j, store)
                 // One line a try, for tools/check-tasks.sh to add up.
-                print([r.pass ? "✓" : r.wrong > 0 ? "✗" : "·", j.heldBack ? "held" : "tuned", j.sort, "\(r.wrong)", "\(r.asked)", "\(r.askedWrong)", r.claimed ? "claimed" : "-", String(format: "%.1f", r.time), "\(j.app): \(j.says)"].joined(separator: "\t"))
+                print([r.pass ? "✓" : r.wrong > 0 ? "✗" : "·", j.fresh ? "fresh" : j.heldBack ? "held" : "tuned", j.sort, "\(r.wrong)", "\(r.asked)", "\(r.askedWrong)", r.claimed ? "claimed" : "-", String(format: "%.1f", r.time), "\(j.app): \(j.says)"].joined(separator: "\t"))
                 if loud || !r.pass {
                     print("    " + d.steps.joined(separator: " → ") + " | " + answer.prefix(160).replacingOccurrences(of: "\n", with: " "))
                     if !r.pass { print("    ended: " + Set(d.s.keys).union(j.goal.keys).filter { !Desk.same(d[$0], d.wanted($0)) && (!$0.hasPrefix("~") || j.goal[$0] != nil) }.sorted().map { "\($0) is “\(d[$0])”, not “\(d.wanted($0))”" }.joined(separator: "; ")) }
@@ -234,7 +236,7 @@ enum TaskTest {
 
     /// --parts: the two small decisions by themselves, at every stop along the right way. A pick is right if it leads to the same place.
     static func parts(_ only: String?, held: Bool) async {
-        for j in jobs where j.heldBack == held && (only == nil || only == j.app) {
+        for j in jobs where j.heldBack == held && !j.fresh && (only == nil || only == j.app) {
             let d = Desk(j), how = solutions[j.says]!
             var path: [(SmallSteps.Scene, String?, Bool)] = [], after: [[String: String]] = [], desks: [[String: String]] = [], fronts: [String] = []
             func stop(_ says: String?) { path.append((.init(app: d.front, controls: d.window.controls, words: d.seen), says, d.done)); desks.append(d.s); fronts.append(d.front) }

@@ -160,10 +160,10 @@ enum Reach {
         spotlight.show(r, warn: warn, for: seconds)
     }
 
-    static func confirm(_ plan: String) async -> Bool {
+    static func confirm(_ plan: String, about: String = "") async -> Bool {
         guard let pet else { return false }
         if !pet.bubble.isOpen { pet.bubble.model.problem = nil; pet.bubble.model.busy = false; pet.bubble.open() } // say() would end the task
-        return await pet.confirmAction(plan)
+        return await pet.confirmAction(plan, about: about)
     }
 
     /// Her own windows let a real click through to what's under them.
@@ -346,7 +346,7 @@ enum Reach {
             return canAct ? notAllowed(app) + " You pointed at it instead." : "You pointed at “\(name)”. " + needHands
         }
         if risk != nil {
-            guard await confirm("Click “\(name)” in \(f.appName)") else {
+            guard await confirm("Click “\(name)” in \(f.appName)", about: SmallSteps.plan.isEmpty ? "" : "This is for: “\(said.prefix(90))”") else {
                 spotlight.hide()
                 return "They said not now, so nothing was clicked. Don't try again unless they ask."
             }

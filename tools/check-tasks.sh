@@ -2,13 +2,14 @@
 # tools/check-tasks.sh [NAME=FLAGS ...]   whole everyday tasks in made-up apps (Sources/TaskTest.swift), a few apps at a time. Nothing on the Mac is touched.
 # Each NAME=FLAGS is one way to do it, run side by side with the others so a busy Mac slows them all alike. ONLY="Notes Mail" keeps to those apps, RUNS=3 tries each task three times.
 cd "$(dirname "$0")/.."
+[[ -z "$APP" && -n $(find Sources -newer "Code Cat.app/Contents/MacOS/CodeCat" -print -quit) ]] && { print -u2 "The app is older than its source. Run ./build.sh first."; exit 2; }
 app="${APP:-Code Cat.app}/Contents/MacOS/CodeCat"; out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 ways=("$@"); (( $#ways )) || ways=("now=")
-apps=(${(s: :)ONLY:-Notes Mail Calendar Finder Calculator Safari TextEdit Reminders Clock Settings Contacts})
+apps=(${(s: :)ONLY:-Notes Mail Calendar Finder Calculator Safari TextEdit Reminders Clock Settings Contacts Messages Photos Memos Weather})
 for a in $apps; do
   for w in $ways; do
     while (( ${#jobstates} >= ${JOBS:-4} )); do sleep 0.2; done
-    { perl -e 'alarm shift; exec @ARGV' ${LIMIT:-590} "$app" --check-tasks --only "${a/#Settings/System Settings}" --runs ${RUNS:-1} ${=w#*=} ${=FLAGS} > "$out/${w%%=*}.$a" 2>&1 || print "FAIL ${w%%=*} in $a stopped early" >> "$out/${w%%=*}.$a" } &
+    { perl -e 'alarm shift; exec @ARGV' ${LIMIT:-590} "$app" --check-tasks --only "${${a/#Settings/System Settings}/#Memos/Voice Memos}" --runs ${RUNS:-1} ${=w#*=} ${=FLAGS} > "$out/${w%%=*}.$a" 2>&1 || print "FAIL ${w%%=*} in $a stopped early" >> "$out/${w%%=*}.$a" } &
   done
 done
 wait

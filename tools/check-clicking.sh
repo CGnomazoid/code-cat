@@ -2,6 +2,7 @@
 # tools/check-clicking.sh [WAY ...]   the click test (Sources/ClickTest.swift), each window in a process of its own, four at a time.
 # ONLY="Finder Podcasts" keeps to those windows. WAY is names, prompt, choose, first or steps; all of them if left out. RUNS=3 tries each request three times. Nothing is clicked.
 cd "$(dirname "$0")/.."
+[[ -z "$APP" && -n $(find Sources -newer "Code Cat.app/Contents/MacOS/CodeCat" -print -quit) ]] && { print -u2 "The app is older than its source. Run ./build.sh first."; exit 2; }
 app="${APP:-Code Cat.app}/Contents/MacOS/CodeCat"; out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 ways=($@); (( $#ways )) || ways=(names prompt choose first steps)
 for way in $ways; do
