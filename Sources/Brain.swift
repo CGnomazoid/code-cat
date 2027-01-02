@@ -252,6 +252,12 @@ final class Chat {
 
     private func take(_ step: Router.Step, _ picture: CGImage?, _ turns: [PetChat.Turn], _ persona: String, _ onText: (String) -> Void) async throws -> String {
         let (tools, guide) = kit(step.road)
+        // Questions about files go to a model in Ollama, if there's one for it.
+        if step.road == .files, gate != nil, let a = try await TerminalHelper.answer(step.text, Self.recent(turns), persona + " " + guide, tools, store, log) {
+            apple = nil; spokeAs = ""; road = .files // Apple's reads what was said the next time it's asked
+            onText(a)
+            return a
+        }
         let plain = persona
         var persona = persona
         if step.road == .talk, !memories.isEmpty {
