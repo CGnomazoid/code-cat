@@ -426,6 +426,18 @@ extension Pet {
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
         _ = wait(6, mouse: spot)
         expect("then stops", watch == nil)
+        closeBubble()
+        _ = watchers.stop("")
+        _ = watchers.startTimer(said: "remind me in 2 seconds to stretch", detail: "")
+        expect("a reminder is listed", watchers.list().contains("the reminder to stretch"))
+        _ = watchers.startTimer(said: "set a timer for an hour", detail: "")
+        _ = watchers.stop("the stretch reminder")
+        expect("cancels the reminder they name, keeps the timer", watchers.all.map(\.isTimer) == [true] && !watchers.list().contains("stretch"))
+        _ = watchers.stop("timer")
+        _ = watchers.startTimer(said: "remind me in 2 seconds to stretch", detail: "")
+        try? await Task.sleep(for: .seconds(6))
+        expect("says the reminder when it's time", bubble.model.answer == "Reminder: stretch." && watchers.all.isEmpty)
+        closeBubble()
         }
         if on(.bar) {
         compose()

@@ -107,6 +107,9 @@ enum Router {
         if has(whole, "if (?:you|u) (?:just |could |can )?(?:click|press|tap|hit)") { return (.screen, []) }
         if has(whole, "(?:tell|let|warn|notify|ping|alert|ask|give) me (?:a shout |a heads up )?(?:know )?(?:when|once|as soon as)|watch (?:for|my|the|this)|keep an eye|(?:is|are) (?:my|the|that) downloads? (?:done|finished|ready)") { return (.screen, []) }
 
+        // One of her ready-made actions, like a timer or a web search.
+        if MacActions.asksForOne(s) { return (.screen, []) }
+
         // Files: something kept on this Mac, and wanting to know about it.
         if has(s, "^(?:find|search for|look for|check) .{0,20}(?:emails?|messages?|texts?|link|button|tab|website|page)"), !has(s, fileWord) { return (.screen, []) }
         let file = has(s, fileWord), spot = has(s, place), asks = has(whole, asking) || starts(s, finding), lost = has(whole, missing), keeps = has(s, kept)
