@@ -13,18 +13,20 @@ import FoundationModels
 /// - prompt: the numbered list goes in front of the request, and the model can answer with a number.
 /// - choose: the model says a name. If nothing is called that, it picks from the numbered list in a small question of its own.
 /// - pick: only the small question, without the chat. Quicker, for trying other wordings of it.
+/// - steps: how it is now, one small step at a time (`SmallSteps`). What it can't do goes on as `first`.
 /// - first: that small question comes before anything else, and what it picks is mentioned with the request.
 @MainActor
 enum ClickTest {
-    enum Way: String, CaseIterable { case names, prompt, choose, first, pick }
+    enum Way: String, CaseIterable { case names, prompt, choose, first, pick, steps }
     enum Want { case one([String]), ask, nothing, step(String) }
     struct Ask { let says: String; let want: Want; let sort: String }
     struct Window { let app: String; let controls: [Choices.Control]; let asks: [Ask]; var heldBack = false }
 
     // MARK: The window she's in
 
-    @MainActor final class Stage {
-        let window: Window, way: Way
+    @MainActor class Stage {
+        var window: Window
+        let way: Way
         var pressed: [String] = [], guessed = false, skipped = false, steps: [String] = []
         var list: [Choices.Control] = []
         var onPress: (() -> Void)?
@@ -32,7 +34,7 @@ enum ClickTest {
 
         /// The request with the list in front, for the way that does that.
         func listed(_ said: String) async -> String {
-            if way == .first || way == .pick {
+            if [.first, .pick, .steps].contains(way) {
                 guard Choices.worthAsking(said, window.controls) else { steps.append("first: no need"); skipped = true; return said }
                 let start = Date(), c = await Choices.pick(said, in: window.app, from: window.controls)
                 steps.append("first: \(c?.line ?? "nothing") (\(String(format: "%.1f", Date().timeIntervalSince(start))) s)")
@@ -47,7 +49,7 @@ enum ClickTest {
         }
 
         /// What a step would do. Words back to the model are the ones the real steps use.
-        func step(_ action: String, _ target: String) async -> String {
+        func step(_ action: String, _ target: String, _ text: String = "") async -> String {
             steps.append("\(action) “\(target)”")
             if steps.count > 8 { return "That's a lot of steps. Stop here and tell them how far you got." }
             guard ["click", "chooseMenu", "showWhere"].contains(action) else {
@@ -61,7 +63,7 @@ enum ClickTest {
                     + ". Ask them which one they mean, then wait for their answer. Don't pick for them."
             }
             if let f = found.first, way == .names || way == .prompt || Choices.sure(target, f) { return press(f) }
-            if way == .choose || way == .first {
+            if [.choose, .first, .steps].contains(way) {
                 if let c = await Choices.pick(Reach.said, looking: target, in: window.app, from: window.controls) {
                     steps.append("chose \(c.line)")
                     if window.controls.filter({ $0.label == c.label && $0.path == c.path }).count > 1 { return "Nothing was done: several things are called “\(c.label)”. Ask them which one they mean. Don't pick for them." }
@@ -76,7 +78,11 @@ enum ClickTest {
             return "Couldn't find “\(target)” in \(window.app). Some things that are there: " + names.prefix(18).joined(separator: ", ") + "."
         }
 
-        private func press(_ c: Choices.Control) -> String {
+        /// For `SmallSteps`: what the window says, and pressing a line of the list.
+        var seen: String { "" }
+        func take(_ c: Choices.Control) async -> String { press(c) }
+
+        func press(_ c: Choices.Control) -> String {
             guard c.enabled else { return "“\(c.label)” is greyed out, so it can't be clicked right now." }
             if pressed.isEmpty { guessed = Choices.guesses.contains(c.label) }
             pressed.append(c.path ?? c.label)
@@ -159,6 +165,7 @@ enum ClickTest {
                     for _ in 0..<runs {
                         let stage = Stage(w, way), start = Date()
                         Reach.stage = stage
+                        SmallSteps.isOn = way == .steps
                         Reach.rehearsal = { stage.steps.append($0); return "Done." }
                         let chat = Chat(brain: .apple, store: store, asPet: true)
                         chat.gate = ActionGate { _ in true }
