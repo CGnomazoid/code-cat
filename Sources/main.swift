@@ -17,7 +17,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if args.contains("--check-actions") {
-            Task { await MacActions.selfCheck(); exit(0) }
+            let i = args.firstIndex(of: "--ask")
+            Task { if let i { await MacActions.rehearse(Array(args.dropFirst(i + 1))) } else { await MacActions.selfCheck() }; exit(0) }
+            return
+        }
+        if let i = args.firstIndex(of: "--check-clicking") {
+            Task { exit(await ClickTest.run(Array(args.dropFirst(i + 1))) ? 0 : 1) }
+            return
+        }
+        if let i = args.firstIndex(of: "--check-tasks") {
+            Task { exit(await TaskTest.run(Array(args.dropFirst(i + 1))) ? 0 : 1) }
             return
         }
         if let i = args.firstIndex(of: "--check-terminal") {
@@ -45,6 +54,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let checking = args.firstIndex(of: "--check") ?? args.firstIndex(of: "--check-talk") ?? args.firstIndex(of: "--check-welcome") ?? args.firstIndex(of: "--check-thoughts") ?? args.firstIndex(of: "--check-demos") ?? args.firstIndex(of: "--check-updates") ?? args.firstIndex(of: "--check-files") ?? args.firstIndex(of: "--check-browse")
+        // A check this build doesn't know would otherwise open a real pet, next to the one that's already there.
+        if checking == nil, let odd = args.first(where: { $0.hasPrefix("--check") || $0.hasPrefix("--compare") }) {
+            print("FAIL this build has no \(odd). Was it built since that was added?")
+            exit(2)
+        }
         do {
             var saved = checking == nil ? UserDefaults.standard.string(forKey: "pet") : nil
             if let s = saved, PetShelf.current(s) != s { saved = PetShelf.current(s); UserDefaults.standard.set(saved, forKey: "pet") }

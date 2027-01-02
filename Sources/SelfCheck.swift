@@ -426,6 +426,37 @@ extension Pet {
         expect("looks at a banner", gaze != nil && gaze == watch.flatMap { direction(to: $0.point) })
         _ = wait(6, mouse: spot)
         expect("then stops", watch == nil)
+        closeBubble()
+        _ = watchers.stop("")
+        _ = watchers.startTimer(said: "remind me in 2 seconds to stretch", detail: "")
+        expect("a reminder is listed", watchers.list().contains("the reminder to stretch"))
+        _ = watchers.startTimer(said: "set a timer for an hour", detail: "")
+        _ = watchers.stop("the stretch reminder")
+        expect("cancels the reminder they name, keeps the timer", watchers.all.map(\.isTimer) == [true] && !watchers.list().contains("stretch"))
+        _ = watchers.stop("timer")
+        _ = watchers.startTimer(said: "remind me in 2 seconds to stretch", detail: "")
+        try? await Task.sleep(for: .seconds(6))
+        expect("says the reminder when it's time", bubble.model.answer == "Reminder: stretch." && watchers.all.isEmpty)
+        expect("nothing said is still saved", store.data(forKey: Watchers.key) == nil)
+        closeBubble()
+        _ = watchers.startTimer(said: "remind me to water the plants in an hour", detail: "")
+        _ = watchers.startFocus(said: "help me focus for 40 minutes", detail: "")
+        expect("focusing: no thoughts of her own", watchers.isFocusing && !mayThink)
+        // Quit and open again, before and after they're due.
+        let later = Watchers(pet: self)
+        later.restore(from: store)
+        expect("after a restart they're still coming", later.all.map(\.isFocus) == [false, true] && later.list().contains("water the plants"))
+        let saved = store.data(forKey: Watchers.key)
+        _ = watchers.stop("focus session")
+        expect("ending focus keeps the reminder", !watchers.isFocusing && watchers.all.map(\.isTimer) == [true])
+        _ = watchers.stop("")
+        expect("cancelled ones don't come back", store.data(forKey: Watchers.key) == nil)
+        store.set(saved, forKey: Watchers.key)
+        watchers.restore(from: store, now: Date(timeIntervalSinceNow: 7200))
+        expect("due while closed: kept until it's said", watchers.all.isEmpty && store.data(forKey: Watchers.key) != nil)
+        try? await Task.sleep(for: .seconds(4))
+        expect("says what came due while closed", bubble.model.answer.hasPrefix("While I was closed: your focus time ended at ") && bubble.model.answer.contains("reminder to water the plants") && store.data(forKey: Watchers.key) == nil)
+        closeBubble()
         }
         if on(.bar) {
         compose()
@@ -550,6 +581,17 @@ extension Pet {
             let other = Task { await confirmAction("Run your shortcut “Movie Night”") }
             try? await Task.sleep(for: .milliseconds(200)); await picture(of: bubble.panel.contentView, dir + "/action-question.png")
             pendingAction?(false); _ = await other.value
+            // The plan above the step she's on, then the one question, then how it went.
+            bubble.model.asked = .init(asked: "archive the email from Acme Billing", answer: "", picture: false)
+            bubble.model.answer = "I’ll archive the email from Acme Billing. I’ll ask before the part that counts.\n\nClicking “Acme Billing, Invoice 2211”…"
+            await picture(of: bubble.panel.contentView, dir + "/steps-plan.png")
+            let step = Task { await confirmAction("Click “Archive” in Mail", about: "This is for: “archive the email from Acme Billing”") }
+            try? await Task.sleep(for: .milliseconds(200)); await picture(of: bubble.panel.contentView, dir + "/steps-question.png")
+            expect("a question about a step says what it's for", bubble.model.question?.title == "Click “Archive” in Mail?" && bubble.model.question?.about.contains("Acme Billing") == true)
+            pendingAction?(false); _ = await step.value
+            bubble.model.answer = "Done! I pressed “Acme Billing, Invoice 2211” and pressed “Archive”."; bubble.model.busy = false
+            await picture(of: bubble.panel.contentView, dir + "/steps-done.png")
+            bubble.model.asked = nil; bubble.model.busy = true
             expect("the question goes once it's answered", bubble.model.question == nil)
             expect("she asks unless they've said to skip it", !Advanced.skipsAsking(store))
             store.set(true, forKey: Advanced.skipKey)

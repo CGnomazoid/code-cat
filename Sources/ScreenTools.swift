@@ -20,6 +20,7 @@ struct ScreenTool: Tool {
     }
 
     func call(arguments: Arguments) async throws -> String {
+        if let done = await MacActions.skipped() { return done }   // and sometimes here, as a button to press
         if case .undo = arguments.action {} else { await Reach.openFirst() }
         var t = arguments.target.trimmingCharacters(in: .whitespacesAndNewlines)
         // "File" and "Duplicate" apart: one menu command.
@@ -27,6 +28,7 @@ struct ScreenTool: Tool {
         if case .chooseMenu = arguments.action, !rest.isEmpty, !t.contains(">"), AX.norm(rest) != AX.norm(t) { t = t.isEmpty ? rest : "\(t) > \(rest)" }
         // The words to type, given as the box's name too: it's the search box if they said so, or the box they're in.
         if case .typeText = arguments.action, AX.norm(t) == AX.norm(rest) { t = AX.norm(await Reach.said).contains("search") ? "search" : "" }
+        if let stage = await Reach.stage { return await stage.step("\(arguments.action)", t, arguments.text) }
         if let r = await Reach.rehearsal { return r("screen \(arguments.action) “\(t)” “\(arguments.text)”") }
         switch arguments.action {
         case .showWhere:
@@ -121,16 +123,18 @@ struct WatchTool: Tool {
     let log: LookupLog
     let name = "watch"
     var description: String {
-        "Keeps an eye on something and tells them when it happens: a download finishing, a build finishing, an app quitting, or a web page changing. list and stop manage the watches."
+        "Keeps an eye on something and tells them when it happens: a download finishing, a build finishing, an app quitting, a web page changing, a timer or reminder running out, or a focus session. list and stop manage the watches."
     }
-    @Generable enum Action { case downloadFinishes, buildFinishes, appQuits, pageChanges, list, stop }
+    @Generable enum Action { case downloadFinishes, buildFinishes, appQuits, pageChanges, timer, focus, list, stop }
     @Generable struct Arguments {
         @Guide(description: "What to watch for") var action: Action
-        @Guide(description: "The app's name for appQuits, the web address for pageChanges (empty for the page they're on), or which watch to stop (empty for all). Empty otherwise.")
+        @Guide(description: "The app's name for appQuits, the web address for pageChanges (empty for the page they're on), how long or what time for timer or focus (like 10 minutes or 5:30pm), or which watch to stop (empty for all). Empty otherwise.")
         var detail: String
     }
 
     func call(arguments: Arguments) async throws -> String {
+        // "Skip this song" sometimes lands here, as a web page to watch.
+        if let done = await MacActions.skipped() { return done }
         if let r = await Reach.rehearsal { return r("watch \(arguments.action) “\(arguments.detail)”") }
         let d = arguments.detail.trimmingCharacters(in: .whitespacesAndNewlines)
         let kind: Watchers.Ask = switch arguments.action {
@@ -138,10 +142,13 @@ struct WatchTool: Tool {
         case .buildFinishes: .build
         case .appQuits: .app
         case .pageChanges: .page
+        case .timer: .timer
+        case .focus: .focus
         case .list: .list
         case .stop: .stop
         }
-        return await Watchers.handle(kind, d)
+        // Their own words for a timer: the small model changes numbers and drops what it's for.
+        return await Watchers.handle(kind, d, said: Reach.said)
     }
 }
 

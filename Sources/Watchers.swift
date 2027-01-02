@@ -6,8 +6,8 @@ import AppKit
 /// are stopped, or half a day passes (a day for pages), and they end when Code Cat quits.
 @MainActor
 final class Watchers {
-    enum Ask { case download, build, app, page, list, stop }
-    struct Fired { let line: String; var offers: [BubbleText.Offer] = [] }
+    enum Ask { case download, build, app, page, timer, focus, list, stop }
+    struct Fired { let line: String; var offers: [BubbleText.Offer] = []; var kept: [Kept] = [] }   // kept: saved until she has said it
 
     final class Watch {
         let id = UUID()
@@ -17,6 +17,9 @@ final class Watchers {
         let started = Date()
         var next = 0.0
         var busy = false
+        var kept: Kept?   // a timer, reminder or focus session, which is still there after a restart
+        var isTimer: Bool { kept.map { $0.focus == nil } ?? false }
+        var isFocus: Bool { kept?.focus != nil }
         let check: @MainActor () async -> Fired?
         init(says: String, every: Double, for seconds: Double = 43_200, check: @escaping @MainActor () async -> Fired?) {
             self.says = says; self.every = every; self.until = Date(timeIntervalSinceNow: seconds); self.check = check
@@ -24,20 +27,27 @@ final class Watchers {
     }
 
     private weak var pet: Pet?
-    private(set) var all: [Watch] = []
-    private var waiting: [Fired] = []   // news that came while she was busy
+    var all: [Watch] = [] { didSet { save() } }
+    private var waiting: [Fired] = [] { didSet { save() } }   // news that came while she was busy
     private var timer: Timer?
 
     init(pet: Pet) { self.pet = pet }
 
     /// From the watch tool.
-    static func handle(_ ask: Ask, _ detail: String) async -> String {
+    static func handle(_ ask: Ask, _ detail: String, said: String = "") async -> String {
         guard let w = Reach.pet?.watchers else { return "Couldn't start watching." }
         switch ask {
         case .download: return w.watchDownloads()
         case .build: return await w.watchBuild()
         case .app: return await w.watchApp(detail)
         case .page: return await w.watchPage(detail)
+        case .timer:
+            // Asked about a timer or to stop one, the small model sometimes sets another instead.
+            let s = said.lowercased()
+            if s.range(of: "how (long|much time)|time (is )?left", options: .regularExpression) != nil { return w.list() }
+            if s.range(of: "^\\W*(please )?(cancel|stop|delete|clear|turn off)\\b", options: .regularExpression) != nil { return w.stop(s.contains("focus") || s.contains("pomodoro") ? "focus session" : "timer") }
+            return w.startTimer(said: said, detail: detail)
+        case .focus: return w.startFocus(said: said, detail: detail)
         case .list: return w.list()
         case .stop: return w.stop(detail)
         }
@@ -46,7 +56,10 @@ final class Watchers {
     func list() -> String {
         guard !all.isEmpty else { return "You aren't watching anything." }
         let f = RelativeDateTimeFormatter()
-        return "Watching: " + all.map { "\($0.says) (since \(f.localizedString(for: $0.started, relativeTo: .now)))" }.joined(separator: "; ")
+        return "Watching: " + all.map { w in
+            if let k = w.kept { return "\(w.says) (\(Self.left(k.due, now: .now)) left)" }
+            return "\(w.says) (since \(f.localizedString(for: w.started, relativeTo: .now)))"
+        }.joined(separator: "; ")
     }
 
     func stop(_ which: String) -> String {
@@ -54,6 +67,21 @@ final class Watchers {
         if which.isEmpty || ["all", "everything"].contains(which.lowercased()) {
             let n = all.count; all = []
             return n == 1 ? "Stopped watching." : "Stopped all \(n) watches."
+        }
+        let lower = which.lowercased()
+        if lower.contains("focus") || lower.contains("pomodoro") {
+            guard isFocusing else { return "There's no focus session going." }
+            all.removeAll(where: \.isFocus)
+            return "Ended the focus session."
+        }
+        if ["timer", "timers", "alarm", "alarms", "reminder", "reminders"].contains(where: { lower.hasSuffix($0) }) {
+            let mine = all.filter(\.isTimer)
+            guard !mine.isEmpty else { return "There's no timer or reminder set." }
+            // One named, like "the laundry reminder", or else all of them.
+            let named = mine.filter { w in lower.split(separator: " ").contains { $0.count > 3 && !["timer", "timers", "alarm", "alarms", "reminder", "reminders"].contains($0) && w.says.lowercased().contains($0) } }
+            let gone = named.isEmpty ? mine : named
+            all.removeAll { w in gone.contains { $0 === w } }
+            return "Cancelled " + gone.map(\.says).joined(separator: " and ") + "."
         }
         guard let w = all.max(by: { AX.score($0.says, which) < AX.score($1.says, which) }), AX.score(w.says, which) > 0 else {
             return "You aren't watching anything like “\(which)”. " + list()
@@ -171,14 +199,30 @@ final class Watchers {
 
     // MARK: Checking
 
-    private func add(_ w: Watch) {
+    func add(_ w: Watch) {
         all.append(w)
-        if all.count > 12 { all.removeFirst() }
+        // Too many: the oldest goes, but not something they're counting on being told.
+        if all.count > 12 { all.remove(at: all.firstIndex { $0.kept == nil } ?? 0) }
+        start()
+    }
+
+    func start() {
         guard timer == nil else { return }
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         t.tolerance = 0.5
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    /// News for her to say when she can.
+    func tell(_ f: Fired) { waiting.append(f); start() }
+
+    private func save() {
+        guard let store = pet?.store else { return }
+        var seen: [Kept] = []
+        for k in all.compactMap(\.kept) + waiting.flatMap(\.kept) where !seen.contains(k) { seen.append(k) }
+        if seen.isEmpty { store.removeObject(forKey: Self.key) }
+        else if let d = try? JSONEncoder().encode(seen) { store.set(d, forKey: Self.key) }
     }
 
     private func tick() {
@@ -191,8 +235,10 @@ final class Watchers {
                 let fired = await w.check()
                 w.busy = false
                 guard let self, let fired, self.all.contains(where: { $0 === w }) else { return }
+                var news = fired
+                news.kept = w.kept.map { [$0] } ?? []
+                self.waiting.append(news)
                 self.remove(w.id)
-                self.waiting.append(fired)
             }
         }
         deliver()
