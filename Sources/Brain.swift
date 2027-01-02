@@ -262,7 +262,9 @@ final class Chat {
         let key = persona + step.road.rawValue + tools.map(\.name).joined() + "\(Reach.canRead)\(Reach.canSee)\(Reach.canAct)"
         if key != spokeAs { apple = nil; spokeAs = key }
         road = step.road
-        let text = step.text
+        // For the screen, the button that fits is looked up first. By itself she often says she can't, without looking.
+        let text = step.road == .screen && gate != nil ? await Choices.lookFirst(step.text, log) : step.text
+        try Task.checkCancellation()
         var instructions = persona + " " + guide
         for attempt in 0..<2 {
             // A second try starts over: the model only holds a few pages of conversation, and lookups fill it quickly.

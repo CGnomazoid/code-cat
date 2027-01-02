@@ -21,6 +21,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { if let i { await MacActions.rehearse(Array(args.dropFirst(i + 1))) } else { await MacActions.selfCheck() }; exit(0) }
             return
         }
+        if let i = args.firstIndex(of: "--check-clicking") {
+            Task { exit(await ClickTest.run(Array(args.dropFirst(i + 1))) ? 0 : 1) }
+            return
+        }
         if let i = args.firstIndex(of: "--check-terminal") {
             Task { exit(await Terminal.selfCheck(Array(args.dropFirst(i + 1))) ? 0 : 1) }
             return

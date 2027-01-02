@@ -59,6 +59,8 @@ enum Reach {
 
     /// For the checks: gets each step instead of it happening, and answers for it.
     static var rehearsal: ((String) -> String)?
+    /// For the click test: a made-up window that her clicks go to.
+    static var stage: ClickTest.Stage?
 
     static func setUp(_ p: Pet) {
         pet = p
@@ -298,13 +300,32 @@ enum Reach {
         if let no = AX.offLimitsReason(app) { return no }
         if canRead, await mayWork(in: app) {
             switch Which.pick(said, in: app) {
-            case .one(let f): return await press(f)
+            case .one(let f): return await press(f, asked: said, app) ?? nothing(said, app)
             case .ask(let all, let around): return Which.question(said, all, around)
-            case .none: return canSee && canAct ? await clickWords(said, app) : nothing(said, app)
+            case .none:
+                if let done = await press(nil, asked: said, app) { return done }
+                return canSee && canAct ? await clickWords(said, app) : nothing(said, app)
             }
         }
         if canSee, canAct { return await clickWords(said, app) }
         return canRead ? notAllowed(app) : needRead
+    }
+
+    /// Presses what she found when the name is really on it. Otherwise it's a guess, so the model gets to see what's there and pick.
+    /// Nil when nothing fits.
+    private static func press(_ f: AX.Found?, asked said: String, _ app: NSRunningApplication) async -> String? {
+        if let f, Choices.sure(said, .init(role: f.role, label: f.label)) { return await press(f) }
+        let c = await Choices.instead(of: said, in: app)
+        if stopped { return stoppedLine }
+        guard let c else {
+            // Every word is there, just not together: good enough, as before.
+            if let f, AX.score(f.label, AX.tidy(said).words) >= 50 { return await press(f) }
+            return nil
+        }
+        // Several with that name: which one is theirs to say.
+        if case .ask(let all, let around) = Which.pick(c.path ?? c.label, in: app, menusOnly: c.path != nil) { return Which.question(c.label, all, around) }
+        guard let g = AX.found(c, in: app) else { return nil }
+        return await press(g)
     }
 
     /// Presses something she found, after showing it, and after asking if it sends, deletes, buys or quits.
@@ -317,7 +338,7 @@ enum Reach {
             if let r = f.frame { await show(r, warn: true, for: 3) }
             return "“\(name)” is greyed out, so it can't be clicked right now."
         }
-        let risk = Risk.check(f.label, dialog: f.dialogText) ?? f.path.flatMap { Risk.check($0) }
+        let risk = Risk.check(f.label, dialog: f.dialogText) ?? f.path.flatMap { Risk.check($0) } ?? (Choices.guesses.contains(f.label) ? "a guess" : nil)
         if let r = f.frame { await show(r, warn: risk != nil) }
         if stopped { return stoppedLine }
         guard canAct, await mayWork(in: app) else {
@@ -384,9 +405,9 @@ enum Reach {
         guard canRead else { return needRead }
         guard await mayWork(in: app) else { return stopped ? stoppedLine : notAllowed(app) }
         switch Which.pick(said, in: app, menusOnly: true) {
-        case .one(let f): return await press(f)
+        case .one(let f): return await press(f, asked: said, app) ?? nothing(said, app)
         case .ask(let all, let around): return Which.question(said, all, around)
-        case .none: return "\(app.localizedName ?? "That app") has no menu command like “\(said)”."
+        case .none: return await press(nil, asked: said, app) ?? "\(app.localizedName ?? "That app") has no menu command like “\(said)”."
         }
     }
 
@@ -686,6 +707,8 @@ extension Reach {
         expect(Which.position("the blue one", of: 3) == nil && Which.position("the fourth", of: 3) == nil, "the blue one, or one that isn't there")
         expect(Which.beside("Reply next to Invoice 2211").map { $0.name == "reply" && $0.near == "invoice 2211" } == true, "Reply next to Invoice 2211")
         expect(Which.ordinal("second Reply").map { $0.rest == "reply" && $0.n == 1 } == true, "second Reply")
+        print("\n== Picking from a list")
+        await ClickTest.selfCheck(expect)
         print("\n== Opening first")
         expect(appToOpen("Open Dictionary, then type purr in the search box") == "Dictionary", "Open Dictionary, then…")
         expect(appToOpen("open the TextEdit app and choose File > New") == "TextEdit", "open the TextEdit app and…")
