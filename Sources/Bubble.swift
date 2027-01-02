@@ -9,6 +9,9 @@ final class BubbleText {
     /// Things to click under what she says.
     struct Offer { let title: String; var stays = false; let act: () -> Void }
     var offers: [Offer] = []
+    /// Something she'll remember from what was just said, with a way to take it back. See Memories.swift.
+    struct Noted { let text: String; let undo: () -> Void }
+    var noted: Noted?
     /// She's waiting for a yes or no before doing something. Shown in place of her answer, with real buttons.
     struct Question { let title: String; var command: String?; var about = ""; let yes: String; let answer: (Bool) -> Void }
     var question: Question?
@@ -65,6 +68,16 @@ struct BubbleView: View {
                 .onChange(of: model.past.count) { scroll.scrollTo(edge: .bottom) }
                 .id(model.chatID)
                 .frame(height: min(max((height / 2).rounded(.up) * 2, 18), (min(300, model.room) / 2).rounded(.down) * 2)) // even, to fit the art's squares
+            }
+            if let n = model.noted, model.question == nil {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "bookmark.fill").accessibilityHidden(true)
+                    Text("I'll remember: \(n.text)").fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 6)
+                    Button("Undo") { model.noted = nil; n.undo() }.buttonStyle(.plain).underline().accessibilityLabel("Undo remembering this")
+                }
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(Palette.color(look.softInk))
             }
             HStack(spacing: 14) {
                 ForEach(Array(model.offers.enumerated()), id: \.offset) { _, o in

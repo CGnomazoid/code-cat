@@ -93,6 +93,8 @@ final class Pet: NSObject, NSWindowDelegate {
     var talkingToPet = false
     lazy var petChats = PetChats(file: store === UserDefaults.standard ? PetChats.home
         : FileManager.default.temporaryDirectory.appending(path: "codecat-chats-\(getpid()).json")) // the checks never touch yours
+    lazy var memories = Memories(file: store === UserDefaults.standard ? Memories.home
+        : FileManager.default.temporaryDirectory.appending(path: "codecat-memories-\(getpid()).json"))
     var lookingShown = false  // her bubble says "Searching…" until the answer starts
     var pendingAction: ((Bool) -> Void)?  // an action waiting on a yes or Not Now
     var onTask = false   // clicking or typing for you: she stays where the work is
@@ -614,8 +616,12 @@ final class Pet: NSObject, NSWindowDelegate {
             showPetChat(turns)
             bubble.model.asked = .init(asked: text, answer: "", picture: picture != nil)
         }
-        bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.offers = []; bubble.model.busy = true
+        bubble.model.answer = ""; bubble.model.problem = nil; bubble.model.offers = []; bubble.model.noted = nil; bubble.model.busy = true
         bubble.open()
+        // Only what they typed counts as told to her, never the words of a window.
+        let hers = who == .apple && context == nil
+        if hers, picture == nil, answerFromMemory(text) { onFinished?(bubble.model.answer, nil); return }
+        chat?.memories = hers && Memories.isOn(store) ? memories.notes(for: text) : []
         play(.paw, loop: true)
         lookingShown = false
         chat?.ask(context.map { text + "\n\n" + $0 } ?? text, picture: picture, as: sprites.name, road: context == nil ? nil : .talk, onLooking: { [weak self] line in
@@ -632,6 +638,7 @@ final class Pet: NSObject, NSWindowDelegate {
             Reach.finish()
             self.bubble.model.busy = false
             if problem == nil { self.keepAnswer() }
+            if problem == nil, hers { self.learn(from: text) }
             if problem == nil, let log = self.chat?.log { self.bubble.model.offers = Self.lookupOffers(log) }
             if let problem {
                 self.bubble.model.problem = Self.plain(problem)
@@ -641,6 +648,46 @@ final class Pet: NSObject, NSWindowDelegate {
             onFinished?(problem == nil ? self.bubble.model.answer : nil, problem)
         })
     }
+
+    /// "Remember that…", "forget…" and "what do you remember?" are answered without a model. False when there's still something to answer.
+    private func answerFromMemory(_ text: String) -> Bool {
+        guard let r = memories.answer(text, isOn: Memories.isOn(store)) else { return false }
+        if r.says.isEmpty { // "remember I'm vegan, and what's for dinner?"
+            if let n = r.added { noted(n, instead: r.gone) }
+            return false
+        }
+        bubble.model.answer = r.says
+        bubble.model.busy = false
+        keepAnswer()
+        if r.added != nil || r.gone != nil {
+            bubble.model.offers.append(.init(title: "Undo", stays: true) { [weak self] in
+                self?.takeBack(r.added, r.gone)
+                self?.bubble.model.offers.removeAll { $0.title == "Undo" }
+                self?.bubble.model.answer = r.added == nil ? "Okay, I still remember it." : "Okay, I won't keep that."
+            })
+        }
+        if r.showsList { bubble.model.offers.append(.init(title: "Open My List", stays: true) { [weak self] in self?.showMemories() }) }
+        play(r.added == nil ? .wave : .jump)
+        return true
+    }
+
+    /// After an answer: keeps lasting things they mentioned along the way, and shows what she kept.
+    private func learn(from text: String) {
+        guard Memories.isOn(store), !Memories.told(text).isEmpty else { return }
+        Task {
+            let found = await memories.learn(from: text)
+            guard let last = found.last else { return }
+            if found.count == 1 { return noted(last.new, instead: last.instead) }
+            bubble.model.noted = .init(text: found.map(\.new.text).joined(separator: "; ")) { [weak self] in found.forEach { self?.takeBack($0.new, $0.instead) } }
+        }
+    }
+
+    private func noted(_ n: MemoryNote, instead: MemoryNote?) { bubble.model.noted = .init(text: n.text) { [weak self] in self?.takeBack(n, instead) } }
+    private func takeBack(_ new: MemoryNote?, _ old: MemoryNote?) {
+        if let new { memories.delete(new.id) }
+        if let old { memories.restore(old) }
+    }
+    @objc func showMemories() { showSettings(tab: SettingsView.Page.memory.rawValue) }
 
     static func plain(_ e: Error) -> String {
         if let u = e as? URLError {
@@ -670,6 +717,7 @@ final class Pet: NSObject, NSWindowDelegate {
         pendingAction?(false)
         chat?.cancel()
         chat = nil
+        bubble.model.noted = nil
         bubble.close()
         bubble.model.isPetChat = false; bubble.model.past = []; bubble.model.asked = nil; bubble.model.chatID = nil
         if anim == .paw, loops { sit() }
@@ -1382,6 +1430,7 @@ final class Pet: NSObject, NSWindowDelegate {
         }
         if canAskForThought { add("Any Thoughts?", #selector(askForThought), to: m) }
         add("Talk to \(sprites.name)…", #selector(talkToPet), to: m)
+        if !memories.all.isEmpty { add("What I Remember…", #selector(showMemories), to: m) }
         if Reach.busy { add("Stop", #selector(stopTask), to: m) }
         if canExplain { add("What's This?", #selector(explainFrontWindow), to: m) }
         if Advanced.ready(.hands, store) || teacher.recording {
@@ -1473,7 +1522,7 @@ final class Pet: NSObject, NSWindowDelegate {
             #selector(openPhone): "iphone", #selector(showPets): "folder", #selector(showWaiting): "terminal", #selector(checkForUpdates): "arrow.down.circle",
             #selector(unloadLocalModel): "eject", #selector(openAdvanced): "wand.and.sparkles", #selector(openSettings): "gearshape",
             #selector(supportDeveloper): "heart", #selector(tuckAway): "menubar.arrow.up.rectangle", #selector(quit): "power",
-            #selector(stopTask): "stop.circle", #selector(explainFrontWindow): "questionmark.circle", #selector(toggleTeaching): "graduationcap",
+            #selector(stopTask): "stop.circle", #selector(showMemories): "bookmark", #selector(explainFrontWindow): "questionmark.circle", #selector(toggleTeaching): "graduationcap",
             #selector(runLesson(_:)): "play", #selector(forgetLesson(_:)): "xmark", #selector(stopWatch(_:)): "eye.slash", #selector(stopAllWatches): "eye.slash"]
         let folders = ["Play With Me": "pawprint", "Where Should I Sit?": "macwindow", "Assistant": "bubble.left", "Choose Pet": "cat", "Lessons": "list.bullet.rectangle", "Watching": "eye", "Forget": "trash"]
         for i in m.items where i.image == nil {
@@ -1646,7 +1695,7 @@ final class Pet: NSObject, NSWindowDelegate {
             resize: { [weak self] in self?.resize(to: $0) },
             toggled: { [weak self] in self?.updateMenuBar(); self?.nextFullScreenCheck = 0; self?.nextClaudeCheck = 0; self?.nextCallCheck = 0; self?.roaming.nextLook = 0 },
             usePet: { [weak self] in self?.usePet($0) },
-            voices: speaker.voices,
+            voices: speaker.voices, memories: memories,
             petName: { [weak self] in self?.sprites.name ?? "" },
             rename: { [weak self] in self?.rename($0) },
             gender: { [weak self] in self.map { Gender.of($0.store.string(forKey: "pet"), in: $0.store) } ?? .unset },

@@ -9,8 +9,8 @@ set -e
 cd "$(dirname "$0")"
 
 parts=(bar pet toys alerts calls chats sending menu space pets updates)  # the parts of --check, in Sources/Checks.swift
-alone=(browse welcome files demos thoughts)                                     # bigger ones with a run of their own
-everything=($parts welcome demos thoughts)                               # welcome includes files
+alone=(browse welcome files demos thoughts memory)                                     # bigger ones with a run of their own
+everything=($parts welcome demos thoughts memory)                               # welcome includes files
 
 typeset -aU want
 front=()
@@ -34,7 +34,8 @@ updates   finding and installing new versions
 welcome   the sign-up guide and Settings windows (slow)
 files     opening and sharing .codepet files
 demos     the demos in Settings
-thoughts  her thoughts, without asking the model"
+thoughts  her thoughts, without asking the model
+memory    what she remembers about you, without asking the model"
       exit 0 ;;
     *)
       (( ${parts[(Ie)$a]} || ${alone[(Ie)$a]} )) || { print -u2 -r -- "No check called \"$a\". See ./check.sh list"; exit 2; }
@@ -54,6 +55,8 @@ if (( ! $#want )); then
       Sources/BrowseAlong.swift|tools/blood-browser.sh) want+=(browse) ;;
       Sources/(Calls|Music|AppleMusic).swift|Resources/phone*) want+=(calls) ;;
       Sources/(PetChats|Bubble*|LocalModel).swift) want+=(chats) ;;
+      Sources/(Memories|MemoryCheck).swift) want+=(memory chats) ;;
+      Sources/MemorySettings.swift) want+=(welcome) ;;
       Sources/(DesktopApp|Dictation*|LocalSpeech|CharacterVoices).swift) want+=(bar sending) ;;
       Sources/MenuBar.swift|Resources/menubar.png) want+=(menu) ;;
       Sources/(Space|Naps|FullScreen).swift) want+=(space) ;;

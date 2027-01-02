@@ -11,6 +11,7 @@ struct SettingsActions {
     var toggled: () -> Void
     var usePet: (PetShelf.Entry?) -> Void
     let voices: CharacterVoices
+    let memories: Memories
     var petName: () -> String
     var rename: (String) -> Void
     var gender: () -> Gender
@@ -43,7 +44,7 @@ struct SettingsView: View {
     /// The sidebar's pages, in sidebar order. The numbers are the tabs that showSettings(tab:) opens, so they never change:
     /// Updates came later and got the next free one.
     enum Page: Int, CaseIterable, Hashable {
-        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, voice = 9, advanced = 4, feedback = 7, support = 8, developer = 5
+        case general = 0, assistant = 1, pet = 2, agents = 3, updates = 6, memory = 10, voice = 9, advanced = 4, feedback = 7, support = 8, developer = 5
 
         var name: String {
             switch self {
@@ -52,6 +53,7 @@ struct SettingsView: View {
             case .pet: "Pet"
             case .agents: "Coding Agents"
             case .updates: "Updates"
+            case .memory: "Memory"
             case .voice: "Voice Mode"
             case .advanced: "Advanced"
             case .feedback: "Feedback"
@@ -67,6 +69,7 @@ struct SettingsView: View {
             case .pet: "cat"
             case .agents: "terminal"
             case .updates: "arrow.triangle.2.circlepath"
+            case .memory: "bookmark"
             case .voice: "waveform"
             case .advanced: "switch.2"
             case .feedback: "exclamationmark.bubble"
@@ -83,6 +86,7 @@ struct SettingsView: View {
             case .pet: (0xF0701E, 0xDB5512)
             case .agents: (0x4A3A30, 0x20160F)
             case .updates: (0x9A66EC, 0x7A48D2)
+            case .memory: (0x3FA66B, 0x2A8452)
             case .voice: (0x30B9BB, 0x168D9C)
             case .advanced: (0xB65FD0, 0x9545B2)
             case .feedback: (0xD9882B, 0xBF6C12)
@@ -114,6 +118,7 @@ struct SettingsView: View {
                 case .pet: PetSettings(store: store, actions: actions)
                 case .agents: CodeSettings()
                 case .updates: Form { UpdateSettings(updates: actions.updates, update: actions.update) }.formStyle(.grouped)
+                case .memory: MemorySettings(memories: actions.memories, name: actions.petName())
                 case .voice: VoiceSettings(actions: actions)
                 case .advanced: AdvancedSettings(actions: actions)
                 case .feedback: FeedbackSettings(store: store)

@@ -266,7 +266,19 @@ final class LookupLog: @unchecked Sendable {
     func readFiles() { lock.withLock { _readFiles = true } }
     var hasReadFiles: Bool { lock.withLock { _readFiles } }
     static let staysHere = "Nothing was looked up: you've just looked at their files, and that stays on this Mac. Answer from what you have. They can ask you to look things up as a new question."
-    func reset() { lock.withLock { _sources = []; _help = nil; _commands = 0; _readFiles = false } } // the pages she may read stay for follow-ups
+    private var _private: Set<String> = []
+    /// Words from what she remembers about them that they haven't said in this chat. They stay out of searches.
+    func keepPrivate(_ words: Set<String>) { lock.withLock { _private = words } }
+    /// Why this can't be searched for, if it can't.
+    func refuses(_ query: String) -> String? {
+        if hasReadFiles { return Self.staysHere }
+        let held = lock.withLock { _private }
+        let asked = query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        // "Diabetic" gives away "diabetes".
+        guard let w = asked.first(where: { a in held.contains { $0 == a || a.count >= 5 && $0.count >= 5 && $0.prefix(5) == a.prefix(5) } }) else { return nil }
+        return "Nothing was looked up: “\(w)” is from something private they told you. Search again without it, or answer from what you know."
+    }
+    func reset() { lock.withLock { _sources = []; _help = nil; _commands = 0; _readFiles = false; _private = [] } } // the pages she may read stay for follow-ups
 
     private static func norm(_ u: URL) -> String {
         var s = u.absoluteString
@@ -289,7 +301,7 @@ struct WebSearchTool: Tool {
 
     func search(_ q: String) async -> String {
         guard !q.isEmpty else { return "Nothing to search for." }
-        if log.hasReadFiles { return LookupLog.staysHere }
+        if let no = log.refuses(q) { return no }
         log.onLooking("Searching for “\(Lookups.cut(q, 40))”…")
         if let r = await Lookups.duckDuckGo(q) {
             log.allow(r.map(\.url))
@@ -339,7 +351,7 @@ struct LookUpTool: Tool {
 
     func look(_ term: String) async -> String {
         guard !term.isEmpty else { return "Nothing to look up." }
-        if log.hasReadFiles { return LookupLog.staysHere }
+        if let no = log.refuses(term) { return no }
         log.onLooking("Looking up “\(Lookups.cut(term, 40))”…")
         var parts: [String] = []
         if let d = Lookups.dictionary(term) { parts.append("Dictionary: " + d) }
@@ -368,7 +380,7 @@ struct NewsTool: Tool {
 
     func news(_ topic: String, tech: Bool) async -> String {
         let t = topic.isEmpty ? nil : topic
-        if log.hasReadFiles { return LookupLog.staysHere }
+        if let no = log.refuses(topic) { return no }
         log.onLooking(tech ? "Checking the tech news…" : "Checking the news…")
         if tech {
             let items = await Lookups.techNews(t)
@@ -400,7 +412,7 @@ struct MacHelpTool: Tool {
 
     func help(_ q: String) async -> String {
         guard !q.isEmpty else { return "What do they want to do?" }
-        if log.hasReadFiles { return LookupLog.staysHere }
+        if let no = log.refuses(q) { return no }
         log.helpWith(q)
         log.onLooking("Checking Apple Support…")
         if let r = await Lookups.duckDuckGo("site:support.apple.com mac " + q, count: 4) {
